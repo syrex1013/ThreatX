@@ -14,6 +14,7 @@ import type {
   ConvTokenSummary,
   DailyTokenBucket,
   Edge,
+  Engagement,
   Finding,
   FindingAsset,
   InterceptApprovalRow,
@@ -255,6 +256,35 @@ export const companies: Company[] = [
       { id: 2, company_id: 1, kind: "cidr", net: "203.0.113.0/24", raw: "203.0.113.0/24" },
       { id: 3, company_id: 1, kind: "ip", net: "198.51.100.20", raw: "198.51.100.20" },
     ],
+  },
+];
+
+export const engagements: Engagement[] = [
+  {
+    id: 1,
+    name: "Acme Q3",
+    description: "Q3 external assessment engagement",
+    status: "active",
+    hackerone_username: "acme_researcher",
+    starts_on: "2026-07-01",
+    ends_on: "2026-09-30",
+    company_ids: [1],
+    task_count: 0,
+    company_count: 1,
+    created_at: T("2026-07-01T08:00:00Z"),
+    updated_at: T("2026-07-01T08:00:00Z"),
+  },
+  {
+    id: 2,
+    name: "Legacy wrap-up",
+    description: "Archived prior engagement",
+    status: "archived",
+    hackerone_username: "",
+    company_ids: [],
+    task_count: 0,
+    company_count: 0,
+    created_at: T("2026-01-15T08:00:00Z"),
+    updated_at: T("2026-03-01T08:00:00Z"),
   },
 ];
 

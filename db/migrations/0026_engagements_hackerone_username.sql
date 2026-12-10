@@ -1,0 +1,1 @@
+ALTER TABLE engagements ADD COLUMN IF NOT EXISTS hackerone_username TEXT NOT NULL DEFAULT '';

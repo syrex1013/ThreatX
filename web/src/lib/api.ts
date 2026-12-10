@@ -36,6 +36,8 @@ import type {
   DeleteTaskOptions,
   DeleteTaskResult,
   Edge,
+  Engagement,
+  EngagementStatus,
   EvidenceBodyPreview,
   ExplorationNodePage,
   ExplorationNodeQuery,
@@ -327,6 +329,7 @@ export const api = {
     llmRotate?: boolean;
     sourceTaskIds?: string[];
     companyIds?: number[];
+    engagementId?: number;
     timeoutSeconds?: number;
     seedFirstIntent?: boolean;
     planHeartbeatSeconds?: number;
@@ -343,6 +346,7 @@ export const api = {
       llm_rotate: input.llmRotate ?? false,
       source_task_ids: input.sourceTaskIds ?? [],
       company_ids: input.companyIds ?? [],
+      ...(input.engagementId != null ? { engagement_id: input.engagementId } : {}),
       timeout_seconds: input.timeoutSeconds ?? 0,
       seed_first_intent: input.seedFirstIntent ?? false,
       plan_heartbeat_seconds: input.planHeartbeatSeconds ?? 0, // 0 = the backend normalizes to the default 600 (10min)
@@ -633,6 +637,41 @@ export const api = {
       method: "DELETE",
       body: JSON.stringify({ delete_assets: deleteAssets }),
     }),
+
+  // ---- engagements (group companies + tasks) ----
+  engagements: () => get<Engagement[]>("/engagements").then(arr),
+  engagement: (id: number) => get<Engagement>(`/engagements/${id}`),
+  createEngagement: (body: {
+    name: string;
+    description?: string;
+    status?: EngagementStatus | string;
+    hackerone_username?: string;
+    starts_on?: string | null;
+    ends_on?: string | null;
+    company_ids?: number[];
+  }) => post<Engagement>("/engagements", body),
+  updateEngagement: (
+    id: number,
+    body: {
+      name?: string;
+      description?: string;
+      status?: EngagementStatus | string;
+      hackerone_username?: string;
+      starts_on?: string | null;
+      ends_on?: string | null;
+    },
+  ) => patch<Engagement>(`/engagements/${id}`, body),
+  deleteEngagement: (id: number) => del<{ deleted: number }>(`/engagements/${id}`),
+  setEngagementCompanies: (id: number, companyIds: number[]) =>
+    http<Engagement>(`/engagements/${id}/companies`, {
+      method: "PUT",
+      body: JSON.stringify({ company_ids: companyIds }),
+    }),
+  // Task.id is string in the UI; mock compares via String(). Live API expects numeric ids.
+  assignEngagementTasks: (id: number, taskIds: Array<number | string>) =>
+    post<{ engagement_id: number; assigned: number }>(`/engagements/${id}/tasks`, { task_ids: taskIds }),
+  unassignEngagementTask: (id: number, taskId: number | string) =>
+    del<{ ok: boolean }>(`/engagements/${id}/tasks/${taskId}`),
 
   // ---- exploration (per task) ----
   frontier: (task?: string) => get<TaskNode[]>(`/exploration/frontier${tq(task)}`).then(arr),

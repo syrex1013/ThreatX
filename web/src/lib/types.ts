@@ -39,6 +39,7 @@ export interface Task {
   source_task_ids?: string[]; // directly related tasks inherited as read-only context
   archive_blocked_by_task_id?: string; // live direct dependent that must be archived first
   company_ids?: number[]; // associated company scopes; current company assets join the task at creation
+  engagement_id?: number | null; // engagement grouping; null/absent = unassigned
   coverage_enabled?: boolean; // asset coverage feature switch (fixed at creation, on by default); false = do not compute/show coverage
   planning?: TaskPlanning; // planner recovery state; task detail only, absent without a planner_progress row
 }
@@ -412,6 +413,22 @@ export interface Company {
   logo?: string; // remote logo URL; when empty the frontend uses the first letter of the name
   asset_count: number;
   scope?: ScopeRow[];
+}
+
+export type EngagementStatus = "active" | "archived";
+export interface Engagement {
+  id: number;
+  name: string;
+  description: string;
+  status: EngagementStatus;
+  hackerone_username: string;
+  starts_on?: string;
+  ends_on?: string;
+  company_ids: number[];
+  task_count: number;
+  company_count: number;
+  created_at: string;
+  updated_at: string;
 }
 
 // ---- Exploration graph (per task) ----

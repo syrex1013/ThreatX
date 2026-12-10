@@ -1,0 +1,126 @@
+package server
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+	"time"
+
+	"github.com/Autumn-27/artex/db"
+)
+
+func TestEngagementHTTPCreateGetAssignDelete(t *testing.T) {
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		db.SkipPGUnavailable(t, err)
+	}
+	defer m.Close()
+	s := &Server{m: m}
+	stamp := time.Now().UnixNano()
+
+	companyID, _, err := m.pg.Companies().UpsertCompany(fmt.Sprintf("HTTP Eng Co %d", stamp), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.pg.Companies().DeleteCompany(companyID) }()
+
+	createBody, err := json.Marshal(map[string]any{
+		"name":        fmt.Sprintf("HTTP Eng %d", stamp),
+		"description": "d",
+		"status":      "active",
+		"company_ids": []int64{companyID},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, "/api/engagements", bytes.NewReader(createBody))
+	rec := httptest.NewRecorder()
+	s.createEngagement(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	var created db.Engagement
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	if created.ID <= 0 || len(created.CompanyIDs) != 1 || created.CompanyIDs[0] != companyID {
+		t.Fatalf("create response: %+v", created)
+	}
+	defer func() { _ = m.pg.Engagements().DeleteEngagement(created.ID) }()
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/engagements/"+i64s(created.ID), nil)
+	getReq.SetPathValue("id", i64s(created.ID))
+	getRec := httptest.NewRecorder()
+	s.getEngagement(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("get status=%d body=%s", getRec.Code, getRec.Body.String())
+	}
+
+	missReq := httptest.NewRequest(http.MethodGet, "/api/engagements/999999999", nil)
+	missReq.SetPathValue("id", "999999999")
+	missRec := httptest.NewRecorder()
+	s.getEngagement(missRec, missReq)
+	if missRec.Code != http.StatusNotFound {
+		t.Fatalf("missing get status=%d body=%s", missRec.Code, missRec.Body.String())
+	}
+
+	badBody := []byte(`{"name":""}`)
+	badReq := httptest.NewRequest(http.MethodPost, "/api/engagements", bytes.NewReader(badBody))
+	badRec := httptest.NewRecorder()
+	s.createEngagement(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("empty name status=%d body=%s", badRec.Code, badRec.Body.String())
+	}
+
+	task, err := m.CreateTaskWithOptions(fmt.Sprintf("eng http task %d", stamp), "goal", db.TaskCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) }()
+	taskNum := mustTaskID(t, task.ID)
+
+	assignBody, err := json.Marshal(map[string]any{"task_ids": []int64{taskNum}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assignReq := httptest.NewRequest(http.MethodPost, "/api/engagements/"+i64s(created.ID)+"/tasks", bytes.NewReader(assignBody))
+	assignReq.SetPathValue("id", i64s(created.ID))
+	assignRec := httptest.NewRecorder()
+	s.assignEngagementTasks(assignRec, assignReq)
+	if assignRec.Code != http.StatusOK {
+		t.Fatalf("assign status=%d body=%s", assignRec.Code, assignRec.Body.String())
+	}
+	dto := taskDTO(task, "created")
+	if dto.EngagementID == nil || *dto.EngagementID != created.ID {
+		t.Fatalf("live dto engagement=%v want %d", dto.EngagementID, created.ID)
+	}
+
+	delReq := httptest.NewRequest(http.MethodDelete, "/api/engagements/"+i64s(created.ID), nil)
+	delReq.SetPathValue("id", i64s(created.ID))
+	delRec := httptest.NewRecorder()
+	s.deleteEngagement(delRec, delReq)
+	if delRec.Code != http.StatusOK {
+		t.Fatalf("delete status=%d body=%s", delRec.Code, delRec.Body.String())
+	}
+	var delResp map[string]any
+	if err := json.Unmarshal(delRec.Body.Bytes(), &delResp); err != nil {
+		t.Fatal(err)
+	}
+	if delResp["deleted"] != float64(1) {
+		t.Fatalf("delete resp=%v", delResp)
+	}
+	dto = taskDTO(task, "created")
+	if dto.EngagementID != nil {
+		t.Fatalf("live dto retained engagement after delete: %v", *dto.EngagementID)
+	}
+	persisted, err := m.pg.GetTask(taskNum)
+	if err != nil || persisted == nil {
+		t.Fatalf("get task: %v", err)
+	}
+	if persisted.EngagementID != nil {
+		t.Fatalf("persisted engagement=%v want nil", persisted.EngagementID)
+	}
+}

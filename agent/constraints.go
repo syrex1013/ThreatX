@@ -47,3 +47,27 @@ func constraintBlock(ts *db.ExplorationStore) string {
 	b.WriteString("\n(Discovering a new target/port/host outside the constraints does not grant authorization: unless it falls within the allowed range above, record it as an out-of-scope fact and skip it — do not spawn intents or execute actions for it.)")
 	return b.String()
 }
+
+// engagementBlock renders the task's engagement context (name + HackerOne
+// username) for the planner/worker system prompt. Empty when the task has
+// no engagement. The username drives program test-account naming
+// ("HackerOne <username>"); scope assets and distilled program rules ride
+// the asset inventory and operation constraints, not this block.
+func engagementBlock(ts *db.ExplorationStore) string {
+	if ts == nil {
+		return ""
+	}
+	e, err := ts.Engagement()
+	if err != nil || e == nil {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\n[Engagement context]: this task belongs to engagement \"")
+	b.WriteString(e.Name)
+	b.WriteString("\"")
+	if u := strings.TrimSpace(e.HackerOneUsername); u != "" {
+		b.WriteString(". HackerOne username: " + u + " — when a program requires researcher test accounts named \"HackerOne <username>\", use exactly \"HackerOne " + u + "\"")
+	}
+	b.WriteString(". Program scope and guidelines for this engagement are imported as assets and operation constraints; test only listed in-scope assets.")
+	return b.String()
+}

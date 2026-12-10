@@ -3,6 +3,7 @@
 import * as React from "react";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 
 import {
   DndContext,
@@ -132,6 +133,7 @@ import type {
   Company,
   DeleteTaskOptions,
   DeleteTaskResult,
+  Engagement,
   LLMProfile,
   Task,
   TaskArchive,
@@ -990,12 +992,14 @@ export default function TasksPage() {
                 onChanged={refreshCategoriesAndTasks}
                 onTaskMoved={applyTaskCategoryMove}
               />
-              <CreateTaskSheet
-                tasks={tasks}
-                categories={categories}
-                onCreated={refreshCategoriesAndTasks}
-                onCategoriesChanged={refreshCategoriesAndTasks}
-              />
+              <React.Suspense fallback={null}>
+                <CreateTaskSheet
+                  tasks={tasks}
+                  categories={categories}
+                  onCreated={refreshCategoriesAndTasks}
+                  onCategoriesChanged={refreshCategoriesAndTasks}
+                />
+              </React.Suspense>
             </div>
 
             {tasks.length === 0 ? (
@@ -2735,7 +2739,7 @@ const COMPANY_SCOPE_LABELS: Record<string, string> = {
   keyword: t("Keyword"),
 };
 
-function companyScopeSummary(company: Company): string {
+export function companyScopeSummary(company: Company): string {
   const rows = company.scope ?? [];
   if (rows.length === 0) return t("No asset scope configured");
   const preview = rows.slice(0, 3).map((row) => {
@@ -2746,7 +2750,7 @@ function companyScopeSummary(company: Company): string {
   return `${preview.join(" · ")}${more}`;
 }
 
-function CompanyPicker({
+export function CompanyPicker({
   companies,
   value,
   onValueChange,
@@ -3270,6 +3274,8 @@ function CreateTaskSheet({
   onCreated: () => void;
   onCategoriesChanged: () => void;
 }) {
+  const searchParams = useSearchParams();
+  const engagementParam = searchParams.get("engagement");
   const [open, setOpen] = React.useState(false);
   const [name, setName] = React.useState("");
   const [categoryID, setCategoryID] = React.useState<number | undefined>(undefined);
@@ -3278,8 +3284,13 @@ function CreateTaskSheet({
   const [selectedTemplateID, setSelectedTemplateID] = React.useState<number | null>(null);
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [companies, setCompanies] = React.useState<Company[]>([]);
+  const [engagements, setEngagements] = React.useState<Engagement[]>([]);
   const [sourceTaskIDs, setSourceTaskIDs] = React.useState<string[]>([]);
   const [companyIDs, setCompanyIDs] = React.useState<number[]>([]);
+  const [engagementID, setEngagementID] = React.useState<number | undefined>(() => {
+    const n = Number(engagementParam);
+    return Number.isFinite(n) && n > 0 ? n : undefined;
+  });
   const [llmProfileIDs, setLLMProfileIDs] = React.useState<string[]>([]);
   const [llmRotate, setLLMRotate] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
@@ -3296,6 +3307,8 @@ function CreateTaskSheet({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const sheetContentRef = React.useRef<HTMLDivElement>(null);
 
+  const activeEngagements = React.useMemo(() => engagements.filter((item) => item.status === "active"), [engagements]);
+
   // load LLM profiles once for the create-task profile picker.
   React.useEffect(() => {
     api
@@ -3306,6 +3319,10 @@ function CreateTaskSheet({
       .companies()
       .then(setCompanies)
       .catch(() => setCompanies([]));
+    api
+      .engagements()
+      .then(setEngagements)
+      .catch(() => setEngagements([]));
   }, []);
 
   // pickFiles uploads the chosen files into this draft's staging dir and appends their
@@ -3352,6 +3369,7 @@ function CreateTaskSheet({
         llmRotate,
         sourceTaskIds: sourceTaskIDs,
         companyIds: companyIDs,
+        engagementId: engagementID,
         timeoutSeconds: timeoutSec,
         seedFirstIntent,
         planHeartbeatSeconds: heartbeatSec,
@@ -3376,6 +3394,7 @@ function CreateTaskSheet({
       setSelectedTemplateID(null);
       setSourceTaskIDs([]);
       setCompanyIDs([]);
+      setEngagementID(undefined);
       setLLMProfileIDs([]);
       setLLMRotate(false);
       setTimeoutMin("");
@@ -3539,6 +3558,25 @@ function CreateTaskSheet({
                   'On task creation, the selected companies\' current assets are added to "Test assets", and their domains, IPs, CIDRs, ICPs, and company keywords are provided to the agent as scope context; no intents are generated automatically and execution goals are not forced to change.',
                 )}
               </FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="task-engagement">{t("Engagement")}</FieldLabel>
+              <Select
+                value={engagementID != null ? String(engagementID) : "none"}
+                onValueChange={(value) => setEngagementID(value === "none" ? undefined : Number(value) || undefined)}
+              >
+                <SelectTrigger id="task-engagement" className="w-full">
+                  <SelectValue placeholder={t("Unassigned")} />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="none">{t("Unassigned")}</SelectItem>
+                  {activeEngagements.map((item) => (
+                    <SelectItem key={item.id} value={String(item.id)}>
+                      {item.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
             </Field>
             <Field>
               <FieldLabel htmlFor="task-intercept-rules">

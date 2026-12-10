@@ -16,6 +16,7 @@ import type {
   Company,
   CompanyScopeRule,
   Conversation,
+  Engagement,
   EvidenceBodyPreview,
   FindingRetest,
   FindingTraffic,
@@ -43,6 +44,7 @@ const mockInterceptHistory = structuredClone(D.interceptHistory);
 const mockInterceptPending = structuredClone(D.interceptPending);
 const mockInterceptDetails = structuredClone(D.interceptDetails);
 const mockTasks = structuredClone(D.tasks);
+const mockEngagements = structuredClone(D.engagements);
 const mockFindings = structuredClone(D.findings);
 const mockLLMRecords = structuredClone(D.llmRecords);
 const mockTaskTemplates = structuredClone(D.taskTemplates);
@@ -258,6 +260,26 @@ function publicMockTask(task: Task): Task {
   if (blocker) item.archive_blocked_by_task_id = blocker;
   else delete item.archive_blocked_by_task_id;
   return item;
+}
+
+function mockEngagementSummary(engagement: Engagement): Engagement {
+  const companyIDs = engagement.company_ids;
+  return {
+    ...structuredClone(engagement),
+    company_ids: companyIDs,
+    company_count: companyIDs.length,
+    task_count: mockTasks.filter((task) => task.engagement_id === engagement.id).length,
+  };
+}
+
+function findMockEngagement(id: number): Engagement | undefined {
+  return mockEngagements.find((item) => item.id === id);
+}
+
+function matchMockTaskID(task: Task, taskID: number | string): boolean {
+  if (task.id === String(taskID)) return true;
+  const numeric = mockTaskAssetID(task.id);
+  return numeric !== undefined && numeric === Number(taskID);
 }
 
 function mockArchiveTask(taskID: string): MockTaskArchive {
@@ -1190,6 +1212,10 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (companyIDs.some((companyID) => !mockCompanies.some((company) => company.id === companyID))) {
       throw new Error("linked company not found or invalid");
     }
+    const engagementID = typeof b.engagement_id === "number" ? b.engagement_id : undefined;
+    if (engagementID !== undefined && !findMockEngagement(engagementID)) {
+      throw new Error("engagement not found");
+    }
     const categoryID = typeof b.category_id === "number" ? b.category_id : undefined;
     const category = categoryID === undefined ? undefined : mockTaskCategories.find((item) => item.id === categoryID);
     if (categoryID !== undefined && !category) throw new Error("task category not found");
@@ -1219,6 +1245,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       llm_failover_state: profileIDs.length ? "ready" : "default",
       source_task_ids: sourceTaskIDs,
       company_ids: companyIDs,
+      engagement_id: engagementID,
     };
     const numericTaskID = nextMockTaskAssetID++;
     mockTaskAssetIDs.set(id, numericTaskID);
@@ -1829,6 +1856,110 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       ];
     });
     return { assets };
+  }
+
+  // ── engagements ──
+  if (path === "/engagements" && m === "GET") {
+    return mockEngagements.map(mockEngagementSummary).sort((a, b) => {
+      const statusRank = Number(a.status === "archived") - Number(b.status === "archived");
+      if (statusRank !== 0) return statusRank;
+      return String(b.updated_at).localeCompare(String(a.updated_at));
+    });
+  }
+  if (path === "/engagements" && m === "POST") {
+    const name = String(b.name ?? "").trim();
+    if (!name) throw new Error("engagement name cannot be empty");
+    const status = String(b.status ?? "active");
+    if (status !== "active" && status !== "archived") throw new Error("invalid engagement");
+    const companyIDs = [...new Set(((b.company_ids as number[] | undefined) ?? []).filter((id) => id > 0))];
+    if (companyIDs.some((id) => !mockCompanies.some((company) => company.id === id))) {
+      throw new Error("invalid engagement");
+    }
+    const now = new Date().toISOString();
+    const id = mockEngagements.reduce((max, item) => Math.max(max, item.id), 0) + 1;
+    const engagement: Engagement = {
+      id,
+      name,
+      description: String(b.description ?? ""),
+      status,
+      hackerone_username: String(b.hackerone_username ?? "").trim(),
+      starts_on: b.starts_on ? String(b.starts_on) : undefined,
+      ends_on: b.ends_on ? String(b.ends_on) : undefined,
+      company_ids: companyIDs,
+      task_count: 0,
+      company_count: companyIDs.length,
+      created_at: now,
+      updated_at: now,
+    };
+    mockEngagements.push(engagement);
+    return mockEngagementSummary(engagement);
+  }
+  if (seg[0] === "engagements" && seg.length === 2 && m === "GET") {
+    const engagement = findMockEngagement(Number(seg[1]));
+    if (!engagement) throw new Error("engagement not found");
+    return mockEngagementSummary(engagement);
+  }
+  if (seg[0] === "engagements" && seg.length === 2 && m === "PATCH") {
+    const engagement = findMockEngagement(Number(seg[1]));
+    if (!engagement) throw new Error("engagement not found");
+    if (b.name !== undefined) {
+      const name = String(b.name).trim();
+      if (!name) throw new Error("engagement name cannot be empty");
+      engagement.name = name;
+    }
+    if (b.description !== undefined) engagement.description = String(b.description);
+    if (b.status !== undefined) {
+      const status = String(b.status);
+      if (status !== "active" && status !== "archived") throw new Error("invalid engagement");
+      engagement.status = status;
+    }
+    if (b.hackerone_username !== undefined) engagement.hackerone_username = String(b.hackerone_username).trim();
+    if (b.starts_on !== undefined) engagement.starts_on = b.starts_on ? String(b.starts_on) : undefined;
+    if (b.ends_on !== undefined) engagement.ends_on = b.ends_on ? String(b.ends_on) : undefined;
+    engagement.updated_at = new Date().toISOString();
+    return mockEngagementSummary(engagement);
+  }
+  if (seg[0] === "engagements" && seg.length === 2 && m === "DELETE") {
+    const id = Number(seg[1]);
+    const index = mockEngagements.findIndex((item) => item.id === id);
+    if (index < 0) throw new Error("engagement not found");
+    mockEngagements.splice(index, 1);
+    for (const task of mockTasks) {
+      if (task.engagement_id === id) task.engagement_id = null;
+    }
+    return { deleted: 1 };
+  }
+  if (seg[0] === "engagements" && seg[2] === "companies" && m === "PUT") {
+    const engagement = findMockEngagement(Number(seg[1]));
+    if (!engagement) throw new Error("engagement not found");
+    const companyIDs = [...new Set(((b.company_ids as number[] | undefined) ?? []).filter((id) => id > 0))];
+    if (companyIDs.some((id) => !mockCompanies.some((company) => company.id === id))) {
+      throw new Error("invalid engagement");
+    }
+    engagement.company_ids = companyIDs;
+    engagement.updated_at = new Date().toISOString();
+    return mockEngagementSummary(engagement);
+  }
+  if (seg[0] === "engagements" && seg[2] === "tasks" && seg.length === 3 && m === "POST") {
+    const engagement = findMockEngagement(Number(seg[1]));
+    if (!engagement) throw new Error("engagement not found");
+    const taskIDs = (b.task_ids as Array<number | string> | undefined) ?? [];
+    let assigned = 0;
+    for (const task of mockTasks) {
+      if (!taskIDs.some((taskID) => matchMockTaskID(task, taskID))) continue;
+      task.engagement_id = engagement.id;
+      assigned++;
+    }
+    engagement.updated_at = new Date().toISOString();
+    return { engagement_id: engagement.id, assigned };
+  }
+  if (seg[0] === "engagements" && seg[2] === "tasks" && seg.length === 4 && m === "DELETE") {
+    const engagement = findMockEngagement(Number(seg[1]));
+    if (!engagement) throw new Error("engagement not found");
+    const taskID = seg[3];
+    const task = mockTasks.find((item) => matchMockTaskID(item, taskID));
+    if (task && task.engagement_id === engagement.id) task.engagement_id = null;
+    return { ok: true };
   }
 
   // ── companies ──

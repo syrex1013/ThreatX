@@ -916,6 +916,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/companies/{id}/scope", s.addCompanyScope)
 	mux.HandleFunc("POST /api/companies/reattribute", s.reattribute)
 
+	mux.HandleFunc("GET /api/engagements", s.listEngagements)
+	mux.HandleFunc("POST /api/engagements", s.createEngagement)
+	mux.HandleFunc("GET /api/engagements/{id}", s.getEngagement)
+	mux.HandleFunc("PATCH /api/engagements/{id}", s.updateEngagement)
+	mux.HandleFunc("DELETE /api/engagements/{id}", s.deleteEngagement)
+	mux.HandleFunc("PUT /api/engagements/{id}/companies", s.setEngagementCompanies)
+	mux.HandleFunc("POST /api/engagements/{id}/tasks", s.assignEngagementTasks)
+	mux.HandleFunc("DELETE /api/engagements/{id}/tasks/{taskId}", s.unassignEngagementTask)
+
 	mux.HandleFunc("GET /api/exploration/frontier", s.frontier)
 	mux.HandleFunc("GET /api/exploration/findings", s.findings)
 	mux.HandleFunc("GET /api/exploration/findings/groups", s.findingGroups)
@@ -1329,10 +1338,42 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	// non-numeric id, or one no task is scoped to, returns an empty list.
 	companyParam := strings.TrimSpace(r.URL.Query().Get("company"))
 	companyID, companyErr := strconv.ParseInt(companyParam, 10, 64)
+	// engagement=<id> keeps tasks in that engagement; engagement=unassigned keeps
+	// tasks with no engagement. Invalid non-numeric values match nothing.
+	engagementParam := strings.TrimSpace(r.URL.Query().Get("engagement"))
+	var (
+		engagementFilter     bool
+		engagementUnassigned bool
+		engagementID         int64
+		engagementMiss       bool
+	)
+	if engagementParam != "" {
+		engagementFilter = true
+		if engagementParam == "unassigned" {
+			engagementUnassigned = true
+		} else if id, err := strconv.ParseInt(engagementParam, 10, 64); err == nil && id > 0 {
+			engagementID = id
+		} else {
+			engagementMiss = true
+		}
+	}
 	dtos := make([]TaskDTO, 0, len(list))
 	for _, t := range list {
-		if companyParam != "" && (companyErr != nil || !slices.Contains(t.lifecycleSnapshot().CompanyIDs, companyID)) {
+		lifecycle := t.lifecycleSnapshot()
+		if companyParam != "" && (companyErr != nil || !slices.Contains(lifecycle.CompanyIDs, companyID)) {
 			continue
+		}
+		if engagementFilter {
+			if engagementMiss {
+				continue
+			}
+			if engagementUnassigned {
+				if lifecycle.EngagementID != nil {
+					continue
+				}
+			} else if lifecycle.EngagementID == nil || *lifecycle.EngagementID != engagementID {
+				continue
+			}
 		}
 		dto := taskDTO(t, s.resolvedTaskStatus(t))
 		applyTaskArchiveBlocker(&dto, archiveBlockers)
@@ -1908,6 +1949,7 @@ type createTaskReq struct {
 	LLMProfileIDs        []int64  `json:"llm_profile_ids,omitempty"` // ordered task-level profile chain; the first entry takes effect initially
 	SourceTaskIDs        []string `json:"source_task_ids,omitempty"` // direct, read-only inherited source tasks
 	CompanyIDs           []int64  `json:"company_ids,omitempty"`     // links the company scope and snapshots its current assets; does not copy assets or force intent generation
+	EngagementID         *int64   `json:"engagement_id,omitempty"`   // optional engagement membership at creation
 	TimeoutSeconds       int      `json:"timeout_seconds"`
 	LLMRotate            *bool    `json:"llm_rotate"`                  // distribute worker intents across the ordered profiles
 	PlanHeartbeatSeconds int      `json:"plan_heartbeat_seconds"`      // planner heartbeat interval (seconds); 0/omitted = default 600 (10min); floor = default = 600, lower values are raised to 600
@@ -1988,7 +2030,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 	}
 	t, err := s.m.CreateTaskWithOptions(req.Description, req.Goal, db.TaskCreateOptions{
 		Name: strings.TrimSpace(req.Name), CategoryID: req.CategoryID,
-		SourceTaskIDs: sourceIDs, CompanyIDs: req.CompanyIDs, LLMProfileIDs: req.LLMProfileIDs,
+		SourceTaskIDs: sourceIDs, CompanyIDs: req.CompanyIDs, EngagementID: req.EngagementID, LLMProfileIDs: req.LLMProfileIDs,
 		TimeoutSeconds: req.TimeoutSeconds, PlanHeartbeatSeconds: req.PlanHeartbeatSeconds, PlanQuietMode: req.PlanQuietMode,
 		CoverageEnabled: req.CoverageEnabled,
 		InterceptRules:  interceptRules,
@@ -2002,6 +2044,10 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		}
 		if errors.Is(err, db.ErrTaskCompanyIDsInvalid) || errors.Is(err, db.ErrTaskCompanyNotFound) {
 			writeErr(w, 400, "linked company not found or invalid")
+			return
+		}
+		if errors.Is(err, db.ErrEngagementNotFound) {
+			writeErr(w, 400, "engagement not found")
 			return
 		}
 		writeErr(w, 500, err.Error())

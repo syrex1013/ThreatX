@@ -63,6 +63,7 @@ type Task struct {
 	LLMFailoverReason string  `json:"llm_failover_reason,omitempty"`
 	SourceTaskIDs     []int64 `json:"source_task_ids,omitempty"`
 	CompanyIDs        []int64 `json:"company_ids,omitempty"`
+	EngagementID      *int64  `json:"engagement_id,omitempty"`
 	Status            string  `json:"status"` // persisted lifecycle status (done/failed/timeout are terminal; empty/other is derived from runtime state)
 	// Task-level timeout (see docs/task-timeout-and-settle-design.md). DeadlineAt/FirstRunAt are unix seconds, 0 = unset/not yet run.
 	TimeoutSeconds       int                    `json:"timeout_seconds"`
@@ -113,6 +114,7 @@ type taskLifecycleState struct {
 	DeadlineAt    int64
 	SourceTaskIDs []int64
 	CompanyIDs    []int64
+	EngagementID  *int64
 	CategoryID    *int64
 	CategoryName  string
 }
@@ -140,6 +142,7 @@ func (t *Task) lifecycleSnapshotLocked() taskLifecycleState {
 		DeadlineAt:    t.DeadlineAt,
 		SourceTaskIDs: append([]int64(nil), t.SourceTaskIDs...),
 		CompanyIDs:    append([]int64(nil), t.CompanyIDs...),
+		EngagementID:  cloneInt64Ptr(t.EngagementID),
 		CategoryID:    cloneInt64Ptr(t.CategoryID),
 		CategoryName:  t.CategoryName,
 	}
@@ -164,6 +167,7 @@ func (t *Task) updateLifecycle(update func(*taskLifecycleState)) {
 	t.DeadlineAt = state.DeadlineAt
 	t.SourceTaskIDs = append(t.SourceTaskIDs[:0], state.SourceTaskIDs...)
 	t.CompanyIDs = append(t.CompanyIDs[:0], state.CompanyIDs...)
+	t.EngagementID = cloneInt64Ptr(state.EngagementID)
 	t.CategoryID = cloneInt64Ptr(state.CategoryID)
 	t.CategoryName = state.CategoryName
 	t.lifecycleMu.Unlock()
@@ -1035,6 +1039,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		LLMFailoverState: pt.LLMFailoverState, LLMFailoverReason: pt.LLMFailoverReason,
 		SourceTaskIDs:  append([]int64(nil), pt.SourceTaskIDs...),
 		CompanyIDs:     append([]int64(nil), pt.CompanyIDs...),
+		EngagementID:   cloneInt64Ptr(pt.EngagementID),
 		TimeoutSeconds: pt.TimeoutSeconds, PlanHeartbeatSeconds: pt.PlanHeartbeatSeconds,
 		PlanQuietMode:   pt.PlanQuietMode,
 		CoverageEnabled: pt.CoverageEnabled,
@@ -1286,6 +1291,60 @@ func (m *Manager) DeleteCompanyWithAssets(id int64, deleteAssets bool) (int64, e
 	}
 	m.mu.Unlock()
 	return assetsDeleted, nil
+}
+
+// SetTaskEngagement assigns one task to an engagement (nil/0 = unassign) and
+// mirrors the change onto the live handle when present.
+func (m *Manager) SetTaskEngagement(taskID int64, engagementID *int64) error {
+	engID := int64(0)
+	var liveID *int64
+	if engagementID != nil && *engagementID > 0 {
+		engID = *engagementID
+		liveID = engagementID
+	}
+	if _, err := m.pg.Engagements().AssignTasks(engID, []int64{taskID}); err != nil {
+		return err
+	}
+	m.refreshTaskEngagement([]int64{taskID}, liveID)
+	return nil
+}
+
+// refreshTaskEngagement updates live task handles only (no DB write).
+func (m *Manager) refreshTaskEngagement(taskIDs []int64, engagementID *int64) {
+	if len(taskIDs) == 0 {
+		return
+	}
+	m.mu.RLock()
+	tasks := make([]*Task, 0, len(taskIDs))
+	for _, id := range taskIDs {
+		if task := m.tasks[strconv.FormatInt(id, 10)]; task != nil {
+			tasks = append(tasks, task)
+		}
+	}
+	m.mu.RUnlock()
+	for _, task := range tasks {
+		task.updateLifecycle(func(state *taskLifecycleState) {
+			state.EngagementID = cloneInt64Ptr(engagementID)
+		})
+	}
+}
+
+// clearTaskEngagement clears EngagementID on live handles that still reference
+// the deleted engagement. DB detach is handled by ON DELETE SET NULL.
+func (m *Manager) clearTaskEngagement(id int64) {
+	m.mu.RLock()
+	tasks := make([]*Task, 0, len(m.tasks))
+	for _, task := range m.tasks {
+		tasks = append(tasks, task)
+	}
+	m.mu.RUnlock()
+	for _, task := range tasks {
+		task.updateLifecycle(func(state *taskLifecycleState) {
+			if state.EngagementID != nil && *state.EngagementID == id {
+				state.EngagementID = nil
+			}
+		})
+	}
 }
 
 // ReplaceTaskLLMProfiles resets a task's ordered provider chain and mirrors the
