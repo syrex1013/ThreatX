@@ -29,47 +29,82 @@ func deferredSystem(sysText string, def DeferredInfo) (system []string, boundary
 	return system, boundary
 }
 
-// skillIndexMax bounds the names-only skill index. Skills are meant to be few and
-// short-named; the bound only exists so an agent with a hundred skills cannot push
-// its own instructions out of the prompt.
-const skillIndexMax = 1200
+// skillIndexMax bounds the prompt skill index. Entries carry a clipped
+// trigger description (see SkillIndexBlock), so the bound is sized for
+// 100+ skills: every visible skill must reach the prompt — a name the
+// model never sees cannot be invoked, and a name without its trigger
+// text cannot be matched to an intent. The tail note keeps the bound
+// honest if a future skill set outgrows it.
+const skillIndexMax = 16000
+
+// skillIndexDescRunes bounds one entry's description in the index.
+// Frontmatter descriptions run to paragraphs; the first ~100 runes carry
+// the what/when trigger the model matches against, and the full text is
+// loaded with the skill anyway when it is invoked.
+const skillIndexDescRunes = 100
+
+// SkillIndexEntry is one row of the prompt skill index: the invocation
+// name the model passes to the Skill tool, plus its trigger description.
+type SkillIndexEntry struct {
+	Name        string
+	Description string
+}
 
 // SkillIndexBlock renders the agent's skills as a system-prompt block.
 //
-// The Skill tool's own description already carries the listing, but a description is
-// only read once the model decides to open the tool: on a live run with 36 skills
-// assigned, the agent called Skill zero times across 485 trace records while the
-// listing sat unread in one tool description — a system prompt is what every turn
-// looks at. Names-only keeps it to a few hundred bytes instead of duplicating the
-// descriptions. Returns "" for an agent without skills, so its prompt is unchanged.
-func SkillIndexBlock(names []string) string {
-	if len(names) == 0 {
+// The Skill tool's own description already carries the listing, but a
+// description is only read once the model decides to open the tool: on a
+// live run the agent called Skill zero times while the listing sat unread
+// in one tool description — a system prompt is what every turn looks at.
+// Names alone proved insufficient next: with 107 skills assigned and a
+// names-only index, the worker called Skill 12 times across 2916 LLM
+// calls, and the byte cap hid the alphabetically-last names entirely.
+// So each entry carries its clipped trigger description, and the cap is
+// sized to the full set. Returns "" for an agent without skills, so its
+// prompt is unchanged.
+func SkillIndexBlock(entries []SkillIndexEntry) string {
+	if len(entries) == 0 {
 		return ""
 	}
-	sorted := append([]string(nil), names...)
-	sort.Strings(sorted)
+	sorted := append([]SkillIndexEntry(nil), entries...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].Name < sorted[j].Name })
 	var b strings.Builder
 	shown := 0
-	for _, n := range sorted {
+	for _, e := range sorted {
+		line := "- " + e.Name
+		if d := clipSkillDesc(e.Description); d != "" {
+			line += ": " + d
+		}
 		sep := 0
 		if shown > 0 {
-			sep = 2 // ", "
+			sep = 1 // "\n"
 		}
-		if b.Len()+sep+len(n) > skillIndexMax {
+		if b.Len()+sep+len(line) > skillIndexMax {
 			break
 		}
 		if shown > 0 {
-			b.WriteString(", ")
+			b.WriteByte('\n')
 		}
-		b.WriteString(n)
+		b.WriteString(line)
 		shown++
 	}
 	tail := ""
 	if hidden := len(sorted) - shown; hidden > 0 {
-		tail = fmt.Sprintf(" (+%d more, all listed in the Skill tool)", hidden)
+		tail = fmt.Sprintf("\n(+%d more, all listed in the Skill tool)", hidden)
 	}
 	return "\n\n**Skills available to you** — before hunting a class of weakness, invoke the matching skill with the Skill tool (`Skill {\"name\": \"<skill>\"}`) and follow its phases; where the skill and your own plan disagree, the skill wins.\n" +
 		b.String() + tail
+}
+
+// clipSkillDesc collapses whitespace and clips to skillIndexDescRunes
+// runes (plus an ellipsis), keeping one index entry on one prompt line.
+func clipSkillDesc(d string) string {
+	d = strings.Join(strings.Fields(d), " ")
+	r := []rune(d)
+	if len(r) > skillIndexDescRunes {
+		return string(r[:skillIndexDescRunes]) + "…"
+	}
+	return d
 }
 
 // seedUnlockFromHistory replays prior Skill() invocations in the conversation so
