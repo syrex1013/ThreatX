@@ -67,6 +67,10 @@ type DockerBackend struct {
 	http  *http.Client
 	mu    sync.Mutex
 	tasks map[string]*taskContainers
+	// ensureLocks serializes ensureTask per task: concurrent first Execs
+	// (workers claiming in the same second) must not interleave
+	// remove/create of the same proxy/worker container names.
+	ensureLocks sync.Map // map[string]*sync.Mutex
 }
 
 // NewDockerBackend creates a DockerBackend talking to cfg.SocketPath.
@@ -520,6 +524,10 @@ func (b *DockerBackend) containerNetworkIP(ctx context.Context, containerID, net
 }
 
 func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string) (*taskContainers, error) {
+	lkP, _ := b.ensureLocks.LoadOrStore(taskID, &sync.Mutex{})
+	lk := lkP.(*sync.Mutex)
+	lk.Lock()
+	defer lk.Unlock()
 	b.mu.Lock()
 	tc := b.tasks[taskID]
 	b.mu.Unlock()

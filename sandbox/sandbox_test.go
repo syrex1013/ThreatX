@@ -550,3 +550,82 @@ func TestWorkerBindsIncludeSkillsOnlyWhenResolved(t *testing.T) {
 		t.Fatalf("binds without skills source = %v, want workspace only", binds)
 	}
 }
+
+// Concurrent first Execs for one task (workers claiming in the same
+// second) must create the proxy and worker exactly once: without the
+// per-task ensure lock they interleave remove/create on the same names.
+func TestEnsureTaskConcurrentCreatesOnce(t *testing.T) {
+	sock := filepath.Join(t.TempDir(), "docker.sock")
+	ln, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var proxyCreates, workerCreates atomic.Int32
+	srv := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := r.URL.Path
+		switch {
+		case r.Method == http.MethodGet && strings.HasPrefix(p, "/networks/artex-task-"):
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"Internal": true,
+				"Labels":   map[string]string{LabelManagedBy: ManagedByRunner, LabelTask: "tconc"},
+			})
+		case r.Method == http.MethodGet && strings.HasPrefix(p, "/networks/"):
+			_ = json.NewEncoder(w).Encode(map[string]any{"Internal": false, "Labels": map[string]string{}})
+		case r.Method == http.MethodPost && strings.HasSuffix(p, "/start"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodDelete && strings.HasPrefix(p, "/containers/"):
+			w.WriteHeader(http.StatusNoContent)
+		case r.Method == http.MethodPost && p == "/containers/create":
+			name := r.URL.Query().Get("name")
+			if strings.HasPrefix(name, "artex-worker-") {
+				workerCreates.Add(1)
+				_ = json.NewEncoder(w).Encode(map[string]string{"Id": "worker-conc-1"})
+				return
+			}
+			proxyCreates.Add(1)
+			_ = json.NewEncoder(w).Encode(map[string]string{"Id": "proxy-conc-1"})
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	})}
+	go func() { _ = srv.Serve(ln) }()
+	t.Cleanup(func() {
+		_ = srv.Close()
+		_ = ln.Close()
+	})
+
+	ws := t.TempDir()
+	au := t.TempDir()
+	b := NewDockerBackend(DockerConfig{
+		SocketPath:        sock,
+		WorkspaceRoot:     ws,
+		HostWorkspaceRoot: ws,
+		AuditRoot:         au,
+		HostAuditRoot:     au,
+	})
+
+	const n = 8
+	errs := make(chan error, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, err := b.ensureTask(context.Background(), "tconc", nil, nil)
+			errs <- err
+		}()
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent ensureTask: %v", err)
+		}
+	}
+	if got := proxyCreates.Load(); got != 1 {
+		t.Fatalf("proxy creates = %d, want exactly 1", got)
+	}
+	if got := workerCreates.Load(); got != 1 {
+		t.Fatalf("worker creates = %d, want exactly 1", got)
+	}
+}
