@@ -1,13 +1,16 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -83,6 +86,60 @@ func containerWorkdir(taskDir, workingDir string) string {
 	return path.Clean("/workspace/" + filepath.ToSlash(rel))
 }
 
+// sandboxCAEnvVars are the env vars proxyEnv points at the panel-side MITM CA
+// cert (panel path under /app/data/traffic/_ca). That file does not exist in
+// the worker container, whose only bind is the task dir at /workspace, so
+// every curl/python/node HTTPS call through the proxy failed with
+// "error setting certificate file" (curl 77).
+var sandboxCAEnvVars = []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}
+
+const sandboxCAContainerPath = "/workspace/.artex/mitm-ca.pem"
+
+// rewriteSandboxCAEnv copies the panel-side CA cert named by the CA env vars
+// into <taskDir>/.artex/mitm-ca.pem (visible in the worker at /workspace/.artex/)
+// and rewrites those vars to the container path. Any failure leaves env unchanged.
+func rewriteSandboxCAEnv(taskDir string, env []string) []string {
+	if strings.TrimSpace(taskDir) == "" {
+		return env
+	}
+	src := ""
+	for _, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if !ok || !slices.Contains(sandboxCAEnvVars, k) || !filepath.IsAbs(v) {
+			continue
+		}
+		if src == "" {
+			src = v
+		}
+	}
+	if src == "" {
+		return env
+	}
+	pem, err := os.ReadFile(src)
+	if err != nil || len(pem) == 0 {
+		return env
+	}
+	destDir := filepath.Join(taskDir, ".artex")
+	if err := os.MkdirAll(destDir, 0o775); err != nil {
+		return env
+	}
+	dest := filepath.Join(destDir, "mitm-ca.pem")
+	if cur, err := os.ReadFile(dest); err != nil || !bytes.Equal(cur, pem) {
+		if err := os.WriteFile(dest, pem, 0o644); err != nil {
+			return env
+		}
+	}
+	out := make([]string, len(env))
+	for i, kv := range env {
+		k, v, ok := strings.Cut(kv, "=")
+		if ok && v == src && slices.Contains(sandboxCAEnvVars, k) {
+			kv = k + "=" + sandboxCAContainerPath
+		}
+		out[i] = kv
+	}
+	return out
+}
+
 // ExecInSandbox runs argv inside the task's worker container via the configured runner.
 // In ARTEX_SANDBOX=required mode it fails closed (no local fallback) and notifies
 // OnUnavailable when the runner cannot be reached so the engine pauses the task.
@@ -106,7 +163,7 @@ func ExecInSandbox(ctx context.Context, argv []string, workingDir string, timeou
 		Argv:         argv,
 		Workdir:      containerWorkdir(info.TaskDir, workingDir),
 		TimeoutMS:    timeoutMS,
-		Env:          sandbox.FilterPanelEnv(env),
+		Env:          sandbox.FilterPanelEnv(rewriteSandboxCAEnv(info.TaskDir, env)),
 		ScopeDomains: info.ScopeDomains,
 		ScopeCIDRs:   info.ScopeCIDRs,
 	}

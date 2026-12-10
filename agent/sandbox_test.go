@@ -1,11 +1,14 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -68,5 +71,53 @@ func TestSandboxWebFetchBlocksNonScopeIP(t *testing.T) {
 	}
 	if resOK.IsError || !strings.Contains(resOK.Flatten(), "LOCAL_CANARY_BODY") {
 		t.Fatalf("expected scoped WebFetch to succeed, got isError=%v text=%q", resOK.IsError, resOK.Flatten())
+	}
+}
+
+// TestRewriteSandboxCAEnv verifies the panel-side MITM CA path injected by
+// proxyEnv is rewritten to a copy inside the task dir (mounted at /workspace
+// in the worker), where the panel path does not exist.
+func TestRewriteSandboxCAEnv(t *testing.T) {
+	pem := []byte("-----BEGIN CERTIFICATE-----\nfake-ca\n-----END CERTIFICATE-----\n")
+	src := filepath.Join(t.TempDir(), "mitmproxy-ca-cert.pem")
+	if err := os.WriteFile(src, pem, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	taskDir := t.TempDir()
+	env := []string{
+		"CURL_CA_BUNDLE=" + src,
+		"SSL_CERT_FILE=" + src,
+		"REQUESTS_CA_BUNDLE=/nonexistent/other.pem",
+		"FOO=bar",
+	}
+	out := rewriteSandboxCAEnv(taskDir, env)
+	want := map[string]string{
+		"CURL_CA_BUNDLE":     sandboxCAContainerPath,
+		"SSL_CERT_FILE":      sandboxCAContainerPath,
+		"REQUESTS_CA_BUNDLE": "/nonexistent/other.pem",
+		"FOO":                "bar",
+	}
+	got := map[string]string{}
+	for _, kv := range out {
+		k, v, _ := strings.Cut(kv, "=")
+		got[k] = v
+	}
+	for k, v := range want {
+		if got[k] != v {
+			t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
+		}
+	}
+	copied, err := os.ReadFile(filepath.Join(taskDir, ".artex", "mitm-ca.pem"))
+	if err != nil || !bytes.Equal(copied, pem) {
+		t.Fatalf("copied CA = %q err=%v, want panel cert bytes", copied, err)
+	}
+	// Missing source file: env unchanged.
+	didNotChange := rewriteSandboxCAEnv(taskDir, []string{"CURL_CA_BUNDLE=/nope/missing.pem"})
+	if didNotChange[0] != "CURL_CA_BUNDLE=/nope/missing.pem" {
+		t.Fatalf("missing-source env mutated: %v", didNotChange)
+	}
+	// No task dir: env unchanged.
+	if rewriteSandboxCAEnv("", env)[0] != env[0] {
+		t.Fatal("empty taskDir mutated env")
 	}
 }
