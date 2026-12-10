@@ -17,8 +17,8 @@ trap cleanup EXIT INT TERM
 # self-test stops the start (server/isolation.go).
 go run ./cmd/artex -addr :8787 -proxy 127.0.0.1:8788 &
 
-# Frontend hot reload (Vite/Next dev server, /api reverse-proxied to :8787).
-( cd web && npm run dev ) &
+# Frontend hot reload (Bun; the /api reverse proxy targets :8787 in next.config).
+( cd web && bun install --frozen-lockfile && bun --bun run dev ) &
 
 echo "[dev] backend :8787 / proxy :8788 / frontend http://localhost:5173  (Ctrl-C to exit)"
 wait

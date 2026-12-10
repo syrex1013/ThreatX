@@ -15,8 +15,9 @@
 #   ARTEX_PACKAGE_DIR=dist            Directory for release archives.
 #   ARTEX_COMPRESS=off                UPX mode: off, auto, or required.
 #   ARTEX_UPX_ARGS="--best --lzma"    Arguments passed to UPX.
-#   ARTEX_SKIP_FRONTEND=1             Reuse server/webui/dist (for CI artifact builds).
 #   ARTEX_SKIP_NPM_CI=1               Skip npm ci while rebuilding the frontend.
+#   ARTEX_BUILD_NICE=10               nice(1) priority for npm/next/go steps (off = none);
+#                                     keeps the desktop responsive during a build.
 #   ARTEX_GOSUMDB=sum.golang.org      Go checksum database.
 set -euo pipefail
 
@@ -119,25 +120,79 @@ else
   ARTEX_TARGETS="${ARTEX_TARGETS:-${ARTEX_TARGET_OS}/${ARTEX_TARGET_ARCH}}"
 fi
 
+# Builds saturate every core (Go linker + Next workers). nice keeps the
+# desktop responsive; an idle build still gets the CPU, so wall time barely
+# moves. ARTEX_BUILD_NICE=off disables.
+maybe_nice() {
+  if [ "${ARTEX_BUILD_NICE:-10}" != "off" ] && command -v nice >/dev/null 2>&1; then
+    nice -n "${ARTEX_BUILD_NICE:-10}" "$@"
+  else
+    "$@"
+  fi
+}
+
+hash_cmd() {
+  if command -v sha256sum >/dev/null 2>&1; then printf '%s\n' sha256sum
+  elif command -v shasum >/dev/null 2>&1; then printf '%s\n' "shasum -a 256"; fi
+}
+
+# Fingerprint of everything that changes the exported frontend. A Go-only
+# change must not pay a full Next build (measured ~31 s and 1.4 GB RSS for a
+# cold static export here) plus an unconditional npm ci just to re-embed
+# identical assets into server/webui/dist.
+frontend_fingerprint() {
+  local hasher="$1" dirs="web/src"
+  [ -d web/public ] && dirs="$dirs web/public"
+  {
+    # shellcheck disable=SC2086 # $dirs is a fixed two-word list under our control
+    find $dirs -type f | LC_ALL=C sort
+    cat web/package.json web/bun.lock web/next.config.mjs web/postcss.config.mjs web/tsconfig.json 2>/dev/null
+    # shellcheck disable=SC2086
+    find $dirs -type f -print0 | LC_ALL=C sort -z | xargs -0 cat
+  } | $hasher | cut -d' ' -f1
+}
+
+FRONTEND_STAMP="server/webui/.frontend-fingerprint"
 if [ "${ARTEX_SKIP_FRONTEND:-0}" = "1" ]; then
   [ -d server/webui/dist ] || die "ARTEX_SKIP_FRONTEND=1 but server/webui/dist does not exist"
 else
-  command -v npm >/dev/null 2>&1 || die "npm not detected (building the frontend static assets requires Node.js/npm)"
-  # Next.js 16 requires Node >= 20.9; CI and the Dockerfile use Node 22.
-  node_ver="$(node --version 2>/dev/null | sed 's/^v//')"
-  node_major="${node_ver%%.*}"; node_rest="${node_ver#*.}"; node_minor="${node_rest%%.*}"
-  if [ -z "$node_major" ] || [ "$node_major" -lt 20 ] || { [ "$node_major" -eq 20 ] && [ "${node_minor:-0}" -lt 9 ]; }; then
-    die "Node.js >= 20.9 is required to build the frontend (found ${node_ver:-none}); Node 22 LTS recommended. Install via nvm/fnm/NodeSource, or set ARTEX_SKIP_FRONTEND=1 to reuse server/webui/dist."
-  fi
+  # Bun installs/builds the frontend (measured here: install ~5 s at 1.1 s
+  # user CPU vs npm ci ~10 s at 6.4 s user CPU). bun.lock is the install
+  # lockfile for this path; package-lock.json remains only for CI's npm job.
+  # Next runs under the Bun runtime via `bun --bun run` (no system Node needed).
+  command -v bun >/dev/null 2>&1 || die "Bun not detected (frontend build requires Bun: https://bun.sh); install Bun or set ARTEX_SKIP_FRONTEND=1 to reuse server/webui/dist."
   command -v rsync >/dev/null 2>&1 || die "rsync not detected"
-  info "Building frontend static assets"
-  if [ "${ARTEX_SKIP_NPM_CI:-0}" != "1" ]; then
-    (cd web && npm ci --ignore-scripts)
+  hasher="$(hash_cmd)"
+  fp=""
+  [ -n "$hasher" ] && fp="$(frontend_fingerprint "$hasher")"
+  if [ -n "$fp" ] && [ -d server/webui/dist ] && [ -f "$FRONTEND_STAMP" ] && [ "$(cat "$FRONTEND_STAMP")" = "$fp" ]; then
+    info "Frontend unchanged (${fp:0:12}), reusing server/webui/dist"
+  else
+    info "Building frontend static assets"
+    lock_hash=""
+    [ -n "$hasher" ] && lock_hash="$(cd web && $hasher bun.lock | cut -d' ' -f1)"
+    # bun install reconciles all of node_modules (~719 MB here). Skip it
+    # when bun.lock is unchanged since the last install.
+    if [ "${ARTEX_SKIP_NPM_CI:-0}" != "1" ] && { [ -z "$lock_hash" ] || [ ! -f web/node_modules/.artex-lock-hash ] || [ "$(cat web/node_modules/.artex-lock-hash)" != "$lock_hash" ]; }; then
+      (cd web && maybe_nice bun install --frozen-lockfile)
+      if [ -n "$lock_hash" ]; then
+        mkdir -p web/node_modules
+        printf '%s\n' "$lock_hash" > web/node_modules/.artex-lock-hash
+      fi
+    fi
+    (cd web && maybe_nice bun --bun run build:static)
+    info "Syncing frontend assets to server/webui/dist"
+    mkdir -p server/webui/dist
+    rsync -a --delete web/out/ server/webui/dist/
+    # The export lives in dist now. web/.next (~187 MB, mostly cache) measured
+    # no gain on the next cold static export, so drop it instead of keeping a
+    # second copy of the build tree on disk. Next dev rebuilds its own.
+    rm -rf web/.next web/out
+    if [ -n "$fp" ]; then
+      printf '%s\n' "$fp" > "${FRONTEND_STAMP}.tmp"
+      mv "${FRONTEND_STAMP}.tmp" "$FRONTEND_STAMP"
+    fi
   fi
-  (cd web && npm run build:static)
-  info "Syncing frontend assets to server/webui/dist"
-  mkdir -p server/webui/dist
-  rsync -a --delete web/out/ server/webui/dist/
 fi
 
 compress_binary() {
@@ -230,16 +285,17 @@ build_target() {
   info "Compiling ${goos}/${goarch}, version ${ARTEX_BUILD_VERSION}${ARTEX_REVISION:+ (${ARTEX_REVISION:0:12})}"
   LDFLAGS="-s -w -buildid= -X main.version=${ARTEX_BUILD_VERSION}"
   [ -n "${ARTEX_REVISION:-}" ] && LDFLAGS="${LDFLAGS} -X main.revision=${ARTEX_REVISION}"
-  GOSUMDB="$ARTEX_GOSUMDB" \
-  CGO_ENABLED=0 \
-  GOOS="$goos" \
-  GOARCH="$goarch" \
-  go build \
-    -tags embedui \
-    -trimpath \
-    -ldflags "${LDFLAGS}" \
-    -o "$output" \
-    ./cmd/artex
+  maybe_nice env \
+    GOSUMDB="$ARTEX_GOSUMDB" \
+    CGO_ENABLED=0 \
+    GOOS="$goos" \
+    GOARCH="$goarch" \
+    go build \
+      -tags embedui \
+      -trimpath \
+      -ldflags "${LDFLAGS}" \
+      -o "$output" \
+      ./cmd/artex
 
   compress_binary "$output" "$goos"
   if command -v file >/dev/null 2>&1; then file "$output"; fi

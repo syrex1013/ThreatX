@@ -143,14 +143,15 @@ update_local(){
   LDFLAGS="-X main.version=${BUILD_VERSION}"
   [ -n "${BUILD_REVISION}" ] && LDFLAGS="${LDFLAGS} -X main.revision=${BUILD_REVISION}"
 
-  if command -v npm >/dev/null 2>&1; then
-    info "Rebuilding frontend static assets…"
-    ( cd web && npm ci --ignore-scripts && npm run build:static )
-    rm -rf server/webui/dist && mkdir -p server/webui && cp -r web/out server/webui/dist
-    info "Recompiling the embedded single binary (version ${BUILD_VERSION})…"
-    CGO_ENABLED=0 go build -tags embedui -trimpath -ldflags "${LDFLAGS}" -o artex ./cmd/artex
+  if command -v bun >/dev/null 2>&1; then
+    # Delegate to build.sh: it skips bun install and the Next export when the
+    # frontend fingerprint is unchanged, nices the heavy steps, and links
+    # with -s -w. ARTEX_OUTPUT/BUILD_VERSION keep the same ./artex target and
+    # stamped identity this script used to hard-code.
+    info "Rebuilding via build.sh (version ${BUILD_VERSION})…"
+    ARTEX_OUTPUT="$PWD/artex" ARTEX_BUILD_VERSION="$BUILD_VERSION" ARTEX_REVISION="$BUILD_REVISION" ./build.sh
   else
-    warn "npm not detected: building a backend **without the embedded frontend** (run the frontend separately with npm run dev)"
+    warn "bun not detected: building a backend **without the embedded frontend** (run the frontend separately with bun run dev)"
     CGO_ENABLED=0 go build -ldflags "${LDFLAGS}" -o artex ./cmd/artex
   fi
   ok "Build complete → ./artex"
