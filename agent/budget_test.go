@@ -141,7 +141,10 @@ func TestBudgetCountsMatchUsageFixture(t *testing.T) {
 		m.Record(u)
 	}
 	m.Finish()
-	const want = 12_000 + 800 + 15_500 + 1_200 + 4_000 + 300 + 6_100
+	// Cost-weighted: cache reads count 1/10 (see weightedTokens).
+	// planner: (12000-9000)+800+900=4700; (15500-12000)+1200+3000+1200=5900.
+	// worker: 4000+300=4300; (6100-6000)+6000=6100; {}=0 (no cache reads).
+	const want = 4700 + 5900 + 4300 + 6100
 	if st := l.State(); st.Spent != (Spend{want, 5}) || st.Remaining != (Budget{1_000_000 - want, 995}) || st.Estimate != (Spend{10_400, 3}) {
 		t.Fatalf("spent %+v remaining %+v estimate %+v, want {%d 5}, remaining, {10400 3}", st.Spent, st.Remaining, st.Estimate, want)
 	}

@@ -39,14 +39,18 @@ func (d *DB) EnsureLLMUsageTable() error {
 // completions, plus judge and compactor calls made on those contexts. Main-agent
 // chat, goal decomposition, and side questions write llm_usage rows for the same
 // task and never enter the ledger, so they are left out: counting them would
-// tighten the turn cap after a restart. Cache read and write are not added:
-// input_tokens already includes them. Every status counts, because a failed call
-// is metered too.
+// tighten the turn cap after a restart. Tokens are cost-weighted exactly as
+// agent.addUsage counts live calls: output + fresh input + cache_write +
+// cache_read/10, with disjoint-reporting gateways detected per row (cache
+// buckets exceeding input_tokens means input was already fresh-only). Every
+// status counts, because a failed call is metered too.
 func (d *DB) TaskLLMSpend(taskID string) (tokens, turns int64, err error) {
 	if d == nil || taskID == "" {
 		return 0, 0, nil
 	}
-	err = d.QueryRow(`SELECT COALESCE(SUM(input_tokens + output_tokens), 0), COUNT(*)
+	err = d.QueryRow(`SELECT COALESCE(SUM(CASE
+WHEN cache_read + cache_write > input_tokens THEN output_tokens + input_tokens + cache_write + cache_read/10
+ELSE output_tokens + (input_tokens - cache_read - cache_write) + cache_write + cache_read/10 END), 0), COUNT(*)
 FROM llm_usage
 WHERE task_id=$1 AND worker IN ('planner', 'worker', 'judge', 'compactor')`, taskID).Scan(&tokens, &turns)
 	return tokens, turns, err

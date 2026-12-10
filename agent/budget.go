@@ -19,9 +19,14 @@ import (
 // min(its own budget, the parent's remaining above the wrap-up reserve). When the
 // task can no longer afford a worker, dispatch stops and the run settles through
 // one forced wrap-up planner round (same pattern as the task-timeout endgame).
-// Wall-clock stays in taskclock/endgame. Counting matches the llm_usage ledger:
-// one turn per metered call (one row), tokens = input + output; norma's Usage
-// already folds the cache buckets into InputTokens, so they are not added again.
+// Counting matches the llm_usage ledger, cost-weighted: one turn per metered
+// call (one row); tokens = output + fresh input + cache_write + cache_read/10.
+// norma's Usage folds the cache buckets into InputTokens on inclusive-reporting
+// providers (DeepSeek/OpenAI prompt_tokens); disjoint-reporting providers
+// (InputTokens already fresh-only) are detected per call, so cache tokens are
+// never double-counted or dropped. Cache reads carry the 1/10 weight providers
+// bill them at, so the budget tracks cost instead of being exhausted by cache
+// hits (91-99% of input on long tasks). db.TaskLLMSpend mirrors this formula.
 
 // Unlimited is the cap of a dimension with no budget (env value 0 or unset).
 const Unlimited int64 = math.MaxInt64
@@ -86,8 +91,20 @@ func WrapupMargin(task Budget) Budget {
 	return Budget{m(task.Tokens, BudgetMarginMinTokens), m(task.Turns, BudgetMarginMinTurns)}
 }
 
+// weightedTokens is the cost-weighted token count of one metered call (see the
+// package counting note). db.TaskLLMSpend applies the identical formula in SQL.
+func weightedTokens(u llm.Usage) int64 {
+	cache := int64(u.CacheReadTokens + u.CacheWriteTokens)
+	if cache > int64(u.InputTokens) {
+		// Disjoint reporting: InputTokens is already fresh-only.
+		return int64(u.OutputTokens+u.InputTokens+u.CacheWriteTokens) + int64(u.CacheReadTokens)/10
+	}
+	fresh := int64(u.InputTokens) - cache
+	return int64(u.OutputTokens) + fresh + int64(u.CacheWriteTokens) + int64(u.CacheReadTokens)/10
+}
+
 func addUsage(s Spend, u llm.Usage) Spend {
-	return Spend{s.Tokens + int64(u.InputTokens+u.OutputTokens), s.Turns + 1}
+	return Spend{s.Tokens + weightedTokens(u), s.Turns + 1}
 }
 
 // BudgetsFromEnv reads ARTEX_TASK_BUDGET_{TOKENS,TURNS} and
