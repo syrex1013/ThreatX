@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -135,14 +136,15 @@ func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip st
 	if taskID <= 0 {
 		return nil
 	}
+	auto := agentScopeAutoApprove()
 	switch assetType {
 	case "root_domain":
 		if d := DomainKey(domain); d != "" {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "root_domain", Domain: d})
+			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "root_domain", Domain: d, ApprovedByOperator: auto})
 		}
 	case "subdomain":
 		if d := DomainKey(domain); d != "" {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "subdomain", Domain: d})
+			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "subdomain", Domain: d, ApprovedByOperator: auto})
 		}
 	case "service", "endpoint":
 		host := domain
@@ -151,33 +153,63 @@ func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip st
 		}
 		host = DomainKey(host)
 		if host != "" && net.ParseIP(host) == nil {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "subdomain", Domain: host})
+			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "subdomain", Domain: host, ApprovedByOperator: auto})
 		}
 		// IP-literal host or no host → fall back to ip scope if we have one.
 		if c := ipToHostCIDR(ip); c != "" {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "ip", Net: c})
+			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "ip", Net: c, ApprovedByOperator: auto})
 		}
 	case "ip":
 		if c := ipToHostCIDR(ip); c != "" {
-			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "ip", Net: c})
+			return s.upsertTaskScope(TaskScope{TaskID: taskID, Kind: "ip", Net: c, ApprovedByOperator: auto})
 		}
 	}
 	return nil
 }
 
+// agentScopeAutoApprove reports the deployment's allow-all scope policy:
+// ARTEX_AGENT_SCOPE_AUTO_APPROVE=true makes agent-added scope rows
+// operator-approved (egress-granting) instead of coverage-only. Default
+// (unset/invalid) is false: agent scope stays coverage-only. Read per
+// call so tests and deploys can flip it without recompiling.
+func agentScopeAutoApprove() bool {
+	ok, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("ARTEX_AGENT_SCOPE_AUTO_APPROVE")))
+	return err == nil && ok
+}
+
+// autoApproveCIDR reports whether an auto-approved cidr grant is narrow
+// enough to auto-approve (prefix at least a /24-equivalent): broader
+// ranges stay coverage-only even under allow-all.
+func autoApproveCIDR(value string) bool {
+	_, ipnet, err := net.ParseCIDR(strings.TrimSpace(value))
+	if err != nil {
+		return false
+	}
+	ones, bits := ipnet.Mask.Size()
+	return ones*4 >= bits
+}
+
 // AddOperatorScope records an operator-approved task_scope row from an
-// authenticated operator API/UI path. This is the ONLY scope-addition helper
-// that sets approved_by_operator=true (in addition to TaskCreateOptions.CompanyIDs
-// at task creation). AddAgentScope and AddAutoScope always leave it false.
+// authenticated operator API/UI path. AddAgentScope/AddAutoScope also set
+// approved_by_operator=true when ARTEX_AGENT_SCOPE_AUTO_APPROVE=true
+// (allow-all deployment policy); otherwise they stay coverage-only.
 func (s *AssetStore) AddOperatorScope(taskID int64, kind, value, reason string) (TaskScope, error) {
 	return s.addScopeInternal(taskID, kind, value, reason, "manual", true)
 }
 
-// AddAgentScope parses a (kind,value) pair and records it as coverage-only task
-// scope (approved_by_operator is ALWAYS false). Call AddOperatorScope from
-// operator API/UI handlers when granting operator-approved scope.
+// AddAgentScope parses a (kind,value) pair and records it as task scope.
+// The stored source is always "agent" and approval is decided server-side
+// by agentScopeAutoApprove() — never by the caller-supplied source (which
+// model-controlled callers could spoof, e.g. source="manual"). Kinds are
+// validated by addScopeInternal's whitelist; broad cidrs (< /24-equivalent)
+// are never auto-approved. Call AddOperatorScope from operator API/UI
+// handlers when granting operator-approved scope unconditionally.
 func (s *AssetStore) AddAgentScope(taskID int64, kind, value, reason, source string) (TaskScope, error) {
-	return s.addScopeInternal(taskID, kind, value, reason, source, false)
+	approved := agentScopeAutoApprove()
+	if approved && kind == "cidr" && !autoApproveCIDR(value) {
+		approved = false
+	}
+	return s.addScopeInternal(taskID, kind, value, reason, "agent", approved)
 }
 
 func (s *AssetStore) addScopeInternal(taskID int64, kind, value, reason, source string, approvedByOperator bool) (TaskScope, error) {
