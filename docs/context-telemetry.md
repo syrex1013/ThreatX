@@ -49,7 +49,7 @@ share(section) = SUM(input_tokens * (section_bytes / total_bytes))
                / SUM(input_tokens)          -- over calls with total_bytes > 0 and input_tokens > 0
 ```
 
-The six partition shares sum to `1.0`. `cache_read_ratio = SUM(cache_read) / NULLIF(SUM(input_tokens), 0)` (in ARTEX/Norma, `input_tokens` already includes cached tokens).
+The six partition shares sum to `1.0`. `cache_read_ratio = SUM(cache_read) / NULLIF(SUM(input_tokens), 0)` (in ThreatX/Norma, `input_tokens` already includes cached tokens).
 
 ---
 
