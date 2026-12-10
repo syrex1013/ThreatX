@@ -86,6 +86,20 @@ func containerWorkdir(taskDir, workingDir string) string {
 	return path.Clean("/workspace/" + filepath.ToSlash(rel))
 }
 
+// rewriteSandboxWorkdirCmd maps panel-side task/working dir strings in a
+// model-written shell command onto their /workspace container spellings.
+// The prompt names the panel run dir, but inside the worker only the
+// /workspace mount exists, so `cd <panel runDir>` always failed there.
+func rewriteSandboxWorkdirCmd(cmd, taskDir, workDir string) string {
+	if strings.TrimSpace(taskDir) == "" {
+		return cmd
+	}
+	if wd := strings.TrimSpace(workDir); wd != "" && wd != taskDir {
+		cmd = strings.ReplaceAll(cmd, wd, containerWorkdir(taskDir, wd))
+	}
+	return strings.ReplaceAll(cmd, taskDir, "/workspace")
+}
+
 // sandboxCAEnvVars are the env vars proxyEnv points at the panel-side MITM CA
 // cert (panel path under /app/data/traffic/_ca). That file does not exist in
 // the worker container, whose only bind is the task dir at /workspace, so
@@ -199,6 +213,9 @@ func (t *sandboxBashTool) Call(ctx context.Context, input json.RawMessage, tc *a
 	if tc != nil {
 		workDir = tc.WorkingDir
 		env = tc.Env
+	}
+	if info, ok := SandboxRunInfoFromContext(ctx); ok {
+		in.Command = rewriteSandboxWorkdirCmd(in.Command, info.TaskDir, workDir)
 	}
 	resp, err := ExecInSandbox(ctx, []string{"bash", "-c", in.Command}, workDir, in.TimeoutMS, env)
 	if err != nil {

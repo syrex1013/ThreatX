@@ -180,6 +180,24 @@ func (w *workRoot) rel(p string) (string, error) {
 		return ".", nil
 	}
 	if filepath.IsAbs(p) {
+		// In sandbox-required mode Bash runs in a worker container whose
+		// task dir is mounted at /workspace, so the model may pass the
+		// container spelling of this run dir (/workspace/<run>/...) to a
+		// file tool. Translate it onto the panel root; any other
+		// /workspace path stays on the refusal path below.
+		if SandboxRequired() {
+			prefix := "/workspace/" + filepath.Base(w.dir)
+			if p == prefix {
+				return ".", nil
+			}
+			if strings.HasPrefix(p, prefix+"/") {
+				r := filepath.Clean(strings.TrimPrefix(p, prefix+"/"))
+				if !filepath.IsLocal(r) {
+					return "", errOutsideWorkDir
+				}
+				return r, nil
+			}
+		}
 		r, err := filepath.Rel(w.dir, filepath.Clean(p))
 		if err != nil {
 			return "", errOutsideWorkDir

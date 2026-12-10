@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
 )
 
@@ -344,4 +345,38 @@ func TestConfinedFileToolsKeepSDKContract(t *testing.T) {
 			t.Errorf("%s: metadata differs from the SDK tool", tl.Name())
 		}
 	}
+}
+
+// In sandbox-required mode the model may pass the container spelling of
+// the run dir (/workspace/<run>/...) to file tools, because that is its
+// shell cwd. It must land inside the run root; other /workspace paths and
+// escapes through the prefix stay refused.
+func TestConfinedFileToolsAcceptSandboxWorkspacePaths(t *testing.T) {
+	prev := CurrentSandboxExecutor()
+	SetSandboxExecutor(&SandboxExecutor{Mode: sandbox.ModeRequired})
+	defer SetSandboxExecutor(prev)
+
+	f := newConfinedFixture(t)
+	ws := "/workspace/" + filepath.Base(f.work)
+	if res := f.call(t, "Write", map[string]any{"file_path": ws + "/made.txt", "content": "alpha beta\n"}); res.IsError {
+		t.Fatalf("Write via /workspace path refused: %s", res.Flatten())
+	}
+	if b, err := os.ReadFile(filepath.Join(f.work, "made.txt")); err != nil || string(b) != "alpha beta\n" {
+		t.Fatalf("made.txt = %q err=%v", b, err)
+	}
+	if res := f.call(t, "Read", map[string]any{"file_path": ws + "/made.txt"}); res.IsError || !strings.Contains(res.Flatten(), "alpha beta") {
+		t.Fatalf("Read via /workspace path: err=%v %s", res.IsError, res.Flatten())
+	}
+	for _, p := range []string{
+		"/workspace/other/made.txt",
+		"/workspace/made.txt",
+		ws + "/../keys/jwt.key",
+		ws + "/../../keys/jwt.key",
+	} {
+		res := f.call(t, "Write", map[string]any{"file_path": p, "content": "pwned"})
+		if !res.IsError {
+			t.Errorf("Write %q was not refused: %s", p, res.Flatten())
+		}
+	}
+	f.secretUnchanged(t)
 }

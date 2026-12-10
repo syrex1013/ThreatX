@@ -121,3 +121,23 @@ func TestRewriteSandboxCAEnv(t *testing.T) {
 		t.Fatal("empty taskDir mutated env")
 	}
 }
+
+// TestRewriteSandboxWorkdirCmd verifies model shell commands naming the
+// panel run dir (injected by the prompt) are rewritten to the /workspace
+// spelling that exists inside the worker container.
+func TestRewriteSandboxWorkdirCmd(t *testing.T) {
+	taskDir, runDir := "/app/data/tasks/19", "/app/data/tasks/19/i586"
+	cases := []struct{ cmd, want string }{
+		{"cd " + runDir + " && ls", "cd /workspace/i586 && ls"},
+		{"cp " + runDir + "/a.py " + taskDir + "/b.py", "cp /workspace/i586/a.py /workspace/b.py"},
+		{"pwd && ls -la", "pwd && ls -la"},
+	}
+	for _, c := range cases {
+		if got := rewriteSandboxWorkdirCmd(c.cmd, taskDir, runDir); got != c.want {
+			t.Errorf("rewrite(%q) = %q, want %q", c.cmd, got, c.want)
+		}
+	}
+	if got := rewriteSandboxWorkdirCmd("cd "+runDir, "", runDir); got != "cd "+runDir {
+		t.Errorf("empty taskDir mutated cmd: %q", got)
+	}
+}
