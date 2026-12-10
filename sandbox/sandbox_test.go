@@ -515,3 +515,38 @@ func TestDockerBackendRecreatesDeadWorker(t *testing.T) {
 		t.Fatalf("expected 1 worker create call, got %d", workerCreates.Load())
 	}
 }
+
+// The worker bind list carries the task dir always and the skills dir
+// read-only only when the runner resolved a host source for it (explicit
+// absolute HostSkillsRoot here; the mount-inspection path needs Docker).
+func TestWorkerBindsIncludeSkillsOnlyWhenResolved(t *testing.T) {
+	ws := t.TempDir()
+	deadSock := filepath.Join(t.TempDir(), "docker.sock")
+	withSkills := NewDockerBackend(DockerConfig{
+		SocketPath:        deadSock,
+		WorkspaceRoot:     ws,
+		HostWorkspaceRoot: ws,
+		SkillsRoot:        "/app/skills",
+		HostSkillsRoot:    "/host/skills",
+	})
+	binds := withSkills.workerBinds(context.Background(), "t1")
+	want := []string{filepath.Join(ws, "t1") + ":/workspace:rw", "/host/skills:/app/skills:ro"}
+	if len(binds) != len(want) {
+		t.Fatalf("binds = %v, want %v", binds, want)
+	}
+	for i := range want {
+		if binds[i] != want[i] {
+			t.Errorf("binds[%d] = %q, want %q", i, binds[i], want[i])
+		}
+	}
+
+	withoutSkills := NewDockerBackend(DockerConfig{
+		SocketPath:        deadSock,
+		WorkspaceRoot:     ws,
+		HostWorkspaceRoot: ws,
+	})
+	binds = withoutSkills.workerBinds(context.Background(), "t1")
+	if len(binds) != 1 || binds[0] != filepath.Join(ws, "t1")+":/workspace:rw" {
+		t.Fatalf("binds without skills source = %v, want workspace only", binds)
+	}
+}

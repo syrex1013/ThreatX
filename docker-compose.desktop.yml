@@ -39,6 +39,14 @@ services:
       - data:/app/data
       - keys:/app/keys
       - skills:/app/skills
+  # The runner resolves this mount's daemon-side source and binds it
+  # read-only into worker containers at /app/skills, so skill wordlists
+  # and scripts are reachable from sandbox Bash (see resolveHostSkillsRoot).
+  artex-runner:
+    volumes:
+      - skills:/app/skills:ro
+
+    image: ${ARTEX_RUNNER_IMAGE:-ghcr.io/baarai/artex-runner:0.7.1}
 
 volumes:
   data:

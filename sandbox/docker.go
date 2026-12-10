@@ -30,6 +30,8 @@ type DockerConfig struct {
 	HostWorkspaceRoot string // host path used in Docker bind mounts (defaults to WorkspaceRoot)
 	AuditRoot         string // proxy-only egress audit log dir (never mounted into worker)
 	HostAuditRoot     string // host path used in Docker bind mounts for AuditRoot
+	SkillsRoot        string // runner-local skills dir mounted into workers at this path, default /app/skills
+	HostSkillsRoot    string // host path/volume source for the skills bind (defaults to SkillsRoot)
 	TaskNetPrefix     string // default artex-task-
 	EgressNet         string // default egress-net
 }
@@ -89,6 +91,12 @@ func NewDockerBackend(cfg DockerConfig) *DockerBackend {
 	}
 	if cfg.HostAuditRoot == "" {
 		cfg.HostAuditRoot = cfg.AuditRoot
+	}
+	if cfg.SkillsRoot == "" {
+		cfg.SkillsRoot = DefaultSkillsRoot
+	}
+	if cfg.HostSkillsRoot == "" {
+		cfg.HostSkillsRoot = cfg.SkillsRoot
 	}
 	if cfg.TaskNetPrefix == "" {
 		cfg.TaskNetPrefix = DefaultTaskNetPrefix
@@ -430,6 +438,56 @@ func (b *DockerBackend) localAuditDir(taskID string) string {
 	return filepath.Join(b.cfg.AuditRoot, taskID)
 }
 
+// resolveHostSkillsRoot returns the host-side source (path or volume) to
+// bind into workers at SkillsRoot, or "" when the runner has no skills
+// mount to offer (skills then stay panel-only, as before). An explicit
+// absolute HostSkillsRoot different from SkillsRoot wins; otherwise the
+// runner's own mounts are inspected, mirroring resolveHostWorkspaceRoot —
+// a named-volume mount resolves to its daemon-side source path, which a
+// sibling worker container can bind directly.
+func (b *DockerBackend) resolveHostSkillsRoot(ctx context.Context) string {
+	if filepath.IsAbs(b.cfg.HostSkillsRoot) && b.cfg.HostSkillsRoot != b.cfg.SkillsRoot {
+		return b.cfg.HostSkillsRoot
+	}
+	hostname, err := os.Hostname()
+	if err == nil && hostname != "" {
+		resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/"+url.PathEscape(hostname)+"/json", nil)
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var info struct {
+					Mounts []struct {
+						Source      string `json:"Source"`
+						Destination string `json:"Destination"`
+					} `json:"Mounts"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&info) == nil {
+					cleanSkills := filepath.Clean(b.cfg.SkillsRoot)
+					for _, m := range info.Mounts {
+						if filepath.Clean(m.Destination) == cleanSkills && m.Source != "" {
+							b.cfg.HostSkillsRoot = m.Source
+							return m.Source
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+// workerBinds is the worker container's bind list: the task dir rw at
+// /workspace, plus the skills dir read-only when the runner can resolve
+// a host source for it (skill wordlists/scripts reference /app/skills
+// paths that otherwise do not exist inside the worker).
+func (b *DockerBackend) workerBinds(ctx context.Context, taskID string) []string {
+	binds := []string{b.hostTaskDir(ctx, taskID) + ":/workspace:rw"}
+	if src := b.resolveHostSkillsRoot(ctx); src != "" {
+		binds = append(binds, src+":"+b.cfg.SkillsRoot+":ro")
+	}
+	return binds
+}
+
 func scopeFingerprint(domains, cidrs []string) string {
 	d := append([]string(nil), domains...)
 	c := append([]string(nil), cidrs...)
@@ -576,7 +634,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 					"/tmp":       "rw,noexec,nosuid,size=512m",
 					"/home/exec": fmt.Sprintf("rw,nosuid,size=128m,uid=%d,gid=%d,mode=0700", WorkerUID, WorkerGID),
 				},
-				"Binds":       []string{b.hostTaskDir(ctx, taskID) + ":/workspace:rw"},
+				"Binds":       b.workerBinds(ctx, taskID),
 				"NetworkMode": netName,
 			},
 		}
