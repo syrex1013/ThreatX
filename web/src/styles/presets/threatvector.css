@@ -1,0 +1,103 @@
+/* 
+label: Threat Vector
+value: threatvector 
+*/
+
+/*
+Source: threatvector.tech-DESIGN.md (ThreatVector). Light values are that
+spec's hex tokens verbatim where the app token set has a match:
+surface #FFFFFF, on-surface #212529, primary #FF1A1A, tertiary #DC3545,
+muted #6B7280, border #E5E7EB, accent #0D6EFD, success #16A34A.
+Derived (no spec equivalent in the app token set): secondary/muted/accent
+surfaces are neutral tints around the border gray, shadows are flat per the
+spec ("borders preferred over shadows"), and the dark block is derived from
+the spec's near-black #212529 because the spec defines light only.
+Buttons take the red primary fill (the spec's button-primary-hover state)
+because the app has one primary token; the spec's dark-default/red-hover
+split has no per-preset equivalent.
+*/
+
+:root[data-theme-preset="threatvector"] {
+  --radius: 0.25rem;
+  --background: #ffffff;
+  --foreground: #212529;
+  --card: #ffffff;
+  --card-foreground: #212529;
+  --popover: #ffffff;
+  --popover-foreground: #212529;
+  --primary: #ff1a1a;
+  --primary-foreground: #ffffff;
+  --secondary: #f1f3f5;
+  --secondary-foreground: #212529;
+  --muted: #f3f4f6;
+  --muted-foreground: #6b7280;
+  --accent: #e5e7eb;
+  --accent-foreground: #212529;
+  --destructive: #dc3545;
+  --border: #e5e7eb;
+  --input: #e5e7eb;
+  --ring: #dc3545;
+  --chart-1: #ff1a1a;
+  --chart-2: #0d6efd;
+  --chart-3: #212529;
+  --chart-4: #16a34a;
+  --chart-5: #dc3545;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #212529;
+  --sidebar-primary: #ff1a1a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f3f4f6;
+  --sidebar-accent-foreground: #212529;
+  --sidebar-border: #e5e7eb;
+  --sidebar-ring: #dc3545;
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
+}
+
+.dark:root[data-theme-preset="threatvector"] {
+  --background: #14171a;
+  --foreground: #edeff1;
+  --card: #1c2024;
+  --card-foreground: #edeff1;
+  --popover: #1c2024;
+  --popover-foreground: #edeff1;
+  --primary: #ff1a1a;
+  --primary-foreground: #ffffff;
+  --secondary: #262b30;
+  --secondary-foreground: #edeff1;
+  --muted: #262b30;
+  --muted-foreground: #9ca3af;
+  --accent: #2a2f34;
+  --accent-foreground: #edeff1;
+  --destructive: #dc3545;
+  --border: #2e3338;
+  --input: #2e3338;
+  --ring: #ff1a1a;
+  --chart-1: #ff1a1a;
+  --chart-2: #3b82f6;
+  --chart-3: #edeff1;
+  --chart-4: #22c55e;
+  --chart-5: #dc3545;
+  --sidebar: #191d20;
+  --sidebar-foreground: #edeff1;
+  --sidebar-primary: #ff1a1a;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #262b30;
+  --sidebar-accent-foreground: #edeff1;
+  --sidebar-border: #2e3338;
+  --sidebar-ring: #ff1a1a;
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 0 #0000;
+  --shadow-sm: 0 0 #0000;
+  --shadow: 0 0 #0000;
+  --shadow-md: 0 0 #0000;
+  --shadow-lg: 0 0 #0000;
+  --shadow-xl: 0 0 #0000;
+  --shadow-2xl: 0 0 #0000;
+}
