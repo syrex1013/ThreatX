@@ -496,6 +496,29 @@ func scopeFingerprint(domains, cidrs []string) string {
 	return strings.Join(d, ",") + "|" + strings.Join(c, ",")
 }
 
+// containerNetworkIP returns the container's IP on the named network, or "".
+func (b *DockerBackend) containerNetworkIP(ctx context.Context, containerID, network string) string {
+	resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/"+url.PathEscape(containerID)+"/json", nil)
+	if err != nil {
+		return ""
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return ""
+	}
+	var info struct {
+		NetworkSettings struct {
+			Networks map[string]struct {
+				IPAddress string `json:"IPAddress"`
+			} `json:"Networks"`
+		} `json:"NetworkSettings"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&info) != nil {
+		return ""
+	}
+	return info.NetworkSettings.Networks[network].IPAddress
+}
+
 func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string) (*taskContainers, error) {
 	b.mu.Lock()
 	tc := b.tasks[taskID]
@@ -637,6 +660,12 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				"Binds":       b.workerBinds(ctx, taskID),
 				"NetworkMode": netName,
 			},
+		}
+		// Workers have no upstream DNS on the internal network (embedded DNS
+		// returns empty external answers there); point them at the egress
+		// proxy's DNS forwarder, the only container bridging both networks.
+		if ip := b.containerNetworkIP(ctx, tc.proxyID, netName); ip != "" {
+			workerSpec["HostConfig"].(map[string]any)["Dns"] = []string{ip}
 		}
 		wid, err := b.createContainer(ctx, workerName, workerSpec)
 		if err != nil {

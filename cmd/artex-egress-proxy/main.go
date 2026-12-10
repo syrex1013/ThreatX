@@ -44,6 +44,17 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	dnsUpstream := strings.TrimSpace(os.Getenv("ARTEX_DNS_UPSTREAM"))
+	if dnsUpstream == "" {
+		dnsUpstream = "127.0.0.11:53"
+	}
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("ARTEX_DNS_FORWARDER")), "off") {
+		if _, err := sandbox.StartDNSForwarder(ctx, ":53", dnsUpstream); err != nil {
+			log.Printf("[egress-proxy] dns forwarder disabled (workers keep embedded DNS only): %v", err)
+		} else {
+			log.Printf("[egress-proxy] dns forwarder on :53 -> %s", dnsUpstream)
+		}
+	}
 
 	httpAddr := fmt.Sprintf(":%d", httpPort)
 	socksAddr := fmt.Sprintf(":%d", socksPort)
