@@ -424,7 +424,7 @@ export default function TrafficPage() {
           <Button
             variant="outline"
             size="sm"
-            className="h-8"
+            className="h-11 md:h-8"
             disabled={harImporting}
             onClick={() => harInputRef.current?.click()}
           >
@@ -434,7 +434,7 @@ export default function TrafficPage() {
           <Button
             variant="outline"
             size="sm"
-            className="h-8"
+            className="h-11 md:h-8"
             disabled={harExporting || !traffic?.count}
             onClick={() => void handleHarExport()}
           >
@@ -516,7 +516,7 @@ export default function TrafficPage() {
               onOpenChange={(open) => dispatch({ type: "hostPickerChanged", patch: { open } })}
             >
               <PopoverTrigger asChild>
-                <Button variant="outline" size="sm" className="h-8">
+                <Button variant="outline" size="sm" className="h-11 md:h-8">
                   <ListChecksIcon className="size-3.5" />
                   {selectedHosts.length > 0
                     ? t("Select targets ({count})", { count: selectedHosts.length })
@@ -617,13 +617,13 @@ export default function TrafficPage() {
                 placeholder="host…"
                 value={filters.input.host}
                 onChange={(e) => dispatch({ type: "filterInputChanged", field: "host", value: e.target.value })}
-                className="h-8"
+                className="h-11 md:h-8"
               />
             </div>
             <Button
               variant="destructive"
               size="sm"
-              className="h-8"
+            className="h-11 md:h-8"
               disabled={!applied.host || deleting}
               title={applied.host ? undefined : t("Select a target on the left or enter a host first")}
               onClick={() => dispatch({ type: "deleteRequested", mode: "filter" })}
@@ -636,7 +636,7 @@ export default function TrafficPage() {
             <Button
               variant="outline"
               size="sm"
-              className="h-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
+              className="h-11 md:h-8 text-destructive hover:bg-destructive/10 hover:text-destructive"
               disabled={!traffic?.count || deleting}
               title={traffic?.count ? t("Delete all traffic and compact storage") : t("No traffic records yet")}
               onClick={() => dispatch({ type: "deleteRequested", mode: "all" })}
@@ -650,7 +650,7 @@ export default function TrafficPage() {
                 placeholder={t("Search everything (URL / method / type / status…)")}
                 value={filters.input.query}
                 onChange={(e) => dispatch({ type: "filterInputChanged", field: "query", value: e.target.value })}
-                className="h-8 pl-8"
+                className="h-11 md:h-8 pl-8"
               />
             </div>
             <Select value={filters.method} onValueChange={(method) => dispatch({ type: "methodChanged", method })}>
@@ -689,7 +689,7 @@ export default function TrafficPage() {
               <Button
                 variant="outline"
                 size="icon"
-                className="size-8"
+                className="size-11 md:size-8"
                 disabled={page <= 0}
                 onClick={() => dispatch({ type: "previousPageRequested" })}
               >
@@ -701,7 +701,7 @@ export default function TrafficPage() {
               <Button
                 variant="outline"
                 size="icon"
-                className="size-8"
+                className="size-11 md:size-8"
                 disabled={page + 1 >= pageCount}
                 onClick={() => dispatch({ type: "nextPageRequested", pageCount })}
               >
@@ -713,20 +713,20 @@ export default function TrafficPage() {
           {/* Advanced filters (issue #177): narrow 660k+ exchanges down to the one packet. */}
           <div className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/30 px-2 py-1.5">
             <span className="pl-1 text-xs font-medium text-muted-foreground">{t("Advanced filters")}</span>
-            <div className="relative w-56">
+            <div className="relative w-full max-w-full sm:w-56">
               <Input
                 placeholder={t("Response content (body keyword, ≥3 chars)")}
                 value={filters.input.body}
                 onChange={(e) => dispatch({ type: "filterInputChanged", field: "body", value: e.target.value })}
-                className="h-8"
+                className="h-11 md:h-8"
               />
             </div>
-            <div className="relative w-52">
+            <div className="relative w-full max-w-full sm:w-52">
               <Input
                 placeholder={t("Path (e.g. /api/user/…)")}
                 value={filters.input.path}
                 onChange={(e) => dispatch({ type: "filterInputChanged", field: "path", value: e.target.value })}
-                className="h-8"
+                className="h-11 md:h-8"
               />
             </div>
             <Select
@@ -766,7 +766,7 @@ export default function TrafficPage() {
                 placeholder={t("Min (B)")}
                 value={filters.input.respMin}
                 onChange={(e) => dispatch({ type: "filterInputChanged", field: "respMin", value: e.target.value })}
-                className="h-8 w-24"
+                className="h-11 md:h-8 w-24"
               />
               <span>–</span>
               <Input
@@ -775,11 +775,11 @@ export default function TrafficPage() {
                 placeholder={t("Max (B)")}
                 value={filters.input.respMax}
                 onChange={(e) => dispatch({ type: "filterInputChanged", field: "respMax", value: e.target.value })}
-                className="h-8 w-24"
+                className="h-11 md:h-8 w-24"
               />
             </div>
             {hasAdvancedFilter ? (
-              <Button variant="ghost" size="sm" className="h-8" onClick={resetAdvancedFilters}>
+              <Button variant="ghost" size="sm" className="h-11 md:h-8" onClick={resetAdvancedFilters}>
                 <FilterXIcon className="size-3.5" />
                 {t("Clear filters")}
               </Button>

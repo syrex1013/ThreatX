@@ -2,6 +2,7 @@
 
 import * as React from "react";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
@@ -42,17 +43,50 @@ import { api } from "@/lib/api";
 import { setVisibleInterval } from "@/lib/polling";
 import type { LLMProfile, Task } from "@/lib/types";
 
-import { AssetsTab } from "./_tabs/assets-tab";
-import { BroadcastTab } from "./_tabs/broadcast-tab";
-import { CoverageGraphTab } from "./_tabs/coverage-graph-tab";
-import { CredentialsTab } from "./_tabs/credentials-tab";
-import { FindingsTab } from "./_tabs/findings-tab";
-import { GraphTab } from "./_tabs/graph-tab";
-import { InterceptTab } from "./_tabs/intercept-tab";
-import { OverviewTab } from "./_tabs/overview-tab";
-import { ReportTab } from "./_tabs/report-tab";
-import { RetestsTab } from "./_tabs/retests-tab";
-import { SessionsTab } from "./_tabs/sessions-tab";
+const SessionsTab = dynamic(() => import("./_tabs/sessions-tab").then((m) => ({ default: m.SessionsTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const OverviewTab = dynamic(() => import("./_tabs/overview-tab").then((m) => ({ default: m.OverviewTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const GraphTab = dynamic(() => import("./_tabs/graph-tab").then((m) => ({ default: m.GraphTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const BroadcastTab = dynamic(() => import("./_tabs/broadcast-tab").then((m) => ({ default: m.BroadcastTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const FindingsTab = dynamic(() => import("./_tabs/findings-tab").then((m) => ({ default: m.FindingsTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const RetestsTab = dynamic(() => import("./_tabs/retests-tab").then((m) => ({ default: m.RetestsTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const AssetsTab = dynamic(() => import("./_tabs/assets-tab").then((m) => ({ default: m.AssetsTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const CredentialsTab = dynamic(() => import("./_tabs/credentials-tab").then((m) => ({ default: m.CredentialsTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const CoverageGraphTab = dynamic(
+  () => import("./_tabs/coverage-graph-tab").then((m) => ({ default: m.CoverageGraphTab })),
+  { ssr: false, loading: () => null },
+);
+const InterceptTab = dynamic(() => import("./_tabs/intercept-tab").then((m) => ({ default: m.InterceptTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const ReportTab = dynamic(() => import("./_tabs/report-tab").then((m) => ({ default: m.ReportTab })), {
+  ssr: false,
+  loading: () => null,
+});
 
 const TABS = [
   { value: "sessions", label: t("Sessions") },

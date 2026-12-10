@@ -59,7 +59,7 @@ export default function MCPPage() {
     api
       .agents()
       .then(setAgents)
-      .catch((error) => console.error("Failed to load agents for MCP server visibility:", error));
+      .catch(() => toast.error(t("Failed to load agents for MCP server visibility")));
     api
       .mcpServers()
       .then((ss) => {
@@ -68,10 +68,10 @@ export default function MCPPage() {
           void api
             .resourceVisibility("mcp", s.id)
             .then((ids) => setVisibility((v) => ({ ...v, [s.id]: ids })))
-            .catch((error) => console.error(`Failed to load visibility for MCP server ${s.id}:`, error));
+            .catch(() => toast.error(t("Failed to load visibility for MCP server {id}", { id: s.id })));
         });
       })
-      .catch((error) => console.error("Failed to load MCP servers:", error));
+      .catch(() => toast.error(t("Failed to load MCP servers")));
   }, []);
   React.useEffect(() => {
     load();

@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { toast } from "sonner";
+
 import { ExplorationGraph } from "@/components/exploration-graph";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
@@ -24,7 +26,7 @@ export function FindingLineageView({ findingId }: { findingId: string }) {
         setNodes(g.nodes ?? []);
         setEdges(g.edges ?? []);
       })
-      .catch((error) => console.error("Failed to load finding lineage:", error))
+      .catch(() => toast.error(t("Failed to load finding lineage")))
       .finally(() => {
         if (alive) setLoaded(true);
       });

@@ -348,15 +348,15 @@ export default function SkillsPage() {
     api
       .agents()
       .then(setAgents)
-      .catch((error) => console.error("Failed to load agents for skill visibility:", error));
+      .catch(() => toast.error(t("Failed to load agents for skill visibility")));
     api
       .mcpServers()
       .then(setMcpOptions)
-      .catch((error) => console.error("Failed to load MCP servers for skills:", error));
+      .catch(() => toast.error(t("Failed to load MCP servers for skills")));
     api
       .missingSkills()
       .then(setMissing)
-      .catch((error) => console.error("Failed to load missing skills:", error));
+      .catch(() => toast.error(t("Failed to load missing skills")));
     api
       .skills()
       .then((ss) => {
@@ -365,10 +365,10 @@ export default function SkillsPage() {
           void api
             .skillVisibility(s.name)
             .then((ids) => setVisibility((v) => ({ ...v, [s.name]: ids })))
-            .catch((error) => console.error(`Failed to load visibility for skill ${s.name}:`, error));
+            .catch(() => toast.error(t("Failed to load visibility for skill {name}", { name: s.name })));
         });
       })
-      .catch((error) => console.error("Failed to load skills:", error));
+      .catch(() => toast.error(t("Failed to load skills")));
   }, []);
 
   React.useEffect(() => {

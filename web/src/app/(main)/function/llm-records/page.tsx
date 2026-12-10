@@ -139,12 +139,17 @@ export default function LLMRecordsPage() {
   const hasRaw = !!(detail?.raw_request || detail?.raw_response);
   // The toggle keeps the user's choice, but switching to an old record without raw data falls back to the parsed view instead of showing blank.
   const showRaw = rawView && hasRaw;
-  // The raw request body is JSON; pretty-printing only reflows it without changing meaning, for readability.
-  // The raw response is SSE frames; tryFormatJSON returns failed parses as-is, so one shared function serves both.
-  const reqText = showRaw
-    ? detail?.raw_request && tryFormatJSON(detail.raw_request)
-    : detail?.request_body && tryFormatJSON(detail.request_body);
-  const respText = showRaw ? detail?.raw_response : detail?.response_body && tryFormatJSON(detail.response_body);
+  // Pretty-print once per selected body (not every render). Raw response stays SSE text as-is.
+  const reqBody = showRaw ? detail?.raw_request : detail?.request_body;
+  const respBody = showRaw ? detail?.raw_response : detail?.response_body;
+  const reqText = React.useMemo(
+    () => (reqBody ? tryFormatJSON(reqBody) : undefined),
+    [selected?.id, reqBody],
+  );
+  const respText = React.useMemo(
+    () => (showRaw ? respBody || undefined : respBody ? tryFormatJSON(respBody) : undefined),
+    [selected?.id, showRaw, respBody],
+  );
 
   // Per-task delete (task picker + confirm dialog)
   const deleteOpen = state.deleteDialogOpen;

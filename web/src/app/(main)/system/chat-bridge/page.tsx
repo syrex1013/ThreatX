@@ -14,6 +14,7 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { setVisibleInterval } from "@/lib/polling";
 import type { ChatBridge, ChatBridgeStatus } from "@/lib/types";
 
 // v1 ships one transport. The page is written against the kind so a second chat app only needs
@@ -82,12 +83,7 @@ export default function ChatBridgePage() {
       toast.error(t("Failed to load the chat bot settings: {error}", { error: (e as Error).message })),
     );
     // Only the status is refreshed; the form keeps what the operator is typing.
-    const id = window.setInterval(() => {
-      load(false).catch(() => {
-        // A missed refresh is retried on the next tick; the status card keeps its last value.
-      });
-    }, STATUS_POLL_MS);
-    return () => window.clearInterval(id);
+    return setVisibleInterval(() => load(false), STATUS_POLL_MS);
   }, [load]);
 
   const storedToken = typeof bridge?.config.bot_token === "string" ? bridge.config.bot_token : "";

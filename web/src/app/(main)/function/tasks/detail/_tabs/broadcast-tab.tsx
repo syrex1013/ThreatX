@@ -463,8 +463,7 @@ export function BroadcastTab({ taskId }: { taskId: string }) {
 
   React.useEffect(() => {
     setNow(Date.now());
-    const t = setInterval(() => setNow(Date.now()), 30000);
-    return () => clearInterval(t);
+    return setVisibleInterval(() => setNow(Date.now()), 30000);
   }, []);
 
   // Input debounce: the query fires 300ms after typing stops, and returns to page 1.

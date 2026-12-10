@@ -863,8 +863,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
   // Re-render on a timer so "streaming" liveness recomputes as activity goes stale.
   const [, setTick] = React.useState(0);
   React.useEffect(() => {
-    const id = setInterval(() => setTick((t) => t + 1), 1500);
-    return () => clearInterval(id);
+    return setVisibleInterval(() => setTick((t) => t + 1), 1500);
   }, []);
 
   // ── first load + single task SSE ────────────────────────────────────────────────

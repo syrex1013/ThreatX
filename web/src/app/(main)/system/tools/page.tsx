@@ -377,11 +377,11 @@ export default function ToolsPage() {
     api
       .agents()
       .then(setAgents)
-      .catch((error) => console.error("Failed to load agents for tools:", error));
+      .catch(() => toast.error(t("Failed to load agents for tools")));
     api
       .settings()
       .then((s) => setCaptureOn(!!s.traffic_capture))
-      .catch((error) => console.error("Failed to load traffic capture settings:", error));
+      .catch(() => toast.error(t("Failed to load traffic capture settings")));
   }, [reload]);
 
   const [query, setQuery] = React.useState("");

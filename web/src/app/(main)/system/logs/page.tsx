@@ -82,7 +82,7 @@ export default function LogsPage() {
   const [paused, setPaused] = React.useState(false);
   const [loadingHistory, setLoadingHistory] = React.useState(false);
   const [hasMore, setHasMore] = React.useState(false);
-  const bottom = React.useRef<HTMLDivElement>(null);
+  const scroller = React.useRef<HTMLDivElement>(null);
   const stick = React.useRef(true);
   const pausedRef = React.useRef(false);
   pausedRef.current = paused;
@@ -169,7 +169,9 @@ export default function LogsPage() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: scroll to bottom whenever filtered lines change.
   React.useEffect(() => {
-    if (stick.current && !paused) bottom.current?.scrollIntoView();
+    if (stick.current && !paused && scroller.current) {
+      scroller.current.scrollTop = scroller.current.scrollHeight;
+    }
   }, [filtered, paused]);
 
   const counts = React.useMemo(() => {
@@ -183,14 +185,14 @@ export default function LogsPage() {
   }, [lines]);
 
   return (
-    <div className="flex flex-1 flex-col gap-3">
+    <div className="flex flex-1 flex-col gap-4">
       <div>
         <h1 className="text-xl font-semibold tracking-tight">{t("System logs")}</h1>
         <p className="text-muted-foreground text-sm">
           {t("Live backend log stream (planner / worker / database / traffic …)")}
         </p>
       </div>
-      <div className="flex flex-1 flex-col gap-3">
+      <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Input
             placeholder={t("Filter (text / tag)…")}
@@ -204,7 +206,7 @@ export default function LogsPage() {
                 key={lv}
                 size="sm"
                 variant={level === lv ? "default" : "outline"}
-                className="h-8"
+                className="min-h-11 h-auto md:h-8"
                 onClick={() => setLevel(lv)}
               >
                 {lv === "all" ? t("All") : t(lv)}
@@ -214,12 +216,12 @@ export default function LogsPage() {
           <Button
             size="sm"
             variant={paused ? "default" : "outline"}
-            className="h-8"
+            className="min-h-11 h-auto md:h-8"
             onClick={() => setPaused((p) => !p)}
           >
             {paused ? t("Paused") : t("Pause")}
           </Button>
-          <Button size="sm" variant="outline" className="h-8" onClick={() => setLines([])}>
+          <Button size="sm" variant="outline" className="min-h-11 h-auto md:h-8" onClick={() => setLines([])}>
             {t("Clear")}
           </Button>
           <span className="ml-auto text-xs text-muted-foreground">
@@ -230,6 +232,7 @@ export default function LogsPage() {
         </div>
 
         <div
+          ref={scroller}
           onScroll={(e) => {
             const el = e.currentTarget;
             stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
@@ -267,7 +270,6 @@ export default function LogsPage() {
               );
             })
           )}
-          <div ref={bottom} />
         </div>
       </div>
     </div>

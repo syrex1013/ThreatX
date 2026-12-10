@@ -102,9 +102,7 @@ export function ThemeBootScript() {
 
         root.style.colorScheme = resolvedMode === "dark" ? "dark" : "light";
 
-      } catch (e) {
-        console.warn("ThemeBootScript error:", e);
-      }
+      } catch (e) {}
     })();
   `;
 

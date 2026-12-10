@@ -30,6 +30,7 @@ export function ThemeSwitcher() {
   return (
     <Button
       size="icon"
+      className="min-h-11 min-w-11 md:min-h-8 md:min-w-8"
       onClick={cycleTheme}
       aria-label={t("Current theme: {theme}. Click to cycle themes", { theme: THEME_LABELS[themeMode] ?? themeMode })}
     >

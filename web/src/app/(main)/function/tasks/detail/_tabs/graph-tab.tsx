@@ -25,10 +25,30 @@ export function GraphTab({ taskId }: { taskId: string }) {
           if (cancelled) return;
           const ns = g.nodes ?? [];
           const es = g.edges ?? [];
-          const sig = JSON.stringify([
-            ns.map((n) => [n.id, n.type, n.state, n.priority, n.payload]),
-            es.map((e) => [e.src, e.dst, e.rel]),
-          ]);
+          // FNV-1a over render-affecting fields only (same set as prior JSON.stringify).
+          let h = 2166136261;
+          const mix = (s: string) => {
+            for (let i = 0; i < s.length; i++) {
+              h ^= s.charCodeAt(i);
+              h = Math.imul(h, 16777619);
+            }
+            h ^= 0xff;
+          };
+          mix(String(ns.length));
+          for (const n of ns) {
+            mix(n.id);
+            mix(n.type);
+            mix(n.state);
+            mix(String(n.priority));
+            mix(n.payload ?? "");
+          }
+          mix(String(es.length));
+          for (const e of es) {
+            mix(e.src);
+            mix(e.dst);
+            mix(e.rel);
+          }
+          const sig = (h >>> 0).toString(36);
           if (sig === sigRef.current) return; // unchanged → do not rebuild
           sigRef.current = sig;
           setNodes(ns);

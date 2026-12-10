@@ -260,6 +260,51 @@ function taskIsPinned(task: Task): boolean {
   return task.pinned ?? Boolean(task.pinned_at);
 }
 
+// Cheap poll signature: djb2 over list fields that drive row render / sort / archive UI.
+// Avoids JSON.stringify of the whole task list on every poll tick.
+function mixStr(h0: number, s: string): number {
+  let h = h0;
+  for (let i = 0; i < s.length; i++) h = (Math.imul(h, 33) + s.charCodeAt(i)) | 0;
+  return h;
+}
+function mixNum(h: number, n: number): number {
+  return (Math.imul(h, 33) + (n | 0)) | 0;
+}
+function tasksFingerprint(tasks: Task[]): number {
+  let h = 5381;
+  h = mixNum(h, tasks.length);
+  for (const task of tasks) {
+    const f = task.findings;
+    const tok = task.tokens;
+    h = mixStr(h, task.id);
+    h = mixStr(h, task.name ?? "");
+    h = mixStr(h, task.description);
+    h = mixStr(h, task.goal);
+    h = mixStr(h, task.status);
+    h = mixNum(h, task.active ? 1 : 0);
+    h = mixNum(h, task.pinned ? 1 : 0);
+    h = mixStr(h, task.pinned_at ?? "");
+    h = mixNum(h, task.goals_met ?? 0);
+    h = mixNum(h, task.goals_total ?? 0);
+    h = mixNum(h, f?.critical ?? 0);
+    h = mixNum(h, f?.high ?? 0);
+    h = mixNum(h, f?.medium ?? 0);
+    h = mixNum(h, f?.low ?? 0);
+    h = mixNum(h, task.in_flight ?? 0);
+    h = mixNum(h, task.created_unix ?? 0);
+    h = mixNum(h, task.completed_unix ?? 0);
+    h = mixNum(h, task.last_activity_unix ?? 0);
+    h = mixNum(h, tok?.input_tokens ?? 0);
+    h = mixNum(h, tok?.cache_read_tokens ?? 0);
+    h = mixNum(h, tok?.output_tokens ?? 0);
+    h = mixNum(h, task.category_id ?? 0);
+    h = mixStr(h, task.category_name ?? "");
+    h = mixNum(h, task.queued ? 1 : 0);
+    h = mixStr(h, task.archive_blocked_by_task_id ?? "");
+  }
+  return h >>> 0;
+}
+
 function compareTaskIDs(left: string, right: string): number {
   return left.localeCompare(right, undefined, { numeric: true, sensitivity: "base" });
 }
@@ -444,17 +489,17 @@ export default function TasksPage() {
     [pageIds],
   );
 
-  // lastRef holds the previous poll's serialized payload: the list is re-fetched every
+  // lastRef holds the previous poll's fingerprint: the list is re-fetched every
   // POLL_MS but usually comes back unchanged, and setTasks on an identical payload would
   // re-render the whole page for nothing. Bail out when it matches.
-  const lastRef = React.useRef<string>("");
+  const lastRef = React.useRef(Number.NaN);
 
   const load = React.useCallback(() => {
     api
       .tasks(companyId)
       .then((r) => {
         const next = r.tasks.map((t) => (t.id === r.active ? { ...t, active: true } : t));
-        const sig = JSON.stringify(next);
+        const sig = tasksFingerprint(next);
         if (sig === lastRef.current) return;
         lastRef.current = sig;
         setTasks(next);
@@ -484,7 +529,7 @@ export default function TasksPage() {
   }, [load, loadCategories]);
 
   const refreshCategoriesAndTasks = React.useCallback(() => {
-    lastRef.current = "";
+    lastRef.current = Number.NaN;
     loadCategories();
     load();
   }, [load, loadCategories]);
@@ -495,7 +540,7 @@ export default function TasksPage() {
         const next = current.map((task) =>
           task.id === taskID ? { ...task, category_id: category?.id, category_name: category?.name } : task,
         );
-        lastRef.current = JSON.stringify(next);
+        lastRef.current = tasksFingerprint(next);
         return next;
       });
       loadCategories();
@@ -517,8 +562,7 @@ export default function TasksPage() {
   React.useEffect(() => {
     if (!hasRunning) return;
     setNowSec(Math.floor(Date.now() / 1000));
-    const i = setInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
-    return () => clearInterval(i);
+    return setVisibleInterval(() => setNowSec(Math.floor(Date.now() / 1000)), 1000);
   }, [hasRunning]);
 
   const deleteTask = React.useCallback(
@@ -566,7 +610,7 @@ export default function TasksPage() {
         );
       } finally {
         // Refresh regardless of outcome: failures usually mean the state changed, and re-fetching restores the right button shape.
-        lastRef.current = "";
+        lastRef.current = Number.NaN;
         load();
       }
     },
@@ -578,7 +622,7 @@ export default function TasksPage() {
       try {
         await api.renameTask(task.id, name);
         toast.success(t("Task #{id} renamed", { id: task.id }));
-        lastRef.current = "";
+        lastRef.current = Number.NaN;
         load();
       } catch (error) {
         toast.error(t("Rename failed: {error}", { error: (error as Error).message }));
@@ -594,7 +638,7 @@ export default function TasksPage() {
       try {
         await api.pinTask(task.id, !pinned);
         toast.success(pinned ? t("Task #{id} unpinned", { id: task.id }) : t("Task #{id} pinned", { id: task.id }));
-        lastRef.current = "";
+        lastRef.current = Number.NaN;
         load();
       } catch (error) {
         toast.error(
@@ -614,7 +658,7 @@ export default function TasksPage() {
         await api.archiveTask(task.id);
         toast.success(t("Task #{id} queued for archiving", { id: task.id }));
         setActiveTab("archived");
-        lastRef.current = "";
+        lastRef.current = Number.NaN;
         load();
       } catch (error) {
         toast.error(t("Archive failed: {error}", { error: (error as Error).message }));
@@ -728,7 +772,7 @@ export default function TasksPage() {
     }
     setSelectedIds(new Set());
     setActiveTab("archived");
-    lastRef.current = "";
+    lastRef.current = Number.NaN;
     load();
   }, [archivableTaskIDs, load, setActiveTab]);
 
@@ -764,7 +808,7 @@ export default function TasksPage() {
               : t("{count} tasks failed: {details}", { count: failed.length, details }),
           );
         }
-        lastRef.current = "";
+        lastRef.current = Number.NaN;
         load();
       } catch (error) {
         toast.error(
@@ -1156,7 +1200,12 @@ function ConcurrencySettingsDialog() {
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button size="sm" variant="outline" className="ml-auto" aria-label={t("Task concurrency settings")}>
+        <Button
+          size="sm"
+          variant="outline"
+          className="ml-auto min-h-11 md:h-7"
+          aria-label={t("Task concurrency settings")}
+        >
           <SlidersHorizontalIcon /> {t("Concurrency")}
         </Button>
       </DialogTrigger>
@@ -3031,7 +3080,7 @@ function CategoryManagementSheet({
     <>
       <Sheet open={open} onOpenChange={setOpen}>
         <SheetTrigger asChild>
-          <Button size="sm" variant="outline">
+          <Button size="sm" variant="outline" className="min-h-11 md:h-7">
             <TagsIcon data-icon="inline-start" />
             {t("Category management")}
           </Button>
@@ -3349,7 +3398,7 @@ function CreateTaskSheet({
   return (
     <Sheet open={open} onOpenChange={setOpen}>
       <SheetTrigger asChild>
-        <Button size="sm">
+        <Button size="sm" className="min-h-11 md:h-7">
           <PlusIcon /> {t("New task")}
         </Button>
       </SheetTrigger>
@@ -3389,6 +3438,7 @@ function CreateTaskSheet({
               <Label htmlFor="name">{t("Name (optional)")}</Label>
               <Input
                 id="name"
+                className="h-11 sm:h-9"
                 placeholder={t("A recognizable name for the task, e.g. Acme website penetration test")}
                 value={name}
                 onChange={(e) => setName(e.target.value)}
@@ -3524,6 +3574,7 @@ function CreateTaskSheet({
                 {credentials.map((c, i) => (
                   <div key={i} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto]">
                     <Input
+                      className="h-11 sm:h-9"
                       placeholder={t("domain (e.g. target.example.com)")}
                       value={c.domain}
                       onChange={(e) =>
@@ -3531,6 +3582,7 @@ function CreateTaskSheet({
                       }
                     />
                     <Input
+                      className="h-11 sm:h-9"
                       placeholder={t("email or username")}
                       value={c.username}
                       onChange={(e) =>
@@ -3540,6 +3592,7 @@ function CreateTaskSheet({
                     <Input
                       type="password"
                       autoComplete="new-password"
+                      className="h-11 sm:h-9"
                       placeholder={t("password (empty = agent generates)")}
                       value={c.password}
                       onChange={(e) =>
@@ -3556,7 +3609,7 @@ function CreateTaskSheet({
                       <TrashIcon />
                     </Button>
                     <Input
-                      className="sm:col-span-4"
+                      className="h-11 sm:col-span-4 sm:h-9"
                       placeholder={t("note (optional, e.g. program alias account)")}
                       value={c.note ?? ""}
                       onChange={(e) =>
@@ -3600,7 +3653,7 @@ function CreateTaskSheet({
                     id="timeout-min"
                     type="number"
                     min={0}
-                    className="w-40"
+                    className="h-11 w-40 sm:h-9"
                     placeholder={t("Empty = no limit")}
                     value={timeoutMin}
                     onChange={(e) => setTimeoutMin(e.target.value)}
@@ -3617,7 +3670,7 @@ function CreateTaskSheet({
                     id="heartbeat-min"
                     type="number"
                     min={10}
-                    className="w-40"
+                    className="h-11 w-40 sm:h-9"
                     placeholder={t("Default 10")}
                     value={heartbeatMin}
                     onChange={(e) => setHeartbeatMin(e.target.value)}

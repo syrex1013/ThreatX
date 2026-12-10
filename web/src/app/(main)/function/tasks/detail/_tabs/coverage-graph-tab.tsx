@@ -4,6 +4,7 @@ import * as React from "react";
 
 import type { Graph as G6Graph } from "@antv/g6";
 import { AppWindow, Building2, Globe, Link2, type LucideIcon, Radio, RefreshCw, Server, Waypoints } from "lucide-react";
+import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -527,9 +528,9 @@ function GraphInner({ taskId, coverageEnabled = true }: { taskId: string; covera
     graph.setData(gDataRef.current);
     // render() runs the d3-force layout asynchronously; if the component unmounts/destroys before
     // the layout lands, g6 throws accessing transform on the cleared context (see runtime/layout transformDataAfterLayout). This is a pure
-    // teardown race — swallow it, functionality is unaffected; real render errors (graph not destroyed) are still logged.
-    void graph.render().catch((err) => {
-      if (!graph.destroyed) console.error("[coverage-graph] render:", err);
+    // teardown race — swallow it, functionality is unaffected; real render errors (graph not destroyed) toast.
+    void graph.render().catch(() => {
+      if (!graph.destroyed) toast.error(t("Coverage graph failed to render"));
     });
   }, []);
 

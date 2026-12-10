@@ -283,7 +283,7 @@ export function AgentEditor({ agentKey, onSaved }: { agentKey: string; onSaved?:
       api
         .tools()
         .then(setTools)
-        .catch((error) => console.error("Failed to reload tools after saving bindings:", error));
+        .catch(() => toast.error(t("Failed to reload tools after saving bindings")));
     }
   }
 
