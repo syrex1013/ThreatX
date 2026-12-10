@@ -324,6 +324,22 @@ function intentToSession(n: TaskNode): Session {
   };
 }
 
+// Intents name the goal they serve inside the summary ("serves goal #925: …" or
+// "… (serves goal #19)"). The sidebar shows that summary as the worker's name, so the
+// clause is stripped for the label; the transcript keeps the full text.
+const SERVES_GOAL_PREFIX = /^\(?\s*serves?\s+(?:the\s+task\s+goal|goals?\s*#[\d/#,\s]*)[)\s]*[:;,.—–-]*\s*/i;
+const SERVES_GOAL_CLAUSE = /\s*\([^()]*\bserves?\s+goals?\b[^()]*\)/gi;
+
+function workerDisplayLabel(summary: string): string {
+  const stripped = summary
+    .replace(SERVES_GOAL_PREFIX, "")
+    .replace(SERVES_GOAL_CLAUSE, " ")
+    .replace(/\s+([:;,.])/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+  return stripped || summary.trim();
+}
+
 function SessionItem({
   s,
   active,
@@ -1149,7 +1165,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
   // For each worker session (intent), derive the display title from the intent
   // payload summary. Also store the full TaskNode for the hover-JSON tooltip.
   const sessionMeta = React.useMemo(() => {
-    const map = new Map<string, { title: string; json: unknown; deleted: boolean; deleteReason: string }>();
+    const map = new Map<string, { title: string; label: string; json: unknown; deleted: boolean; deleteReason: string }>();
     for (const node of allIntents) {
       let title = t("Intent {id}", { id: node.id });
       let parsedPayload: unknown = node.payload;
@@ -1166,7 +1182,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
         }
       }
       const json = { ...node, payload: parsedPayload };
-      map.set(node.id, { title, json, deleted, deleteReason });
+      map.set(node.id, { title, label: workerDisplayLabel(title), json, deleted, deleteReason });
     }
     return map;
   }, [allIntents]);
@@ -1279,7 +1295,8 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
   const mainBusy = isMain && (sending || (!activeSettled && (mainChatRunning ?? recentLive(activeKey))));
   // In the collapsed state (mobile) the title bar replaces the whole list: it shows the current session name + the total unread of other sessions,
   // otherwise once collapsed you neither know which session you are viewing nor see new messages elsewhere.
-  const activeDisplayTitle = (active.role === "worker" ? sessionMeta.get(active.id)?.title : "") || active.title;
+  const activeWorkerMeta = active.role === "worker" ? sessionMeta.get(active.id) : undefined;
+  const activeDisplayTitle = activeWorkerMeta?.label || activeWorkerMeta?.title || active.title;
   const hiddenUnread = React.useMemo(
     () => Object.entries(store).reduce((sum, [key, s]) => (key === activeKey ? sum : sum + s.unread), 0),
     [store, activeKey],
@@ -1694,7 +1711,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                           key={s.id}
                           s={s}
                           active={s.id === activeId}
-                          displayTitle={meta?.title ?? s.title}
+                          displayTitle={meta?.label ?? meta?.title ?? s.title}
                           hasPending={hasPendingForSession(s)}
                           unread={store[keyForSession(s)]?.unread}
                           onClick={() => {
