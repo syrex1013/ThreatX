@@ -338,7 +338,7 @@ func artifactSpec(dir string) string {
 func workerArtifactSpec(runDir string) string {
 	s := "\n\n**Intermediate artifact output rules**: all intermediate artifacts — scripts, payloads, captured response bodies, temporary data — **must be written to this intent's dedicated work directory " + runDir + "** (already created automatically; just write with relative paths there — no manual mkdir needed) — **do NOT write to /tmp, do NOT use other absolute paths**."
 	if SandboxRequired() {
-		s += " Your shell runs in a sandbox where this same directory is mounted at /workspace/" + filepath.Base(runDir) + "; file tools (Read/Write/Edit/LS/Glob/Grep) take paths under " + runDir + " or relative paths — prefer relative paths in both."
+		s += " Your shell runs in a sandbox where this same directory is mounted at /workspace/" + filepath.Base(runDir) + "; file tools (Read/Write/Edit/LS/Glob/Grep) take paths under " + runDir + " or relative paths — prefer relative paths in both. Direct DNS (dig/getent/nslookup) does not resolve in the sandbox — use the proxy environment (curl and python requests/urllib honor HTTP(S)_PROXY) or the dns_lookup MCP tool. Sandbox egress allows only this task's approved scope domains; a CONNECT 403 means the host is out of scope — do not probe third-party services (crt.sh, Shodan, search engines) from the shell."
 	}
 	return s
 }
