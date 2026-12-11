@@ -1465,8 +1465,8 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	if req.Action != "pause" && req.Action != "resume" && req.Action != "resume_planning" {
-		writeErr(w, 400, "action must be pause|resume|resume_planning")
+	if req.Action != "pause" && req.Action != "resume" && req.Action != "resume_planning" && req.Action != "retry" {
+		writeErr(w, 400, "action must be pause|resume|resume_planning|retry")
 		return
 	}
 	result, err := s.applyTaskControl(t, req.Action)

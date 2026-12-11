@@ -415,6 +415,7 @@
   "Bulk delete failed: {error}": "批量删除失败：{error}",
   "Bulk pause failed: {error}": "批量暂停失败：{error}",
   "Bulk resume failed: {error}": "批量恢复失败：{error}",
+  "Bulk retry failed: {error}": "批量重试失败：{error}",
   "Bulk update failed: {error}": "批量更新失败：{error}",
   "Bundle ID": "归档包 ID",
   "By asset": "按资产",
@@ -1937,7 +1938,10 @@
   "Retest vulnerability #{id}": "复测漏洞 #{id}",
   "Retesting": "复测中",
   "Retests": "复测",
+  "Retried {count} tasks": "已重试 {count} 个任务",
+  "Retried {count} tasks, some tasks were queued": "已重试 {count} 个任务，部分任务进入队列",
   "Retry": "重试",
+  "Retry {count}": "重试 {count} 个",
   "Retry & backoff": "重试与退避",
   "Retry archive operation": "重试归档操作",
   "Retry attempts": "重试次数",
@@ -1945,6 +1949,7 @@
   "Retry failed: {error}": "重试失败：{error}",
   "Retry locate": "重试定位",
   "Retry overrides": "重试覆盖",
+  "Retry task": "重试任务",
   "Review config fingerprint SHA-256: {value}": "审查配置指纹 SHA-256：{value}",
   "Review status": "审查状态",
   "Revoked MCP \"{name}\" visibility": "已撤销 MCP“{name}”的可见权限",
@@ -2278,6 +2283,8 @@
   "Task #{id} renamed": "任务 #{id} 已重命名",
   "Task #{id} resumed": "任务 #{id} 已恢复运行",
   "Task #{id} resumed, queued": "任务 #{id} 已恢复运行并进入队列",
+  "Task #{id} retried": "任务 #{id} 已重试",
+  "Task #{id} retried, queued": "任务 #{id} 已重试并进入队列",
   "Task #{id} unpinned": "任务 #{id} 已取消置顶",
   "Task category": "任务分类",
   "Task category management": "任务分类管理",
@@ -2824,5 +2831,6 @@
   "Failed to load engagements": "加载项目集失败",
   "Failed to load engagement": "加载项目集失败",
   "Moved {count} task(s)": "已移动 {count} 个任务",
-  "Ends on must be on or after Starts on": "结束日期不能早于开始日期"
+  "Ends on must be on or after Starts on": "结束日期不能早于开始日期",
+  "No task control is available in this state": "当前状态没有可用的任务操作"
 }

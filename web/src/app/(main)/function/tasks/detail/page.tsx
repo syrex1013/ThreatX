@@ -6,7 +6,16 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArchiveIcon, ArrowLeftIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  BrainIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
@@ -275,6 +284,7 @@ function TaskDetailInner() {
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);
   const [resumingPlanning, setResumingPlanning] = React.useState(false);
+  const [retrying, setRetrying] = React.useState(false);
 
   React.useEffect(() => {
     api
@@ -362,6 +372,20 @@ function TaskDetailInner() {
       toast.error(t("Operation failed: {error}", { error: (e as Error).message }));
     } finally {
       setResumingPlanning(false);
+    }
+  }
+
+  async function retryTask() {
+    if (!task || !["failed", "timeout"].includes(task.status)) return;
+    setRetrying(true);
+    try {
+      const result = await api.controlTask(id, "retry");
+      toast.success(result.queued ? t("Task #{id} retried, queued", { id }) : t("Task #{id} retried", { id }));
+      load();
+    } catch (e) {
+      toast.error(t("Retry failed: {error}", { error: (e as Error).message }));
+    } finally {
+      setRetrying(false);
     }
   }
 
@@ -512,6 +536,12 @@ function TaskDetailInner() {
               </TooltipTrigger>
               <TooltipContent>{archiveDisabledReason}</TooltipContent>
             </Tooltip>
+          )}
+          {(task.status === "failed" || task.status === "timeout") && (
+            <Button size="sm" variant="outline" onClick={() => void retryTask()} disabled={retrying}>
+              {retrying ? <Spinner data-icon="inline-start" /> : <RotateCcwIcon data-icon="inline-start" />}
+              {t("Retry")}
+            </Button>
           )}
           <Button
             size="sm"

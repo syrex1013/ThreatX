@@ -179,6 +179,33 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 		}
 		out.Queued = queued
 		out.Status = map[bool]string{true: "queued", false: "running"}[queued]
+	case "retry":
+		lifecycle := t.lifecycleSnapshot()
+		if lifecycle.Status != "failed" && lifecycle.Status != "timeout" {
+			return out, fmt.Errorf("only a failed or timed out task can be retried")
+		}
+		// Goal decomposition is the only writer of "failed"; a task that failed
+		// before its goals materialized has no graph work to resume, so retrying
+		// it re-runs the bootstrap decomposition. Everything else resumes the
+		// existing graph on a fresh clock (admission resets a timed-out run).
+		mode := "resume"
+		goals, err := t.Store.ListByKind(db.KindGoal, 1)
+		if err != nil {
+			return out, err
+		}
+		if len(goals) == 0 {
+			mode = "bootstrap"
+		}
+		queued, err := s.admitTask(t, mode)
+		if err != nil {
+			return out, err
+		}
+		if mode == "resume" && s.engine.beginTaskOperation(t.ID) {
+			s.engine.ResumePlanning(t)
+			s.engine.decInflight(t.ID)
+		}
+		out.Queued = queued
+		out.Status = map[bool]string{true: "queued", false: "running"}[queued]
 	case "resume_planning":
 		// A paused task takes the full resume, which clears the planner
 		// recovery state as well. Otherwise only planning is resumed.
@@ -211,9 +238,9 @@ func (s *Server) applyTaskControlWithCause(t *Task, action string, pauseCause er
 		out.Queued = lifecycle.Queued
 		out.Status = map[bool]string{true: "queued", false: "running"}[lifecycle.Queued]
 	default:
-		return out, fmt.Errorf("action must be pause|resume|resume_planning")
+		return out, fmt.Errorf("action must be pause|resume|resume_planning|retry")
 	}
-	slog.Info("[task] task state changed", "task_id", t.ID, "action", map[string]string{"pause": "paused", "resume": "resumed", "resume_planning": "planning resumed"}[action])
+	slog.Info("[task] task state changed", "task_id", t.ID, "action", map[string]string{"pause": "paused", "resume": "resumed", "resume_planning": "planning resumed", "retry": "retried"}[action])
 	return out, nil
 }
 
@@ -327,8 +354,8 @@ func (s *Server) controlTasksBatch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
-	if req.Action != "pause" && req.Action != "resume" {
-		writeErr(w, 400, "action must be pause|resume")
+	if req.Action != "pause" && req.Action != "resume" && req.Action != "retry" {
+		writeErr(w, 400, "action must be pause|resume|retry")
 		return
 	}
 	taskIDs := normalizeBatchTaskIDs(req.TaskIDs)
