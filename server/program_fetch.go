@@ -12,6 +12,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/notify"
@@ -195,4 +196,12 @@ func (s *Server) seedBugBountyCredentialsForEngagement(ctx context.Context, eng 
 	for _, taskID := range ids {
 		s.seedBugBountyCredentialsForTask(ctx, taskID, eng)
 	}
+}
+
+// truncateRunes cuts s to at most n runes.
+func truncateRunes(s string, n int) string {
+	if utf8.RuneCountInString(s) <= n {
+		return s
+	}
+	return string([]rune(s)[:n])
 }
