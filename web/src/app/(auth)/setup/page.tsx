@@ -4,9 +4,12 @@ import { useEffect, useState } from "react";
 
 import { useRouter } from "next/navigation";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Spinner } from "@/components/ui/spinner";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
@@ -59,41 +62,41 @@ export default function SetupPage() {
     }
   }
 
-  if (checking) return null;
+  if (checking) {
+    return (
+      <div className="flex min-h-dvh items-center justify-center" role="status">
+        <Spinner className="size-6 text-muted-foreground" />
+      </div>
+    );
+  }
 
   return (
-    <div className="flex h-dvh">
-      {/* Left panel */}
-      <div className="hidden flex-col items-center justify-center bg-primary p-12 text-center lg:flex lg:w-1/3">
-        <div className="relative flex items-center justify-center">
-          <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
-          <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
-          <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
+    <div className="flex min-h-dvh items-center justify-center bg-background p-6">
+      <Card className="w-full max-w-md">
+        <CardHeader className="text-center">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="ThreatX" width={160} height={160} className="relative brightness-0 invert" />
-        </div>
-      </div>
-
-      {/* Right panel */}
-      <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
-        <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
-          <div className="space-y-4 text-center">
-            <h2 className="text-2xl font-medium tracking-tight">
-              {unavailable ? t("Cannot confirm initialization state") : t("Set initial password")}
-            </h2>
-            <p className="mx-auto max-w-xl text-muted-foreground">
-              {unavailable
-                ? t(
-                    "The backend or database is temporarily unavailable. To avoid overwriting a password already set on this instance, setup is temporarily closed — restore the service and try again.",
-                  )
-                : t(
-                    "First time using ThreatX? Enter the setup token from the server log, then set a login password for the account (at least 12 characters)",
-                  )}
-            </p>
-          </div>
+          <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mx-auto mb-2 size-12" />
+          <CardTitle className="text-2xl font-medium tracking-tight">
+            {unavailable ? t("Cannot confirm initialization state") : t("Set initial password")}
+          </CardTitle>
+          <CardDescription>
+            {unavailable
+              ? t(
+                  "The backend or database is temporarily unavailable. To avoid overwriting a password already set on this instance, setup is temporarily closed — restore the service and try again.",
+                )
+              : t(
+                  "First time using ThreatX? Enter the setup token from the server log, then set a login password for the account (at least 12 characters)",
+                )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent>
           {unavailable ? (
             <div className="flex flex-col gap-4">
-              {error && <p className="text-center text-sm text-destructive">{error}</p>}
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
               <Button type="button" className="w-full" onClick={() => window.location.reload()}>
                 {t("Retry")}
               </Button>
@@ -133,7 +136,11 @@ export default function SetupPage() {
                   autoComplete="new-password"
                 />
               </div>
-              {error && <p className="text-sm text-destructive">{error}</p>}
+              {error ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              ) : null}
               <Button
                 type="submit"
                 className="w-full"
@@ -148,8 +155,8 @@ export default function SetupPage() {
               </p>
             </form>
           )}
-        </div>
-      </div>
+        </CardContent>
+      </Card>
     </div>
   );
 }

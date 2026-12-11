@@ -16,6 +16,7 @@ import {
 } from "lucide-react";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from "recharts";
 
+import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -519,16 +520,14 @@ export default function DashboardPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      {/* ── Header ── */}
-      <div>
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Overview")}</h1>
-          <p className="text-xs text-muted-foreground">{t("System-wide status · live refresh")}</p>
-        </div>
-      </div>
+      <PageHeader
+        title={t("Overview")}
+        description={t("System-wide status · live refresh")}
+        live={{ state: "connected", label: t("Live") }}
+      />
 
       {/* ── Row 1: 5 stat cards ── */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
         {/* Active tasks */}
         <Card className="gap-1">
           <CardHeader className="pb-0">

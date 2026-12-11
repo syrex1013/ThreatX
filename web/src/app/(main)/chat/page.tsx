@@ -1390,6 +1390,9 @@ export default function ChatPage() {
         {/* left: conversation list */}
         <div className="bg-card flex flex-col overflow-hidden rounded-lg border">
           <div className="flex flex-col gap-2 border-b p-2">
+            <div className="px-1 pt-0.5">
+              <h1 className="text-sm font-semibold tracking-tight">{t("Chat")}</h1>
+            </div>
             <Button size="sm" className="w-full" onClick={() => selectConversation(null)}>
               <PlusIcon /> {t("New conversation")}
             </Button>

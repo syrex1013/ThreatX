@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 
 import { X } from "lucide-react";
 
+import { PageTransition } from "@/components/page-transition";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -35,7 +36,8 @@ function isFullBleed(pathname: string) {
   return (
     normalized.startsWith("/function/tasks/") ||
     normalized === "/function/findings/detail" ||
-    normalized.startsWith("/function/findings/detail/")
+    normalized.startsWith("/function/findings/detail/") ||
+    normalized.startsWith("/function/reports/detail")
   );
 }
 
@@ -73,23 +75,30 @@ export function MainContent({ children }: { children: ReactNode }) {
       <div
         role="alert"
         title={degraded}
-        className="flex shrink-0 items-center justify-center gap-2 border-b border-destructive/40 bg-destructive/10 px-4 py-1 text-destructive text-xs"
+        className="flex shrink-0 items-center justify-center gap-2 border-b border-destructive/40 bg-destructive/10 px-3 py-1.5 text-center text-destructive text-xs sm:px-4"
       >
-        {t(
-          "Agent isolation is degraded: agent shells, tools and file tools run with the server's identity and may read its keys, config and database credentials.",
-        )}
+        <span className="min-w-0 break-words text-balance">
+          {t(
+            "Agent isolation is degraded: agent shells, tools and file tools run with the server's identity and may read its keys, config and database credentials.",
+          )}
+        </span>
       </div>
     ) : null;
 
   const updateBanner = latest ? (
-    <div className="flex shrink-0 items-center justify-center gap-2 border-b bg-muted/50 px-4 py-1 text-xs">
-      <a href={RELEASES_URL} target="_blank" rel="noreferrer" className="underline-offset-2 hover:underline">
+    <div className="flex shrink-0 items-center justify-center gap-2 border-b bg-muted/50 px-3 py-1.5 text-xs sm:px-4">
+      <a
+        href={RELEASES_URL}
+        target="_blank"
+        rel="noreferrer"
+        className="min-w-0 break-words text-center underline-offset-2 transition-colors hover:underline"
+      >
         {t("ThreatX {version} is available. See the release notes.", { version: latest })}
       </a>
       <button
         type="button"
         aria-label={t("Dismiss update notice")}
-        className="text-muted-foreground hover:text-foreground"
+        className="shrink-0 rounded-sm p-0.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
         onClick={() => {
           setLocalStorageValue(UPDATE_DISMISSED_KEY, latest);
           setLatest("");
@@ -105,7 +114,7 @@ export function MainContent({ children }: { children: ReactNode }) {
       <>
         {isolationBanner}
         {updateBanner}
-        {children}
+        <PageTransition>{children}</PageTransition>
       </>
     );
   }
@@ -116,22 +125,22 @@ export function MainContent({ children }: { children: ReactNode }) {
       {updateBanner}
       <header
         className={cn(
-          "flex h-12 shrink-0 items-center gap-2 border-b transition-[width,height] ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12",
+          "flex h-12 shrink-0 items-center gap-2 border-b transition-[width,height] duration-200 ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12",
           "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50 [html[data-navbar-style=sticky]_&]:overflow-hidden [html[data-navbar-style=sticky]_&]:rounded-t-[inherit] [html[data-navbar-style=sticky]_&]:bg-background/50 [html[data-navbar-style=sticky]_&]:backdrop-blur-md",
         )}
       >
-        <div className="flex w-full items-center justify-between px-4 lg:px-6">
-          <div className="flex items-center gap-1 lg:gap-2">
+        <div className="flex w-full min-w-0 items-center justify-between gap-2 px-3 sm:px-4 lg:px-6">
+          <div className="flex min-w-0 items-center gap-1 lg:gap-2">
             <SidebarTrigger className="-ml-1" />
             <Separator
               orientation="vertical"
-              className="mx-2 data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center"
+              className="mx-1 hidden data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center sm:mx-2 sm:block"
             />
             <SearchDialog />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             {version && (
-              <span className="font-medium text-muted-foreground text-xs tabular-nums">
+              <span className="hidden font-medium text-muted-foreground text-xs tabular-nums md:inline">
                 {t("Version · {version}", { version })}
               </span>
             )}
@@ -142,7 +151,7 @@ export function MainContent({ children }: { children: ReactNode }) {
         </div>
       </header>
       <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">
-        {children}
+        <PageTransition>{children}</PageTransition>
       </div>
     </>
   );

@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 import { EngagementFormSheet } from "@/app/(main)/function/engagements/_components/engagement-form";
 import { companyScopeSummary } from "@/app/(main)/function/tasks/page";
+import { PageHeader } from "@/components/page-header";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -80,20 +81,22 @@ export default function EngagementsPage() {
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col p-4 lg:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-semibold text-xl tracking-tight">{t("Engagements")}</h1>
-        <Button
-          size="sm"
-          onClick={() => {
-            setEditing(null);
-            setFormOpen(true);
-          }}
-        >
-          <PlusIcon data-icon="inline-start" />
-          {t("New engagement")}
-        </Button>
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageHeader
+        title={t("Engagements")}
+        actions={
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+          >
+            <PlusIcon data-icon="inline-start" />
+            {t("New engagement")}
+          </Button>
+        }
+      />
 
       <div className="mb-3 flex items-center gap-2">
         <div className="relative max-w-sm flex-1">
