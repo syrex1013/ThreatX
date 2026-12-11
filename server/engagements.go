@@ -75,6 +75,9 @@ func (s *Server) createEngagement(w http.ResponseWriter, r *http.Request) {
 		Description       string  `json:"description"`
 		Status            string  `json:"status"`
 		HackerOneUsername string  `json:"hackerone_username"`
+		BugBounty         bool    `json:"bug_bounty"`
+		ProgramURL        string  `json:"program_url"`
+		BugcrowdUsername  string  `json:"bugcrowd_username"`
 		StartsOn          *string `json:"starts_on"`
 		EndsOn            *string `json:"ends_on"`
 		CompanyIDs        []int64 `json:"company_ids"`
@@ -86,11 +89,18 @@ func (s *Server) createEngagement(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "engagement name cannot be empty")
 		return
 	}
-	e, err := es.CreateEngagement(req.Name, req.Description, req.Status, req.HackerOneUsername, req.StartsOn, req.EndsOn, req.CompanyIDs)
+	e, err := es.CreateEngagement(db.EngagementInput{Name: req.Name, Description: req.Description, Status: req.Status, HackerOneUsername: req.HackerOneUsername, BugcrowdUsername: req.BugcrowdUsername, BugBounty: req.BugBounty, ProgramURL: req.ProgramURL, StartsOn: req.StartsOn, EndsOn: req.EndsOn, CompanyIDs: req.CompanyIDs})
 	if err != nil {
 		writeEngagementStoreErr(w, err)
 		return
 	}
+	if e.BugBounty && e.ProgramURL != "" {
+		s.fetchProgramIntoEngagement(r.Context(), e.ID)
+		if reloaded, rerr := es.GetEngagement(e.ID); rerr == nil && reloaded != nil {
+			e = reloaded
+		}
+	}
+	s.seedBugBountyCredentialsForEngagement(r.Context(), e)
 	writeJSON(w, 200, e)
 }
 
@@ -139,6 +149,9 @@ func (s *Server) updateEngagement(w http.ResponseWriter, r *http.Request) {
 		Description       string  `json:"description"`
 		Status            string  `json:"status"`
 		HackerOneUsername string  `json:"hackerone_username"`
+		BugBounty         bool    `json:"bug_bounty"`
+		ProgramURL        string  `json:"program_url"`
+		BugcrowdUsername  string  `json:"bugcrowd_username"`
 		StartsOn          *string `json:"starts_on"`
 		EndsOn            *string `json:"ends_on"`
 	}
@@ -149,12 +162,53 @@ func (s *Server) updateEngagement(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "engagement name cannot be empty")
 		return
 	}
-	e, err := es.UpdateEngagement(id, req.Name, req.Description, req.Status, req.HackerOneUsername, req.StartsOn, req.EndsOn)
+	before, _ := es.GetEngagement(id)
+	e, err := es.UpdateEngagement(id, db.EngagementInput{Name: req.Name, Description: req.Description, Status: req.Status, HackerOneUsername: req.HackerOneUsername, BugcrowdUsername: req.BugcrowdUsername, BugBounty: req.BugBounty, ProgramURL: req.ProgramURL, StartsOn: req.StartsOn, EndsOn: req.EndsOn})
 	if err != nil {
 		writeEngagementStoreErr(w, err)
 		return
 	}
+	if before != nil && (before.ProgramURL != e.ProgramURL || before.BugBounty != e.BugBounty) && e.BugBounty && e.ProgramURL != "" {
+		s.fetchProgramIntoEngagement(r.Context(), e.ID)
+		if reloaded, rerr := es.GetEngagement(e.ID); rerr == nil && reloaded != nil {
+			e = reloaded
+		}
+	}
+	s.seedBugBountyCredentialsForEngagement(r.Context(), e)
 	writeJSON(w, 200, e)
+}
+
+// POST /api/engagements/{id}/program/refetch
+func (s *Server) refetchEngagementProgram(w http.ResponseWriter, r *http.Request) {
+	es := s.engagementStore()
+	if es == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	id, ok := parseEngagementID(w, r)
+	if !ok {
+		return
+	}
+	e, err := es.GetEngagement(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if e == nil {
+		writeErr(w, 404, "engagement not found")
+		return
+	}
+	if !e.BugBounty || e.ProgramURL == "" {
+		writeErr(w, 400, "no program URL configured")
+		return
+	}
+	s.fetchProgramIntoEngagement(r.Context(), id)
+	reloaded, err := es.GetEngagement(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, reloaded)
 }
 
 // =====================================================================
@@ -231,6 +285,11 @@ func (s *Server) assignEngagementTasks(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeEngagementStoreErr(w, err)
 		return
+	}
+	if eng, gerr := es.GetEngagement(id); gerr == nil && eng != nil {
+		for _, taskID := range req.TaskIDs {
+			s.seedBugBountyCredentialsForTask(r.Context(), taskID, eng)
+		}
 	}
 	engID := id
 	s.m.refreshTaskEngagement(req.TaskIDs, &engID)

@@ -422,6 +422,14 @@ export interface Engagement {
   description: string;
   status: EngagementStatus;
   hackerone_username: string;
+  bug_bounty: boolean;
+  program_url: string;
+  program_platform: string;
+  bugcrowd_username: string;
+  program_guidelines: string;
+  program_hosts: string[];
+  program_fetched_at?: string;
+  program_fetch_error: string;
   starts_on?: string;
   ends_on?: string;
   company_ids: number[];

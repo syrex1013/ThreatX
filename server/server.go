@@ -924,6 +924,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/engagements/{id}/companies", s.setEngagementCompanies)
 	mux.HandleFunc("POST /api/engagements/{id}/tasks", s.assignEngagementTasks)
 	mux.HandleFunc("DELETE /api/engagements/{id}/tasks/{taskId}", s.unassignEngagementTask)
+	mux.HandleFunc("POST /api/engagements/{id}/program/refetch", s.refetchEngagementProgram)
 
 	mux.HandleFunc("GET /api/exploration/frontier", s.frontier)
 	mux.HandleFunc("GET /api/exploration/findings", s.findings)
@@ -2065,6 +2066,15 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 			}); err != nil {
 				writeErr(w, 400, "invalid credential for "+c.Domain+": "+err.Error())
 				return
+			}
+		}
+	}
+	if req.EngagementID != nil {
+		if es := s.engagementStore(); es != nil {
+			if eng, gerr := es.GetEngagement(*req.EngagementID); gerr == nil && eng != nil {
+				if taskNum, perr := strconv.ParseInt(t.ID, 10, 64); perr == nil {
+					s.seedBugBountyCredentialsForTask(r.Context(), taskNum, eng)
+				}
 			}
 		}
 	}

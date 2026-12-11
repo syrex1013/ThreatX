@@ -146,6 +146,18 @@ function EngagementDetailInner() {
     }
   }
 
+  async function refetchProgram() {
+    if (!engagement) return;
+    try {
+      const saved = await api.refetchEngagementProgram(engagement.id);
+      setEngagement(saved);
+      toast.success(t("Save"));
+      refresh();
+    } catch (err) {
+      toast.error(t("Save failed: {error}", { error: (err as Error).message }));
+    }
+  }
+
   if (!loaded) {
     return <div className="p-4 text-muted-foreground text-sm lg:p-6">{t("Loading…")}</div>;
   }
@@ -205,6 +217,53 @@ function EngagementDetailInner() {
           </Button>
         </div>
       </div>
+
+      {engagement.bug_bounty ? (
+        <Card>
+          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+            <CardTitle className="text-base">{t("Bug bounty program")}</CardTitle>
+            <Button size="sm" variant="outline" onClick={() => void refetchProgram()}>
+              {t("Refetch program")}
+            </Button>
+          </CardHeader>
+          <CardContent className="space-y-2 text-sm">
+            <p>
+              {t("Platform")}: {engagement.program_platform || "—"}
+            </p>
+            {engagement.program_url ? (
+              <p>
+                <a href={engagement.program_url} target="_blank" rel="noopener noreferrer" className="hover:underline">
+                  {engagement.program_url}
+                </a>
+              </p>
+            ) : null}
+            {engagement.hackerone_username ? (
+              <p className="text-muted-foreground">
+                {t("HackerOne username")}: @{engagement.hackerone_username}
+              </p>
+            ) : null}
+            {engagement.bugcrowd_username ? (
+              <p className="text-muted-foreground">
+                {t("Bugcrowd username")}: @{engagement.bugcrowd_username}
+              </p>
+            ) : null}
+            <p className="text-muted-foreground">
+              {t("In-scope hosts")} ({(engagement.program_hosts ?? []).length}):{" "}
+              {(engagement.program_hosts ?? []).slice(0, 20).join(", ") || "—"}
+            </p>
+            {engagement.program_fetched_at ? (
+              <p className="text-muted-foreground">
+                {t("Program fetched at")} {engagement.program_fetched_at}
+                {engagement.program_fetch_error ? (
+                  <span className="text-destructive"> — {engagement.program_fetch_error}</span>
+                ) : null}
+              </p>
+            ) : engagement.program_fetch_error ? (
+              <p className="text-destructive">{engagement.program_fetch_error}</p>
+            ) : null}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">

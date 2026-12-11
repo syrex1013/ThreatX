@@ -646,6 +646,9 @@ export const api = {
     description?: string;
     status?: EngagementStatus | string;
     hackerone_username?: string;
+    bug_bounty?: boolean;
+    program_url?: string;
+    bugcrowd_username?: string;
     starts_on?: string | null;
     ends_on?: string | null;
     company_ids?: number[];
@@ -657,10 +660,14 @@ export const api = {
       description?: string;
       status?: EngagementStatus | string;
       hackerone_username?: string;
+      bug_bounty?: boolean;
+      program_url?: string;
+      bugcrowd_username?: string;
       starts_on?: string | null;
       ends_on?: string | null;
     },
   ) => patch<Engagement>(`/engagements/${id}`, body),
+  refetchEngagementProgram: (id: number) => post<Engagement>(`/engagements/${id}/program/refetch`, {}),
   deleteEngagement: (id: number) => del<{ deleted: number }>(`/engagements/${id}`),
   setEngagementCompanies: (id: number, companyIds: number[]) =>
     http<Engagement>(`/engagements/${id}/companies`, {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +123,94 @@ func TestEngagementHTTPCreateGetAssignDelete(t *testing.T) {
 	}
 	if persisted.EngagementID != nil {
 		t.Fatalf("persisted engagement=%v want nil", persisted.EngagementID)
+	}
+}
+
+func TestEngagementHTTPBugBountyValidationAndCredentialFanout(t *testing.T) {
+	t.Setenv("ARTEX_DISABLE_PROGRAM_FETCH", "1")
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		db.SkipPGUnavailable(t, err)
+	}
+	defer m.Close()
+	s := &Server{m: m}
+	stamp := time.Now().UnixNano()
+
+	post := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/engagements", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		s.createEngagement(rec, req)
+		return rec
+	}
+	if rec := post(`{"name":"bad host","bug_bounty":true,"program_url":"https://example.com/x"}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("bad host status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if rec := post(`{"name":"no url","bug_bounty":true}`); rec.Code != http.StatusBadRequest {
+		t.Fatalf("no url status=%d body=%s", rec.Code, rec.Body.String())
+	}
+
+	createBody, _ := json.Marshal(map[string]any{
+		"name": fmt.Sprintf("BB HTTP %d", stamp), "status": "active",
+		"bug_bounty": true, "program_url": "https://hackerone.com/acme",
+		"hackerone_username": "acme_researcher", "bugcrowd_username": "acme_bc",
+	})
+	rec := post(string(createBody))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create status=%d body=%s", rec.Code, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), bugBountyPassword()) {
+		t.Fatal("password leaked in create response")
+	}
+	var created db.Engagement
+	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = m.pg.Engagements().DeleteEngagement(created.ID) }()
+	if created.ProgramPlatform != "hackerone" || created.ProgramFetchError == "" {
+		t.Fatalf("fetch-disabled record missing: %+v", created)
+	}
+
+	task, err := m.CreateTaskWithOptions(fmt.Sprintf("bb http task %d", stamp), "goal", db.TaskCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = m.DeleteTask(task.ID, DeleteTaskOptions{}) }()
+	taskNum := mustTaskID(t, task.ID)
+
+	assignBody, _ := json.Marshal(map[string]any{"task_ids": []int64{taskNum}})
+	assignReq := httptest.NewRequest(http.MethodPost, "/api/engagements/"+i64s(created.ID)+"/tasks", bytes.NewReader(assignBody))
+	assignReq.SetPathValue("id", i64s(created.ID))
+	assignRec := httptest.NewRecorder()
+	s.assignEngagementTasks(assignRec, assignReq)
+	if assignRec.Code != http.StatusOK {
+		t.Fatalf("assign status=%d body=%s", assignRec.Code, assignRec.Body.String())
+	}
+
+	creds, err := m.pg.TaskCredentials(taskNum)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byDomain := map[string]db.TaskCredential{}
+	for _, c := range creds {
+		byDomain[c.Domain] = c
+	}
+	ho, okKA := byDomain["wearehackerone.com"]
+	bc, okKB := byDomain["bugcrowdninja.com"]
+	if !okKA || !okKB {
+		t.Fatalf("seeded domains missing: %+v", creds)
+	}
+	if ho.Username != "acme_researcher@wearehackerone.com" || bc.Username != "acme_bc@bugcrowdninja.com" {
+		t.Fatalf("derived usernames: %q %q", ho.Username, bc.Username)
+	}
+	if ho.Password != bugBountyPassword() || bc.Password != bugBountyPassword() {
+		t.Fatal("seeded password mismatch")
+	}
+
+	getReq := httptest.NewRequest(http.MethodGet, "/api/engagements/"+i64s(created.ID), nil)
+	getReq.SetPathValue("id", i64s(created.ID))
+	getRec := httptest.NewRecorder()
+	s.getEngagement(getRec, getReq)
+	if strings.Contains(getRec.Body.String(), bugBountyPassword()) {
+		t.Fatal("password leaked in get response")
 	}
 }
