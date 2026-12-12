@@ -808,7 +808,13 @@ func (s *Server) httpProxyTransport(spec httpExec) *http.Transport {
 		// Keep recorded HTTP requests on separate connections across redirects.
 		tr.DisableKeepAlives = true
 		if pem, err := os.ReadFile(caFile); err == nil {
-			pool := x509.NewCertPool()
+			// Start from the system roots and add the MITM CA: a MITM-only
+			// pool replaces system trust and fails hosts the recording
+			// proxy tunnels through with real certificates (passthrough).
+			pool, err := x509.SystemCertPool()
+			if err != nil || pool == nil {
+				pool = x509.NewCertPool()
+			}
 			if pool.AppendCertsFromPEM(pem) {
 				tr.TLSClientConfig = &tls.Config{RootCAs: pool}
 			}

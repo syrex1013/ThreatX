@@ -166,6 +166,32 @@ func (s *ExplorationStore) PlanningAllowed(ctx context.Context, now time.Time) (
 	return p.NextCheck != nil && !now.Before(*p.NextCheck), nil
 }
 
+// PlanningBlockers returns valid wait prerequisites already present in the
+// graph (paused intents, blocked intents carrying a reason, future-scheduled
+// intents, evidenced blocked facts). The planner uses them to register a wait
+// instead of deadlocking when the model ends a round with no dispatchable work.
+func (s *ExplorationStore) PlanningBlockers(ctx context.Context) ([]int64, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT id FROM exploration_nodes WHERE exploration_id=$1 AND (
+		(kind='intent' AND state='paused')
+		OR (kind='intent' AND state='blocked' AND COALESCE(blocked_reason,'')<>'')
+		OR (kind='intent' AND state='open' AND payload ? 'not_before' AND NOT (`+intentReadySQL+`))
+		OR (kind='fact' AND state='confirmed' AND payload->>'outcome'='blocked' AND COALESCE(payload->>'revisit_condition','')<>'' AND COALESCE(payload->>'evidence','')<>'')
+	) ORDER BY id LIMIT 32`, s.expID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
 // A wait declaration must cite real, same-task prerequisites. Prose alone never
 // constitutes a wait, and exhausted work is not a prerequisite or completion.
 // This checks the existence of the blocker; its relevance is still a planning

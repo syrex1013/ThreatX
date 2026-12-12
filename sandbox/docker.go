@@ -189,6 +189,11 @@ func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
 	if err := json.NewDecoder(resp.Body).Decode(&list); err != nil {
 		return 0, err
 	}
+	// Reclaim networks leaked by tasks whose containers are already gone so
+	// a fresh runner does not inherit an exhausted address pool.
+	if n := b.sweepEmptyTaskNetworks(ctx, ""); n > 0 {
+		log.Printf("[runner] startup sweep removed %d empty task networks", n)
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for _, c := range list {
@@ -251,16 +256,78 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 		"Internal":       internal,
 		"Labels":         labels,
 	}
-	cresp, err := b.dockerDo(ctx, http.MethodPost, "/networks/create", payload)
+	tryCreate := func() error {
+		cresp, err := b.dockerDo(ctx, http.MethodPost, "/networks/create", payload)
+		if err != nil {
+			return err
+		}
+		defer cresp.Body.Close()
+		if cresp.StatusCode >= 300 && cresp.StatusCode != http.StatusConflict {
+			raw, _ := io.ReadAll(io.LimitReader(cresp.Body, 4096))
+			return fmt.Errorf("create network %s: HTTP %d: %s", name, cresp.StatusCode, string(raw))
+		}
+		return nil
+	}
+	err = tryCreate()
+	if err != nil && strings.Contains(err.Error(), "address pools") {
+		// Docker's predefined pools are finite (16 + 16 subnets by default)
+		// and finished/paused tasks leak one network each until deleted.
+		// Reclaim empty runner-owned task networks and retry once instead
+		// of failing every new task.
+		if n := b.sweepEmptyTaskNetworks(ctx, name); n > 0 {
+			log.Printf("[runner] pool exhausted creating %s; swept %d empty task networks, retrying", name, n)
+			err = tryCreate()
+		}
+	}
+	return err
+}
+
+// sweepEmptyTaskNetworks deletes runner-owned per-task networks (prefix
+// b.cfg.TaskNetPrefix, labels managed-by=artex-runner) that have no attached
+// containers, except keep. It returns how many networks were removed.
+// Best-effort: individual failures are logged by removeNetwork callers'
+// errors only via the count; the caller's create retry decides success.
+func (b *DockerBackend) sweepEmptyTaskNetworks(ctx context.Context, keep string) int {
+	resp, err := b.dockerDo(ctx, http.MethodGet, "/networks", nil)
 	if err != nil {
-		return err
+		return 0
 	}
-	defer cresp.Body.Close()
-	if cresp.StatusCode >= 300 && cresp.StatusCode != http.StatusConflict {
-		raw, _ := io.ReadAll(io.LimitReader(cresp.Body, 4096))
-		return fmt.Errorf("create network %s: HTTP %d: %s", name, cresp.StatusCode, string(raw))
+	defer resp.Body.Close()
+	if resp.StatusCode >= 300 {
+		return 0
 	}
-	return nil
+	var nets []struct {
+		Name   string            `json:"Name"`
+		Labels map[string]string `json:"Labels"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&nets) != nil {
+		return 0
+	}
+	removed := 0
+	for _, n := range nets {
+		if n.Name == keep || !strings.HasPrefix(n.Name, b.cfg.TaskNetPrefix) {
+			continue
+		}
+		if n.Labels[LabelManagedBy] != ManagedByRunner {
+			continue
+		}
+		iresp, err := b.dockerDo(ctx, http.MethodGet, "/networks/"+url.PathEscape(n.Name), nil)
+		if err != nil {
+			continue
+		}
+		var info struct {
+			Containers map[string]struct{} `json:"Containers"`
+		}
+		derr := json.NewDecoder(iresp.Body).Decode(&info)
+		iresp.Body.Close()
+		if derr != nil || iresp.StatusCode != http.StatusOK || len(info.Containers) > 0 {
+			continue
+		}
+		if b.removeNetwork(ctx, n.Name) == nil {
+			removed++
+		}
+	}
+	return removed
 }
 
 func (b *DockerBackend) connectNetwork(ctx context.Context, netName, containerID string) error {

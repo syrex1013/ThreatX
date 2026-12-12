@@ -180,6 +180,7 @@ CREATE TABLE IF NOT EXISTS engagement_companies (
 );
 CREATE INDEX IF NOT EXISTS idx_engagement_companies_company ON engagement_companies(company_id);
 
+
 -- =====================================================================
 -- B. Reasoning exploration layer
 -- =====================================================================
@@ -628,6 +629,35 @@ CREATE INDEX IF NOT EXISTS idx_tasks_pinned ON tasks(pinned_at DESC)
     WHERE deleted_at IS NULL AND pinned_at IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_tasks_archived ON tasks(archived_at DESC)
     WHERE archived_at IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS reports (
+    id               BIGSERIAL PRIMARY KEY,
+    title            TEXT NOT NULL,
+    scope_kind       TEXT NOT NULL CHECK (scope_kind IN ('task','engagement')),
+    task_id          BIGINT REFERENCES tasks(id) ON DELETE SET NULL,
+    engagement_id    BIGINT REFERENCES engagements(id) ON DELETE SET NULL,
+    status           TEXT NOT NULL DEFAULT 'draft' CHECK (status IN ('draft','final')),
+    target_name      TEXT NOT NULL DEFAULT '',
+    client_name      TEXT NOT NULL DEFAULT '',
+    tester_name      TEXT NOT NULL DEFAULT '',
+    tester_email     TEXT NOT NULL DEFAULT '',
+    scope_urls       TEXT NOT NULL DEFAULT '',
+    auth_note        TEXT NOT NULL DEFAULT '',
+    methodology      TEXT NOT NULL DEFAULT '',
+    report_date      DATE,
+    planning_text    TEXT NOT NULL DEFAULT '',
+    execution_text   TEXT NOT NULL DEFAULT '',
+    reporting_text   TEXT NOT NULL DEFAULT '',
+    additional_notes TEXT NOT NULL DEFAULT '',
+    finding_ids      BIGINT[] NOT NULL DEFAULT '{}',
+    created_at       TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at       TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_reports_task ON reports(task_id) WHERE task_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS idx_reports_engagement ON reports(engagement_id) WHERE engagement_id IS NOT NULL;
+DROP TRIGGER IF EXISTS trg_reports_upd ON reports;
+CREATE TRIGGER trg_reports_upd BEFORE UPDATE ON reports
+    FOR EACH ROW EXECUTE FUNCTION set_updated_at();
 
 -- Cold task archives retain only compact metadata in PostgreSQL. The complete
 -- task payload lives in a versioned .tar.zst package under data/archives/tasks.
@@ -1256,6 +1286,12 @@ CREATE TABLE IF NOT EXISTS findings (
     status      TEXT NOT NULL DEFAULT 'pending',
     -- Detailed vulnerability report (Markdown); empty by default, read/shown only on the detail page, kept out of list APIs to avoid payload bloat.
     report      TEXT NOT NULL DEFAULT '',
+    cvss_score  DOUBLE PRECISION,
+    asvs        TEXT NOT NULL DEFAULT '',
+    exploitation_conditions TEXT NOT NULL DEFAULT '',
+    exploitation_results    TEXT NOT NULL DEFAULT '',
+    refs        TEXT NOT NULL DEFAULT '',
+    remediation TEXT NOT NULL DEFAULT '',
     created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'pending';
@@ -1299,6 +1335,25 @@ DROP TRIGGER IF EXISTS trg_conversation_retest_delete ON conversations;
 CREATE TRIGGER trg_conversation_retest_delete BEFORE DELETE ON conversations
     FOR EACH ROW EXECUTE FUNCTION stop_deleted_conversation_retest();
 
+-- Verifier runs mirror retests; verdict staged here, verification write under server receipt (step 4).
+CREATE TABLE IF NOT EXISTS finding_verify_runs (
+    id BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    finding_id BIGINT NOT NULL REFERENCES findings(id) ON DELETE CASCADE,
+    conversation_id BIGINT NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending','running','completed','failed','stopped')),
+    verdict TEXT NOT NULL DEFAULT '' CHECK (verdict IN ('','verified','false_positive','inconclusive','blocked')),
+    notes TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    evidence TEXT NOT NULL DEFAULT '',
+    error TEXT NOT NULL DEFAULT '',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    started_at TIMESTAMPTZ,
+    finished_at TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS idx_verify_runs_active ON finding_verify_runs(finding_id)
+    WHERE status IN ('pending','running');
+CREATE INDEX IF NOT EXISTS idx_verify_runs_history ON finding_verify_runs(finding_id, id DESC);
+
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS evidence_version BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS report_evidence_version BIGINT NOT NULL DEFAULT 0;
 -- Machine-checked proof state (S1). Separate from status (human disposition). Existing rows stay
@@ -1311,6 +1366,12 @@ ALTER TABLE findings ADD COLUMN IF NOT EXISTS verification_note TEXT NOT NULL DE
 -- tested and did not work; confidence_rationale is why the conclusion holds.
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS counterevidence TEXT NOT NULL DEFAULT '';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS confidence_rationale TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS cvss_score DOUBLE PRECISION;
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS asvs TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS exploitation_conditions TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS exploitation_results TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS refs TEXT NOT NULL DEFAULT '';
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS remediation TEXT NOT NULL DEFAULT '';
 -- Report stage after triage (none / submitted / accepted / rejected / duplicate).
 -- Separate from status so a finding can be confirmed and submitted at once; RSI
 -- lessons still read status. Server whitelist, no CHECK (same as status).

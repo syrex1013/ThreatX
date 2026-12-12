@@ -281,6 +281,34 @@ func TestProveGoalRefusesFalsePositiveFinding(t *testing.T) {
 	}
 }
 
+// Machine-marked false_positive (verification_status) blocks goal proof even
+// when triage status is confirmed: the verifier/A2A verdict is not triage.
+func TestProveGoalRefusesMachineFalsePositiveFinding(t *testing.T) {
+	d := testDB(t)
+	t.Cleanup(func() { _ = d.Close() })
+	task, err := d.CreateTaskWithOptions("fp-verification goal", "exercise the prove_goal verification gate", db.TaskCreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.DeleteTask(task.ID) })
+	s := d.Exploration(task.ExplorationID)
+	goal := addGuardNode(t, s, db.KindGoal, map[string]any{"text": "get admin"}, "open")
+	rec := seedProvenFinding(t, d, task, "ex-fpverif-1", "https://fpverif.example.test/admin",
+		[]int64{seedFindingAsset(t, d, task, "https://fpverif.example.test/admin")})
+	if err := d.SetFindingVerification(rec.FindingID, db.VerificationFalsePositive, 3, "verifier: guard present"); err != nil {
+		t.Fatal(err)
+	}
+	tsx := NewToolSet(s, "planner")
+	tsx.SetTrafficProofChecker(func(_ context.Context, id string) (bool, error) { return id == "ex-fpverif-1", nil })
+	res := callGuardTool(t, tsx.proveGoal(), `{"goal_id":`+strconv.FormatInt(goal, 10)+`,"evidence_id":`+strconv.FormatInt(rec.NodeID, 10)+`,"reason":"x"}`)
+	if !res.IsError || !strings.Contains(res.Flatten(), "false_positive") || !strings.Contains(res.Flatten(), "stays open") {
+		t.Fatalf("machine FP finding: want a refusal, got IsError=%v %q", res.IsError, res.Flatten())
+	}
+	if st := nodeState(t, s, goal); st != "open" || tsx.GoalMet {
+		t.Fatalf("machine FP finding: goal state %q GoalMet=%v, want open/false", st, tsx.GoalMet)
+	}
+}
+
 // risk_accepted means a real finding with accepted risk, not an invalid one:
 // it must remain eligible to prove a goal (#269).
 func TestProveGoalAllowsRiskAcceptedFinding(t *testing.T) {

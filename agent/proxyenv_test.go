@@ -1,6 +1,9 @@
 package agent
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -30,6 +33,55 @@ func TestProxyEnvSetsAllProxyForSocks5(t *testing.T) {
 	}
 	if has("SSL_CERT_FILE=") || has("CURL_CA_BUNDLE=") {
 		t.Errorf("proxyEnv without CA must not inject CA vars: %v", env)
+	}
+}
+
+// The CA handed to tools must be a union bundle (system roots + MITM CA),
+// not the MITM cert alone: hosts the recording proxy tunnels through with
+// real certificates (passthrough) would fail verification otherwise.
+func TestProxyEnvUnionBundle(t *testing.T) {
+	dir := t.TempDir()
+	mitmPEM := []byte("-----BEGIN CERTIFICATE-----\nmitm\n-----END CERTIFICATE-----\n")
+	mitmPath := filepath.Join(dir, "mitmproxy-ca-cert.pem")
+	if err := os.WriteFile(mitmPath, mitmPEM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sysPath := filepath.Join(dir, "ca-certificates.crt")
+	sysPEM := []byte("-----BEGIN CERTIFICATE-----\nsystem\n-----END CERTIFICATE-----\n")
+	if err := os.WriteFile(sysPath, sysPEM, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	saved := systemCABundlePaths
+	systemCABundlePaths = []string{sysPath}
+	t.Cleanup(func() { systemCABundlePaths = saved })
+
+	env := proxyEnv("http://127.0.0.1:8788", mitmPath)
+	wantCA := filepath.Join(dir, "ca-bundle.pem")
+	found := false
+	for _, e := range env {
+		if strings.HasPrefix(e, "SSL_CERT_FILE=") {
+			found = true
+			if e != "SSL_CERT_FILE="+wantCA {
+				t.Fatalf("SSL_CERT_FILE = %q, want union bundle %q (env=%v)", e, wantCA, env)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("proxyEnv injected no CA vars: %v", env)
+	}
+	bundle, err := os.ReadFile(wantCA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := append(bytes.Clone(sysPEM), mitmPEM...); !bytes.Equal(bundle, want) {
+		t.Fatalf("union bundle = %q, want system+MITM %q", bundle, want)
+	}
+	// Unreadable MITM cert: env falls back to the path as given.
+	env = proxyEnv("http://127.0.0.1:8788", filepath.Join(dir, "missing.pem"))
+	for _, e := range env {
+		if strings.HasPrefix(e, "SSL_CERT_FILE=") && e != "SSL_CERT_FILE="+filepath.Join(dir, "missing.pem") {
+			t.Fatalf("missing-CA SSL_CERT_FILE = %q, want path unchanged", e)
+		}
 	}
 }
 

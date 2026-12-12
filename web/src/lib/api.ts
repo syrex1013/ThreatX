@@ -38,6 +38,9 @@ import type {
   Edge,
   Engagement,
   EngagementStatus,
+  Report,
+  ReportScopeKind,
+  ReportStatus,
   EvidenceBodyPreview,
   ExplorationNodePage,
   ExplorationNodeQuery,
@@ -183,6 +186,25 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
   }
   if (r.status === 204) return undefined as T;
   return r.json();
+}
+
+// downloadText fetches a non-JSON download (e.g. report Markdown) with the bearer token
+// and saves it via a temporary anchor. http() cannot be used: it JSON-parses the body.
+export async function downloadText(path: string, filename: string): Promise<void> {
+  const token = getToken();
+  const r = await fetch(`/api${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!r.ok) throw new ApiError(`GET ${path}: ${r.status}`, r.status);
+  const blob = await r.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 // sseUrl builds a URL for Server-Sent Events streams.
@@ -680,6 +702,57 @@ export const api = {
   unassignEngagementTask: (id: number, taskId: number | string) =>
     del<{ ok: boolean }>(`/engagements/${id}/tasks/${taskId}`),
 
+  // ---- reports (pentest deliverables) ----
+  reports: () => get<{ reports: Report[] }>("/reports").then((r) => arr(r.reports)),
+  reportDetail: (id: number) => get<{ report: Report; findings: Finding[] }>(`/reports/${id}`),
+  createReport: (body: {
+    title: string;
+    scope_kind: ReportScopeKind;
+    task_id?: number | null;
+    engagement_id?: number | null;
+    status?: ReportStatus | string;
+    target_name?: string;
+    client_name?: string;
+    tester_name?: string;
+    tester_email?: string;
+    scope_urls?: string;
+    auth_note?: string;
+    methodology?: string;
+    report_date?: string | null;
+    planning_text?: string;
+    execution_text?: string;
+    reporting_text?: string;
+    additional_notes?: string;
+    finding_ids?: number[];
+  }) => post<Report>("/reports", body),
+  updateReport: (
+    id: number,
+    body: {
+      title?: string;
+      status?: ReportStatus | string;
+      target_name?: string;
+      client_name?: string;
+      tester_name?: string;
+      tester_email?: string;
+      scope_urls?: string;
+      auth_note?: string;
+      methodology?: string;
+      report_date?: string | null;
+      planning_text?: string;
+      execution_text?: string;
+      reporting_text?: string;
+      additional_notes?: string;
+      finding_ids?: number[];
+    },
+  ) => patch<Report>(`/reports/${id}`, body),
+  deleteReport: (id: number) => del<{ deleted: boolean; id: number }>(`/reports/${id}`),
+  reportCandidates: (params: { taskId?: string | number; engagementId?: string | number }) => {
+    const p = new URLSearchParams();
+    if (params.taskId != null && params.taskId !== "") p.set("task_id", String(params.taskId));
+    if (params.engagementId != null && params.engagementId !== "") p.set("engagement_id", String(params.engagementId));
+    return get<{ findings: Finding[] }>(`/reports/candidates?${p.toString()}`).then((r) => ({ findings: arr(r.findings) }));
+  },
+
   // ---- exploration (per task) ----
   frontier: (task?: string) => get<TaskNode[]>(`/exploration/frontier${tq(task)}`).then(arr),
   findings: (task?: string, company?: string) => {
@@ -838,6 +911,12 @@ export const api = {
       severity?: Severity;
       status?: FindingStatus;
       report_state?: FindingReportState;
+      cvss_score?: number | null;
+      asvs?: string;
+      exploitation_conditions?: string;
+      exploitation_results?: string;
+      refs?: string;
+      remediation?: string;
     },
   ) => patch<Finding>(`/exploration/findings/${id}`, fields),
   // Delete a vulnerability: removes the findings record + the source exploration node (gone from the findings list, the task findings tab, and the exploration graph together).

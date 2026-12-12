@@ -13,7 +13,7 @@ import (
 // workers. It has no task store dependency: the pack is embedded in the binary.
 func (t *ToolSet) knowledgeLookup() actool.CoreTool {
 	return readTool("knowledge_lookup",
-		"Look up a stable security taxonomy entry by id or keyword. Sources: attack (MITRE ATT&CK technique), wstg (OWASP Web Security Testing Guide test), cwe (MITRE Common Weakness Enumeration). Use it to choose a test or technique while planning, or to cite an id when reporting a finding or fact. Returns id, name, category, a capped description and the canonical url; truncated=true means the full text is at the url. Read-only.",
+		"Look up a stable security taxonomy entry by id or keyword. Sources: attack (MITRE ATT&CK technique), wstg (OWASP Web Security Testing Guide test), cwe (MITRE Common Weakness Enumeration). Use it to choose a test or technique while planning, or to cite an id when reporting a finding or fact. Returns id, name, category, a capped description and the canonical url; truncated=true means the full text is at the url. Entries with a technique overlay also return requires/produces/chain_next capability verbs, test vectors and fp_guards (false-positive guards) — use chain_next to plan follow-on capability intents and fp_guards before reporting. Read-only.",
 		obj(map[string]any{
 			"source": str("taxonomy to search: attack, wstg or cwe"),
 			"query":  str("entry id (for example T1190, WSTG-ATHN-01, CWE-79) or keywords"),

@@ -1,0 +1,7 @@
+schema_version: "1.1"
+name: vantage-check
+expected_outcome: |
+  Provides specific SCTP egress verification steps: loading the sctp kernel module,
+  running a loopback test with sctp_darn, and interpreting ICMP type 3 code 2 responses.
+  Explains why residential/Docker vantages fail and that datacenter VPS is required.
+  Includes the modprobe sctp command and a loopback self-test before hitting targets.

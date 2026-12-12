@@ -1,7 +1,10 @@
 package db
 
 import (
+	"database/sql"
+	"errors"
 	"fmt"
+	"strings"
 )
 
 // Machine-checked verification state of a finding (S1). Kept apart from
@@ -47,4 +50,34 @@ func (d *DB) SetFindingVerification(findingID int64, status string, poe int, not
 		return ErrFindingNotFound
 	}
 	return nil
+}
+
+// SetFindingCounterevidence records the counterevidence text on the finding row
+// (the column existed for report_finding, but had no standalone writer).
+func (d *DB) SetFindingCounterevidence(findingID int64, text string) error {
+	res, err := d.Exec(`UPDATE findings SET counterevidence=$2 WHERE id=$1`, findingID, strings.TrimSpace(text))
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrFindingNotFound
+	}
+	return nil
+}
+
+// FindingVerificationForNode resolves a finding node to its finding ID and
+// machine verification_status. status is "" when no finding row backs the node.
+func (s *ExplorationStore) FindingVerificationForNode(nodeID int64) (findingID int64, status string, err error) {
+	if s == nil || s.db == nil {
+		return 0, "", fmt.Errorf("exploration store is unavailable")
+	}
+	err = s.db.QueryRow(`SELECT id, COALESCE(verification_status,'') FROM findings WHERE node_id=$1`, nodeID).Scan(&findingID, &status)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, "", nil
+	}
+	return findingID, status, err
 }

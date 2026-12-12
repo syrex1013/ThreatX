@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/agentcore"
@@ -483,6 +484,79 @@ func (c Config) NewProvider() (llm.Provider, error) {
 	return llm.NewProvider(lc)
 }
 
+// providerBlockNoticeMarkers are the normalized (lowercase, alphanumeric and
+// single spaces) phrases a gateway returns as the assistant's own text when the
+// upstream account is restricted or a plan window is exhausted. They describe
+// account state, never legitimate model output, so they must drive the same
+// profile failover as an explicit quota error. Both observed shapes come from
+// local CLI-backed gateways that stream the notice with HTTP 200:
+//
+//	Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted
+//	⚠️ **CommandCode Rate Limit (5-Hour Window Reached)**: DeepSeek usage limit reached for your plan. …
+var providerBlockNoticeMarkers = []string{
+	"your account is on hold",
+	"can t use claude code",
+	"claude ai restricted",
+	"commandcode rate limit",
+	"usage limit reached for your plan",
+}
+
+// normalizeProviderNotice lowercases text and collapses every run of
+// non-alphanumeric runes to one space, so markers match regardless of the
+// markdown, emoji, punctuation and quoting a gateway wraps around them.
+func normalizeProviderNotice(text string) string {
+	var b strings.Builder
+	b.Grow(len(text))
+	space := true
+	for _, r := range strings.ToLower(text) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+			space = false
+			continue
+		}
+		if !space {
+			b.WriteByte(' ')
+			space = true
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// IsProviderBlockNotice reports whether text is a provider account/plan notice
+// (restricted account or exhausted usage window) rather than model output.
+func IsProviderBlockNotice(text string) bool {
+	normalized := normalizeProviderNotice(text)
+	if normalized == "" {
+		return false
+	}
+	for _, marker := range providerBlockNoticeMarkers {
+		if strings.Contains(normalized, marker) {
+			return true
+		}
+	}
+	return false
+}
+
+// CouldBeProviderBlockNotice reports whether text is still a possible prefix of
+// a block notice. The stream guard holds a leading text prefix only while this
+// is true, so ordinary model output flushes as soon as the first word rules the
+// notices out.
+func CouldBeProviderBlockNotice(text string) bool {
+	normalized := normalizeProviderNotice(text)
+	if normalized == "" {
+		return true // only whitespace/emoji so far
+	}
+	if len(normalized) > 200 {
+		return false
+	}
+	for _, marker := range providerBlockNoticeMarkers {
+		if strings.HasPrefix(marker, normalized) {
+			return true
+		}
+	}
+	return false
+}
+
 // IsQuotaExhaustedMessage deliberately recognizes only explicit balance,
 // billing, credit, or quota-exhaustion signals. Generic 429/rate-limit text,
 // authentication failures, network errors, and server failures are excluded.
@@ -490,6 +564,13 @@ var nonFailoverHTTPStatus = regexp.MustCompile(`(?:status(?:\s+code)?|http(?:\s+
 var transientQuotaLimit = regexp.MustCompile(`(?i)(?:\b(?:rpm|tpm|rpd|qps)\b|quota[_\s-]*metric|rate[_\s-]*limit|too many requests|(?:requests?|tokens?)\s+(?:per|/)\s*(?:second|minute)|(?:per|/)\s*(?:second|minute)\s+(?:requests?|tokens?)|generate[_\s-]*requests[_\s-]*per[_\s-]*(?:minute|second)|tokens?[_\s-]*per[_\s-]*(?:minute|second))`)
 
 func IsQuotaExhaustedMessage(message string) bool {
+	// A restricted account or exhausted plan window delivered as response text is
+	// just as unrecoverable on this profile as an explicit 402. Check it before
+	// the transient-rate-limit exclusion: the CommandCode notice contains the
+	// words "rate limit" but describes a multi-hour plan window, not jitter.
+	if IsProviderBlockNotice(message) {
+		return true
+	}
 	message = strings.ToLower(message)
 	// Authentication/authorization and provider-side 5xx failures never rotate,
 	// even when a gateway happens to echo a quota-looking phrase in the body.

@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Autumn-27/artex/agent"
 	"github.com/Autumn-27/artex/db"
@@ -235,21 +237,54 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 			}
 		}
 		def := agent.DeferredInfo{
-			Deferred:    allNames,
-			GlobalNames: globalNames,
-			Unlock:      unlock,
-			UnlockSkill: unlockSkill,
-			SkillIndex:  agent.SkillIndexBlock(skillEntries),
+			Deferred:     allNames,
+			GlobalNames:  globalNames,
+			Unlock:       unlock,
+			UnlockSkill:  unlockSkill,
+			SkillIndex:   agent.SkillIndexBlock(skillEntries),
+			SkillEntries: skillEntries,
 		}
 		return extra, def, cleanup
 	})
 }
 
-// logMCPFailure logs a failed MCP connect or tools/list. The error text can
-// carry the remote server's response, so it is quoted: a CR or LF in it must
-// not start a forged log line.
+// logMCPFailure logs a failed MCP connect or tools/list, suppressing repeats of
+// the identical failure per server+stage for mcpFailureSuppressWindow. A bridge
+// that stays down is retried by every run assembly; without suppression one
+// outage fills server_logs with hundreds of identical lines (observed 578).
+// The error text can carry the remote server's response, so it is quoted: a CR
+// or LF in it must not start a forged log line.
+const mcpFailureSuppressWindow = 5 * time.Minute
+
+var (
+	mcpFailureMu       sync.Mutex
+	mcpFailureLastSeen = map[string]time.Time{}
+	mcpFailureLastMsg  = map[string]string{}
+)
+
 func logMCPFailure(name, stage string, err error) {
-	log.Printf("[mcp] %s %s failed: %q", name, stage, err.Error())
+	msg := err.Error()
+	key := name + "\x00" + stage
+	now := time.Now()
+	mcpFailureMu.Lock()
+	last, seen := mcpFailureLastSeen[key]
+	same := mcpFailureLastMsg[key] == msg
+	if seen && same && now.Sub(last) < mcpFailureSuppressWindow {
+		mcpFailureMu.Unlock()
+		return
+	}
+	mcpFailureLastSeen[key] = now
+	mcpFailureLastMsg[key] = msg
+	mcpFailureMu.Unlock()
+	log.Printf("[mcp] %s %s failed: %q", name, stage, msg)
+}
+
+// resetMCPFailureDedupe clears suppression state (tests).
+func resetMCPFailureDedupe() {
+	mcpFailureMu.Lock()
+	defer mcpFailureMu.Unlock()
+	mcpFailureLastSeen = map[string]time.Time{}
+	mcpFailureLastMsg = map[string]string{}
 }
 
 func idSet(ids []int64) map[int64]bool {

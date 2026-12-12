@@ -68,9 +68,10 @@ docker compose logs artex | grep "Setup token"
 > [Docker Desktop on Windows and macOS](#docker-desktop-on-windows-and-macos).
 
 > Multi-arch release images (`linux/amd64`, `linux/arm64`) are published to GitHub Container
-> Registry at `ghcr.io/baarai/artex` from the next tagged release; v0.7.0 predates the publish
-> step. For pulling the prebuilt image and all other installation paths (script, binaries,
-> source, release archives), see [Installation](#installation).
+> Registry at `ghcr.io/syrex1013/threatx`, together with the `-runner`, `-worker` and
+> `-egress-proxy` images every tagged release publishes. For pulling the prebuilt image and all
+> other installation paths (script, binaries, source, release archives), see
+> [Installation](#installation).
 
 ---
 
@@ -399,7 +400,7 @@ Set the `ARTEX_PG_*` variables below. The example uses Docker Desktop's
 the reachable hostname of your database server.
 
 ```bash
-docker pull ghcr.io/baarai/artex:latest
+docker pull ghcr.io/syrex1013/threatx:latest
 
 mkdir -p data keys
 docker run -d --name artex \
@@ -415,7 +416,7 @@ docker run -d --name artex \
   -e ARTEX_JWT_KEY_DIR=/app/keys \
   -v "$PWD/data:/app/data" \
   -v "$PWD/keys:/app/keys" \
-  ghcr.io/baarai/artex:latest
+  ghcr.io/syrex1013/threatx:latest
 # → http://localhost:8787  (docker logs artex | grep "Setup token")
 ```
 
@@ -452,7 +453,7 @@ docker compose -f docker-compose.ghcr.yml pull
 docker compose -f docker-compose.ghcr.yml up -d
 ```
 
-Pin a version with `ARTEX_IMAGE_TAG=v0.7.1` in `.env` (or `0.7.1`); unset uses `latest`. To use
+Pin a version with `ARTEX_IMAGE_TAG=v0.8.0` in `.env` (or `0.8.0`); unset uses `latest`. To use
 custom skills, copy them into a host directory and add `- ./skills:/app/skills` to the `artex`
 volumes, which overrides the built-in `/app/skills`.
 
@@ -748,7 +749,7 @@ service, the `depends_on` block, and the `pgdata` volume from `docker-compose.ym
 ```yaml
 services:
   artex:
-    image: ghcr.io/baarai/artex:latest
+    image: ghcr.io/syrex1013/threatx:latest
     security_opt:
       - "no-new-privileges:true"
     environment:
@@ -983,8 +984,8 @@ docker compose up -d artex
 docker image prune -f            # optional
 ```
 
-If running the prebuilt `ghcr.io/baarai/artex` container directly, pull the new tag (`docker pull
-ghcr.io/baarai/artex:latest` or a pinned `:v<version>`) and recreate the container with the same
+If running the prebuilt `ghcr.io/syrex1013/threatx` container directly, pull the new tag (`docker pull
+ghcr.io/syrex1013/threatx:latest` or a pinned `:v<version>`) and recreate the container with the same
 `/app/data` and `/app/keys` mounts. If you run the prebuilt Compose stack, the update is:
 
 ```bash

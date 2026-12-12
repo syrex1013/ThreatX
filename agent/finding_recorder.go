@@ -24,3 +24,13 @@ func (t *ToolSet) SetFindingRecorder(r FindingRecorder)   { t.findingRecorder = 
 func (w *Worker) SetFindingRecorder(r FindingRecorder)    { w.findingRecorder = r }
 func (p *Planner) SetFindingRecorder(r FindingRecorder)   { p.findingRecorder = r }
 func (m *MainAgent) SetFindingRecorder(r FindingRecorder) { m.findingRecorder = r }
+
+// FindingRecordedHook runs after a finding is successfully persisted. The host
+// uses it for post-record automation (auto-retest queueing). Best-effort: hook
+// errors never fail the recording.
+type FindingRecordedHook func(findingID int64, severity string)
+
+func (t *ToolSet) SetFindingRecordedHook(h FindingRecordedHook)   { t.findingRecordedHook = h }
+func (w *Worker) SetFindingRecordedHook(h FindingRecordedHook)    { w.findingRecordedHook = h }
+func (p *Planner) SetFindingRecordedHook(h FindingRecordedHook)   { p.findingRecordedHook = h }
+func (m *MainAgent) SetFindingRecordedHook(h FindingRecordedHook) { m.findingRecordedHook = h }

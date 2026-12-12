@@ -169,6 +169,7 @@ func (d *DB) ProfileByID(id int64) (*LLMProfile, error) {
 func (d *DB) PoolProfiles() ([]*LLMProfile, error) {
 	rows, err := d.Query(`SELECT ` + profileColsKey + ` FROM llm_profiles
 WHERE (COALESCE(api_key,'') <> '' OR format='ollama') AND (is_default OR NOT pool_exclude)
+AND NOT EXISTS (SELECT 1 FROM llm_profile_health h WHERE h.profile_id = llm_profiles.id AND h.open_until > now())
 ORDER BY is_default DESC, priority DESC, id ASC`)
 	if err != nil {
 		return nil, err

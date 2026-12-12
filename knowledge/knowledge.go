@@ -13,7 +13,7 @@ import (
 	"sync"
 )
 
-//go:embed data/attack.json data/wstg.json data/cwe.json
+//go:embed data/attack.json data/wstg.json data/cwe.json data/techniques.json
 var dataFS embed.FS
 
 // Entry is one taxonomy record. Descriptions are capped by the build script;
@@ -26,6 +26,13 @@ type Entry struct {
 	Description string   `json:"description,omitempty"`
 	Truncated   bool     `json:"truncated,omitempty"`
 	URL         string   `json:"url,omitempty"`
+	// Technique overlay (data/techniques.json): capability verbs are base
+	// verbs from the agent capability vocabulary.
+	Requires  []string `json:"requires,omitempty"`
+	Produces  []string `json:"produces,omitempty"`
+	ChainNext []string `json:"chain_next,omitempty"`
+	Vectors   []string `json:"vectors,omitempty"`
+	FpGuards  []string `json:"fp_guards,omitempty"`
 }
 
 // SourceInfo describes one embedded source. The data files keep their own
@@ -120,6 +127,9 @@ func Load() (*Pack, error) {
 		p.names = append(p.names, name)
 	}
 	sort.Strings(p.names)
+	if err := p.applyTechniques(); err != nil {
+		return nil, err
+	}
 	return p, nil
 }
 
@@ -239,4 +249,42 @@ func containsAll(hay string, tokens []string) bool {
 		}
 	}
 	return true
+}
+
+// applyTechniques merges the hand-authored technique overlay onto taxonomy
+// entries. Keys are "<source>:<id>"; a key with no matching entry is a data
+// error (fails Load like a malformed pack), so typos cannot silently drop.
+func (p *Pack) applyTechniques() error {
+	raw, err := dataFS.ReadFile("data/techniques.json")
+	if err != nil {
+		return fmt.Errorf("knowledge: read techniques: %w", err)
+	}
+	var overlay map[string]struct {
+		Requires  []string `json:"requires"`
+		Produces  []string `json:"produces"`
+		ChainNext []string `json:"chain_next"`
+		Vectors   []string `json:"vectors"`
+		FpGuards  []string `json:"fp_guards"`
+	}
+	if err := json.Unmarshal(raw, &overlay); err != nil {
+		return fmt.Errorf("knowledge: parse techniques: %w", err)
+	}
+	for key, tech := range overlay {
+		srcName, id, found := strings.Cut(key, ":")
+		if !found {
+			return fmt.Errorf("knowledge: technique key %q has no source prefix", key)
+		}
+		s, ok := p.sources[strings.ToLower(srcName)]
+		if !ok {
+			return fmt.Errorf("knowledge: technique key %q references unknown source", key)
+		}
+		idx, ok := s.byID[strings.ToUpper(strings.TrimSpace(id))]
+		if !ok {
+			return fmt.Errorf("knowledge: technique key %q has no matching entry", key)
+		}
+		e := &s.entries[idx]
+		e.Requires, e.Produces, e.ChainNext = tech.Requires, tech.Produces, tech.ChainNext
+		e.Vectors, e.FpGuards = tech.Vectors, tech.FpGuards
+	}
+	return nil
 }

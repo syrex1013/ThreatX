@@ -4,11 +4,11 @@
 #   docker compose -f docker-compose.ghcr.yml pull
 #   docker compose -f docker-compose.ghcr.yml up -d
 #
-# The image is published from the next tagged release: v0.7.0 predates the
-# GHCR publish step, so the pull above fails with "denied" until then. Use
-# `docker compose up -d --build` with docker-compose.yml in the meantime.
+# Images are published by the release workflow to ghcr.io/<owner>/<repo> and the
+# sibling -runner, -worker and -egress-proxy tags. Set ARTEX_IMAGE_REPO if you
+# pull from a different owner or repository name.
 #
-# Set POSTGRES_PASSWORD in .env. The images default to 0.7.1: an upgrade is an
+# Set POSTGRES_PASSWORD in .env. The images default to 0.8.0: an upgrade is an
 # explicit ARTEX_IMAGE_TAG edit, not an implicit `pull` of a moving tag (set
 # ARTEX_IMAGE_TAG=latest to opt back into floating images). The image carries the
 # built-in /app/skills; this file does not mount a host skills/ directory. To use
@@ -31,7 +31,7 @@ services:
     restart: unless-stopped
 
   artex:
-    image: ghcr.io/baarai/artex:${ARTEX_IMAGE_TAG:-0.7.1}
+    image: ghcr.io/${ARTEX_IMAGE_REPO:-syrex1013/threatx}:${ARTEX_IMAGE_TAG:-0.8.0}
     # Agent processes run as an unprivileged executor (-exec-uid): no setuid program
     # or file capability may raise them back to root.
     security_opt:
@@ -93,7 +93,7 @@ services:
     restart: unless-stopped
 
   artex-runner:
-    image: ghcr.io/baarai/artex-runner:${ARTEX_IMAGE_TAG:-0.7.1}
+    image: ghcr.io/${ARTEX_IMAGE_REPO:-syrex1013/threatx}-runner:${ARTEX_IMAGE_TAG:-0.8.0}
     networks:
       - runner-net
     volumes:
@@ -102,8 +102,8 @@ services:
       - ./data/egress-audit:/app/data/egress-audit
     environment:
       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
-      ARTEX_WORKER_IMAGE: ${ARTEX_WORKER_IMAGE:-ghcr.io/baarai/artex-worker:${ARTEX_IMAGE_TAG:-0.7.1}}
-      ARTEX_EGRESS_PROXY_IMAGE: ${ARTEX_EGRESS_PROXY_IMAGE:-ghcr.io/baarai/artex-egress-proxy:${ARTEX_IMAGE_TAG:-0.7.1}}
+      ARTEX_WORKER_IMAGE: ${ARTEX_WORKER_IMAGE:-ghcr.io/syrex1013/threatx-worker:0.8.0}
+      ARTEX_EGRESS_PROXY_IMAGE: ${ARTEX_EGRESS_PROXY_IMAGE:-ghcr.io/syrex1013/threatx-egress-proxy:0.8.0}
       ARTEX_WORKSPACE_ROOT: /app/data/tasks
       ARTEX_HOST_WORKSPACE_ROOT: ${ARTEX_HOST_WORKSPACE_ROOT:-./data/tasks}
       ARTEX_AUDIT_ROOT: /app/data/egress-audit
@@ -120,11 +120,11 @@ services:
   # Images the runner instantiates per task. They are pulled with
   # `docker compose -f docker-compose.ghcr.yml --profile build-only pull`.
   artex-worker:
-    image: ghcr.io/baarai/artex-worker:${ARTEX_IMAGE_TAG:-0.7.1}
+    image: ghcr.io/${ARTEX_IMAGE_REPO:-syrex1013/threatx}-worker:${ARTEX_IMAGE_TAG:-0.8.0}
     profiles: ["build-only"]
 
   artex-egress-proxy:
-    image: ghcr.io/baarai/artex-egress-proxy:${ARTEX_IMAGE_TAG:-0.7.1}
+    image: ghcr.io/${ARTEX_IMAGE_REPO:-syrex1013/threatx}-egress-proxy:${ARTEX_IMAGE_TAG:-0.8.0}
     profiles: ["build-only"]
 
 networks:

@@ -169,3 +169,33 @@ func TestSearchRanksIDPrefixHigher(t *testing.T) {
 		t.Fatalf("first match = %s, want T1059 ranked ahead of description-only match A000", got[0].ID)
 	}
 }
+
+func TestTechniqueOverlayMerged(t *testing.T) {
+	p, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, ok := p.Lookup("cwe", "CWE-89")
+	if !ok {
+		t.Fatal("CWE-89 missing")
+	}
+	if len(e.ChainNext) == 0 || len(e.FpGuards) == 0 || len(e.Vectors) == 0 {
+		t.Fatalf("CWE-89 technique overlay not merged: %+v", e)
+	}
+	foundChain := false
+	for _, v := range e.ChainNext {
+		if v == "execute" {
+			foundChain = true
+		}
+	}
+	if !foundChain {
+		t.Fatalf("CWE-89 chain_next = %v, want execute included", e.ChainNext)
+	}
+	plain, ok := p.Lookup("cwe", "CWE-5")
+	if !ok {
+		t.Fatal("CWE-5 missing")
+	}
+	if len(plain.ChainNext) != 0 || len(plain.FpGuards) != 0 {
+		t.Fatalf("entries without overlay must stay bare: %+v", plain)
+	}
+}

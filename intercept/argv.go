@@ -19,7 +19,7 @@ import (
 var argvArity = map[string]int{
 	"cat": 1, "cd": 1, "ls": 1, "rm": 1, "grep": 1, "head": 1, "tail": 1,
 	"echo": 1, "pwd": 1, "find": 1, "curl": 1, "wget": 1, "nmap": 1,
-	"git": 2, "npm": 2, "docker": 2, "kubectl": 2, "terraform": 2,
+	"git": 2, "npm": 2, "docker": 2, "kubectl": 2, "terraform": 2, "trivy": 2,
 	"npm run": 3, "docker compose": 3, "kubectl rollout": 3, "git config": 3,
 	"gcloud": 3, "gh": 3, "aws": 3,
 }

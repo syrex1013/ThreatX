@@ -68,3 +68,27 @@ posture-runs/
 
 # benchmark runner output (one dir per run)
 benchmark-results/
+
+# local operator scratch: provider probes, transcripts, host-specific migration scripts
+/.epik-*.json
+/arkex-results.json
+/provider-results.json
+/conversation-*.txt
+/qwen-code-export-*.md
+/add-profiles.py
+/recreate-epik.py
+/test-arkex.py
+/test-providers.py
+/set-skill-visibility.py
+
+# host-infrastructure documentation (not part of the product tree)
+/documentation/
+/infrastructure/
+
+# host-side MCP bridge runtime state
+/mcp-servers/logs/
+/mcp-servers/pids/
+/mcp-servers/token-nav.yml
+
+# local compose override for development images
+/docker-compose.context-mgr.yml

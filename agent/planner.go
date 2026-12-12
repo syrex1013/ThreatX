@@ -26,27 +26,28 @@ import (
 // assets, judges whether the task goal is met, and emits 0..N exploration intents
 // into the frontier. It is the sole intent generator.
 type Planner struct {
-	runTimeout        time.Duration
-	settlementGrace   time.Duration
-	findingRecorder   FindingRecorder
-	triage            TriageClient // advisory decision-model client (agent/triage.go); nil = off
-	prov              llm.Provider
-	model             string
-	tx                *transcript.Store                      // raw LLM conversation persistence (nil = off)
-	window            int                                    // context window in tokens (for compaction)
-	windowFn          func() int                             // optional dynamic task-chain minimum
-	maxTurns          int                                    // max agent turns per run (0 = unlimited)
-	killWork          func(intentID int64) error             // engine callback to terminate a running work (nil = off)
-	steerWork         func(intentID int64, msg string) error // engine callback to steer a running work mid-run (nil = off)
-	proxyAddr         string                                 // recording proxy for WebFetch (empty = direct)
-	proxyCACert       string                                 // recording proxy's CA cert path (HTTPS verify)
-	webSearch         WebSearchOpts                          // web_search tool backend selection (off by default)
-	workDir           string                                 // shared work dir (surfaced in prompt as artifact-output target)
-	injectConstraints func() bool                            // resolver: inject task operation constraints into system prompt? (nil = yes)
-	nonStreamingFn    func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
-	noaEnabledFn      func() bool                            // resolver: use experimental noa compaction? (nil = off)
-	maxTokensFn       func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
-	compactor         *Compactor                             // cold-node compaction (§7); nil = disabled
+	runTimeout          time.Duration
+	settlementGrace     time.Duration
+	findingRecorder     FindingRecorder
+	findingRecordedHook FindingRecordedHook
+	triage              TriageClient // advisory decision-model client (agent/triage.go); nil = off
+	prov                llm.Provider
+	model               string
+	tx                  *transcript.Store                      // raw LLM conversation persistence (nil = off)
+	window              int                                    // context window in tokens (for compaction)
+	windowFn            func() int                             // optional dynamic task-chain minimum
+	maxTurns            int                                    // max agent turns per run (0 = unlimited)
+	killWork            func(intentID int64) error             // engine callback to terminate a running work (nil = off)
+	steerWork           func(intentID int64, msg string) error // engine callback to steer a running work mid-run (nil = off)
+	proxyAddr           string                                 // recording proxy for WebFetch (empty = direct)
+	proxyCACert         string                                 // recording proxy's CA cert path (HTTPS verify)
+	webSearch           WebSearchOpts                          // web_search tool backend selection (off by default)
+	workDir             string                                 // shared work dir (surfaced in prompt as artifact-output target)
+	injectConstraints   func() bool                            // resolver: inject task operation constraints into system prompt? (nil = yes)
+	nonStreamingFn      func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
+	noaEnabledFn        func() bool                            // resolver: use experimental noa compaction? (nil = off)
+	maxTokensFn         func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
+	compactor           *Compactor                             // cold-node compaction (§7); nil = disabled
 	// lessonsBlock is the raw RSI evidence block. Empty = off. Plan() frames it
 	// with a per-run data envelope (field=lessons) and appends it after the
 	// rendered system prompt. The server renders the text from outcome records.
@@ -595,6 +596,7 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// Compactor advances once in Plan, not on an internal retry.
 	tsx := NewToolSet(ts, "planner")
 	tsx.SetFindingRecorder(p.findingRecorder)
+	tsx.SetFindingRecordedHook(p.findingRecordedHook)
 	tsx.SetTriageClient(p.triage)
 	// The host's finding recorder owns the live capture; prove_goal checks bound
 	// traffic_refs against it. No checker means finding proofs are refused.
@@ -607,6 +609,7 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	tsx.SetTaskID(taskID)
 	tsx.SetStatefulGuard(intercept.StatefulGuardFromContext(ctx))
 	tsx.SetCoverageEnabled(coverageOn(as, taskID))
+	tsx.SetCapabilityStrict(capabilityStrictFor(as, taskID))
 	tsx.killWork = p.killWork   // enable kill_work tool (nil = unavailable)
 	tsx.steerWork = p.steerWork // enable steer_work tool (nil = unavailable)
 	if origin, _ := ts.OriginFactID(); origin > 0 {
@@ -757,6 +760,22 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 				emit(r)
 			}
 		})
+	if err == nil && !tsx.GoalMet && !tc.Final && !budgetRound.WrapUp {
+		// Deterministic coverage-gap dispatch: convert the top ledger gaps into
+		// intents the planner LLM round may have missed. Bounded per round;
+		// addOneIntent churn checks reject repeats.
+		if active, aerr := ts.HasRunnableOrRunningIntent(); aerr == nil && !active {
+			if n := tsx.emitCoverageGapIntents(2); n > 0 && emit != nil {
+				emit(db.Activity{Kind: "text", Worker: "planner", Summary: fmt.Sprintf("coverage gap emitter: dispatched %d follow-up intent(s) from ledger gaps", n)})
+			}
+			if n := tsx.emitChainReviewIntents(2); n > 0 && emit != nil {
+				emit(db.Activity{Kind: "text", Worker: "planner", Summary: fmt.Sprintf("chain emitter: dispatched %d chain-review intent(s)", n)})
+			}
+			if n := tsx.emitChainIntents(1); n > 0 && emit != nil {
+				emit(db.Activity{Kind: "text", Worker: "planner", Summary: fmt.Sprintf("chain emitter: dispatched %d capability-chain intent(s)", n)})
+			}
+		}
+	}
 	if err == nil && !tsx.GoalMet && !tc.Final && !budgetRound.WrapUp && (budgetRound.Meter == nil || !budgetRound.Meter.Exhausted()) {
 		err = p.checkPlanningProgress(ctx, ts, tsx, before, terminal, observedProvider.refused.Load(), toolErrors)
 	}

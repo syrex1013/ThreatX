@@ -117,7 +117,13 @@ func TestVerificationProofPOE3MissingQuoteUnverified(t *testing.T) {
 }
 
 func TestVerificationProofPOE3ExactQuoteVerified(t *testing.T) {
-	s, f, _ := verificationFixture(t, "verification")
+	s, f, req := verificationFixture(t, "verification")
+	// Baseline-required (finding_verification.go): bind a baseline exchange too.
+	seedServerEvidenceFlow(t, s, "b", []byte(verificationBody))
+	w := req("POST", fmt.Sprintf("/api/exploration/findings/%d/traffic", f.FindingID), `{"traffic_refs":[{"traffic_id":"b","role":"baseline"}]}`)
+	if w.Code != 200 {
+		t.Fatalf("bind baseline: %d %s", w.Code, w.Body)
+	}
 	// The quote differs from the body only in whitespace runs: it must still match.
 	msg, isErr := updateReport(t, s, f.NodeID, `,"poe_level":3,"evidence_quotes":["user admin:  x7"]`)
 	if isErr || !strings.Contains(msg, "verification: verified (POE L3)") {
@@ -126,6 +132,18 @@ func TestVerificationProofPOE3ExactQuoteVerified(t *testing.T) {
 	status, poe, note, _ := storedVerification(t, s, f.FindingID)
 	if status != db.VerificationVerified || poe != 3 || note != "" {
 		t.Fatalf("stored: status=%s poe=%d note=%q", status, poe, note)
+	}
+}
+
+func TestVerificationExactQuoteWithoutBaselineUnverified(t *testing.T) {
+	s, f, _ := verificationFixture(t, "verification")
+	msg, isErr := updateReport(t, s, f.NodeID, `,"poe_level":3,"evidence_quotes":["user admin:  x7"]`)
+	if isErr || !strings.Contains(msg, "no baseline traffic bound") {
+		t.Fatalf("unexpected result: err=%v %q", isErr, msg)
+	}
+	status, _, note, _ := storedVerification(t, s, f.FindingID)
+	if status != db.VerificationUnverified || note != "no baseline traffic bound" {
+		t.Fatalf("stored: status=%s note=%q, want unverified/no baseline traffic bound", status, note)
 	}
 }
 

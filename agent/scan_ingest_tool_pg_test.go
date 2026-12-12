@@ -177,8 +177,8 @@ func TestIngestScanOutputJSONPG(t *testing.T) {
 		}
 	}
 	assets, facts := state()
-	if facts != 6 || assets == 0 {
-		t.Fatalf("%d assets and %d facts after the first ingestion, want some assets and 6 facts", assets, facts)
+	if facts != 7 || assets == 0 {
+		t.Fatalf("%d assets and %d facts after the first ingestion, want some assets and 7 facts (6 scanner facts + 1 nuclei hypothesis)", assets, facts)
 	}
 	var n int
 	if err := d.QueryRow(`SELECT count(*) FROM assets WHERE url LIKE '%evil%' OR domain LIKE '%evil%'`).Scan(&n); err != nil || n != 0 {

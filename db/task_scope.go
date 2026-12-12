@@ -492,6 +492,25 @@ func (s *AssetStore) CoverageEnabled(taskID int64) (bool, error) {
 	return enabled, nil
 }
 
+// CapabilityStrict reports whether a task has capability-ledger strict mode
+// on (tasks.capability_strict). Missing row / taskID<=0 stays off (shadow),
+// which is the historical default. A query error returns enabled=false with
+// the error so a database blip never hardens intent rejection mid-run.
+func (s *AssetStore) CapabilityStrict(taskID int64) (bool, error) {
+	if taskID <= 0 {
+		return false, nil
+	}
+	var strict bool
+	err := s.db.QueryRow(`SELECT COALESCE(capability_strict,false) FROM tasks WHERE id=$1`, taskID).Scan(&strict)
+	if err == sql.ErrNoRows {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return strict, nil
+}
+
 // declaredScopeFilter keeps a task_scope row ts in the coverage match only when it is
 // declared (source<>'auto': goal targets registered through add_task_scope, or manual
 // scope) or when it is an auto row under a domain or IP root the same task declared:

@@ -228,6 +228,18 @@ func (p *Planner) checkPlanningProgress(ctx context.Context, ts *db.ExplorationS
 		}
 		toolErrors = append(toolErrors, "waiting declaration became invalid: "+err.Error())
 	}
+	// Salvage: the model often ends the round without registering a wait even
+	// though valid blockers exist (paused/blocked/scheduled work). Register the
+	// wait from existing prerequisites instead of failing the round. Never
+	// fires when the frontier is simply drained with nothing to wait on.
+	if blockers, berr := ts.PlanningBlockers(ctx); berr == nil && len(blockers) > 0 {
+		reason := "Remaining goals depend on existing prerequisites; no independent dispatchable step this round"
+		if next, verr := ts.ValidatePlanningWait(ctx, blockers, reason, time.Now()); verr == nil {
+			return ts.SavePlanningProgress(ctx, after, "waiting", reason, &next)
+		} else {
+			toolErrors = append(toolErrors, "existing prerequisites did not validate as a wait: "+verr.Error())
+		}
+	}
 	detail := fmt.Sprintf("open_goals=%d ready=%d running=%d; terminal=%s. No valid wait was registered. Use add_intent for a useful non-duplicate authorized step, or report_planning_wait with existing prerequisite IDs. Do not mark unmet goals complete.", after.OpenGoals, after.Ready, after.Running, terminal)
 	if len(toolErrors) > 0 {
 		detail += " Tool failures: " + strings.Join(toolErrors, "; ")

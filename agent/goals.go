@@ -88,6 +88,35 @@ var ErrGoalDecompositionEmptyInput = errors.New("goal decomposition requires a n
 // structured tool-call contract failure (ErrGoalDecompositionContract).
 var ErrGoalDecompositionNoProvider = errors.New("goal decomposition failed: no LLM provider configured")
 
+// parsePlainTextGoals recovers goals from a plain-text set_goals answer: the
+// first JSON object embedded in text, either the batch form
+// {"goals":[{"text":...,"vulnclass":...}]} or the single {"text":...} form.
+// Items with empty text are dropped (addOneGoal would reject them anyway).
+func parsePlainTextGoals(text string) ([]goalItem, bool) {
+	start := strings.Index(text, "{")
+	end := strings.LastIndex(text, "}")
+	if start < 0 || end <= start {
+		return nil, false
+	}
+	var batch struct {
+		Goals []goalItem `json:"goals"`
+	}
+	if err := json.Unmarshal([]byte(text[start:end+1]), &batch); err == nil && len(batch.Goals) > 0 {
+		out := batch.Goals[:0]
+		for _, it := range batch.Goals {
+			if strings.TrimSpace(it.Text) != "" {
+				out = append(out, it)
+			}
+		}
+		return out, len(out) > 0
+	}
+	var single goalItem
+	if err := json.Unmarshal([]byte(text[start:end+1]), &single); err == nil && strings.TrimSpace(single.Text) != "" {
+		return []goalItem{single}, true
+	}
+	return nil, false
+}
+
 // goalsStrictRetryPrompt is sent once when the initial goal decomposition run
 // finishes without persisting any non-empty goal via a structured set_goals
 // tool call (e.g. the model emitted set_goals in plain text instead).
@@ -225,6 +254,24 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 	}
 	if len(out) > 0 {
 		return out, nil
+	}
+	// Last resort: some endpoints cannot force a tool call (OpenAI-compat
+	// proxies accepting only tool_choice "auto") and answer with a plain-text
+	// set_goals(...) call even after the strict retry. Recover the goals from
+	// that text through the same addOneGoal path a structured call uses;
+	// unparseable text still fails with the contract error below.
+	if items, ok := parsePlainTextGoals(finalText); ok {
+		added := 0
+		for _, it := range items {
+			if _, aerr := tsx.addOneGoal(it); aerr == nil {
+				added++
+			}
+		}
+		if added > 0 {
+			if out, err = readNewGoals(ts, beforeIDs); err == nil && len(out) > 0 {
+				return out, nil
+			}
+		}
 	}
 	if strings.TrimSpace(finalText) != "" {
 		return nil, fmt.Errorf("%w after retry (model returned plain text instead of a structured tool call)", ErrGoalDecompositionContract)

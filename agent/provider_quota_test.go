@@ -129,3 +129,46 @@ func TestProviderDoesNotRetryExplicitQuota429(t *testing.T) {
 		t.Fatalf("explicit quota request retried %d times, want exactly one request", got)
 	}
 }
+
+func TestIsProviderBlockNotice(t *testing.T) {
+	t.Parallel()
+	positive := []string{
+		"Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted",
+		"\n\n⚠️ **CommandCode Rate Limit (5-Hour Window Reached)**: DeepSeek usage limit reached for your plan. Resets at 15:25 UTC (~2 hours). Free fallback also unavailable.\n\n",
+	}
+	for _, message := range positive {
+		if !IsProviderBlockNotice(message) {
+			t.Errorf("expected provider block notice for %q", message)
+		}
+		// A notice that a gateway returns as text must fail over even though the
+		// CommandCode wording contains "Rate Limit".
+		if !IsQuotaExhaustedMessage(message) {
+			t.Errorf("expected quota classification for provider notice %q", message)
+		}
+	}
+
+	negative := []string{
+		"The account is on hold in this story.",
+		"I will review the account restriction settings.",
+		"rate limit reached, retrying with backoff",
+		"The usage limit reached for this endpoint is documented below.",
+		"",
+	}
+	for _, message := range negative {
+		if IsProviderBlockNotice(message) {
+			t.Errorf("unexpected provider block notice for %q", message)
+		}
+	}
+
+	// The stream guard holds text only while it can still become a notice.
+	for _, held := range []string{"", "⚠️ **", "Your ", "Your account is ", "Command"} {
+		if !CouldBeProviderBlockNotice(held) {
+			t.Errorf("expected %q to remain a possible notice prefix", held)
+		}
+	}
+	for _, flushed := range []string{"Your task is to enumerate", "Command the scan", "I found a rate limit"} {
+		if CouldBeProviderBlockNotice(flushed) {
+			t.Errorf("expected %q to be ruled out as a notice prefix", flushed)
+		}
+	}
+}

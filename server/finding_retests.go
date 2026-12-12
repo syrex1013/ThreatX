@@ -5,11 +5,15 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
+	"net/url"
+	"os"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Autumn-27/artex/agent"
@@ -17,6 +21,75 @@ import (
 	"github.com/Autumn-27/artex/intercept"
 	actool "github.com/Autumn-27/norma/tool"
 )
+
+// onFindingRecorded is the wired FindingRecordedHook: auto-retest queueing
+// plus the optional A2A verifier pass.
+func (s *Server) onFindingRecorded(findingID int64, severity string) {
+	s.autoRetestRecordedFinding(findingID, severity)
+	s.a2aVerifyRecordedFinding(findingID, severity)
+	s.autoVerifyRecordedFinding(findingID, severity)
+}
+
+// a2aVerifyRecordedFinding asks the configured external verifier agent
+// (ARTEX_A2A_VERIFIER_URL) to confirm or refute a critical/high finding. The
+// verdict lands as an inferred a2a-sourced fact in the finding's task graph;
+// a REFUTED verdict marks a not-yet-verified finding false_positive with the
+// reason. Unset URL = no-op.
+func (s *Server) a2aVerifyRecordedFinding(findingID int64, severity string) {
+	verifierURL := strings.TrimSpace(os.Getenv("ARTEX_A2A_VERIFIER_URL"))
+	if verifierURL == "" {
+		return
+	}
+	sev := strings.ToLower(strings.TrimSpace(severity))
+	if sev != db.SeverityCritical && sev != db.SeverityHigh {
+		return
+	}
+	pg := s.m.PG()
+	if pg == nil {
+		return
+	}
+	f, err := pg.GetFinding(findingID)
+	if err != nil || f == nil {
+		log.Printf("[a2a-verify] finding %d read failed: %v", findingID, err)
+		return
+	}
+	msg := fmt.Sprintf("Verify vulnerability finding #%d [%s/%s] %s.\nSummary: %s\nEvidence: %s\nReply with exactly one verdict line first: CONFIRMED, REFUTED or INCONCLUSIVE, followed by one sentence of reasoning. Do not add new findings.",
+		findingID, f.VulnClass, f.Severity, f.Name, f.Summary, f.Evidence)
+	ctx, cancel := context.WithTimeout(s.ctx, 180*time.Second)
+	defer cancel()
+	res, err := s.a2aSendHook(ctx, agent.A2ASendInput{URL: verifierURL, Message: msg, Wait: true})
+	if err != nil {
+		log.Printf("[a2a-verify] verifier call failed for finding %d: %v", findingID, err)
+		return
+	}
+	upper := strings.ToUpper(res.Summary)
+	verdict := "INCONCLUSIVE"
+	switch {
+	case strings.Contains(upper, "REFUTED"):
+		verdict = "REFUTED"
+	case strings.Contains(upper, "CONFIRMED"):
+		verdict = "CONFIRMED"
+	}
+	host := verifierURL
+	if u, uerr := url.Parse(verifierURL); uerr == nil && u.Host != "" {
+		host = u.Host
+	}
+	note := fmt.Sprintf("a2a verifier (%s): %s — %s", host, verdict, trunc(res.Summary, 300))
+	if f.TaskID != nil {
+		if task, terr := pg.GetTask(*f.TaskID); terr == nil && task != nil && task.ExplorationID > 0 {
+			_, _ = pg.Exploration(task.ExplorationID).AddNode(db.KindFact, map[string]any{
+				"summary":    fmt.Sprintf("A2A verifier verdict for finding #%d: %s", findingID, note),
+				"source":     "a2a",
+				"confidence": "inferred",
+			}, 0, "confirmed", "a2a-verifier", nil)
+		}
+	}
+	if verdict == "REFUTED" && f.VerificationStatus != db.VerificationVerified {
+		if err := pg.SetFindingVerification(findingID, db.VerificationFalsePositive, f.PoELevel, note); err != nil {
+			log.Printf("[a2a-verify] downgrade failed for finding %d: %v", findingID, err)
+		}
+	}
+}
 
 func (s *Server) listActiveFindingRetests(w http.ResponseWriter, r *http.Request) {
 	pg := s.pg(w)
@@ -137,6 +210,52 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 		code = http.StatusAccepted
 	}
 	writeJSON(w, code, map[string]any{"retest": retest, "created": created})
+}
+
+// autoRetestRecordedFinding queues a retest run for critical/high findings at
+// record time, so verification does not depend on a human opening the finding.
+// Same gating as the manual handler; every failure is logged and swallowed —
+// the finding is already persisted.
+func (s *Server) autoRetestRecordedFinding(findingID int64, severity string) {
+	sev := strings.ToLower(strings.TrimSpace(severity))
+	if sev != db.SeverityCritical && sev != db.SeverityHigh {
+		return
+	}
+	pg := s.m.PG()
+	if pg == nil {
+		return
+	}
+	a, err := pg.GetAgentByKey(db.FindingRetestAgentKey)
+	if err != nil || a == nil || !a.Enabled {
+		log.Printf("[retest] auto-retest skipped for finding %d: retest agent unavailable (%v)", findingID, err)
+		return
+	}
+	for _, key := range []string{"get_finding_retest_context", "record_finding_retest_result"} {
+		t, err := pg.GetTool(key)
+		if err != nil || t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
+			log.Printf("[retest] auto-retest skipped for finding %d: tool %s not bound (%v)", findingID, key, err)
+			return
+		}
+	}
+	if s.resolveChatAgent(&db.Conversation{AgentKey: a.Key}) == nil {
+		log.Printf("[retest] auto-retest skipped for finding %d: chat agent unavailable", findingID)
+		return
+	}
+	if s.ctx.Err() != nil {
+		return
+	}
+	retest, conv, created, err := pg.CreateFindingRetest(s.ctx, findingID, "auto-retest: queued at record time for "+sev+" finding")
+	if err != nil {
+		log.Printf("[retest] auto-retest queue failed for finding %d: %v", findingID, err)
+		return
+	}
+	if created && conv != nil {
+		busyKey := s.convBusyKey(conv.ID)
+		s.chatMu.Lock()
+		s.chatBusy[busyKey] = true
+		s.chatMu.Unlock()
+		s.runConversation(conv, retest.InitialMessage(), busyKey)
+	}
 }
 
 // Both tools derive the finding from server-owned conversation context. Tool

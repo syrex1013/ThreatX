@@ -38,7 +38,21 @@ type scanIngest struct {
 	hosts, urls                                map[string]bool
 	Assets                                     []assetInputItem
 	Facts                                      []factItem
+	NucleiHigh                                 []nucleiHighHit
+	TrivyHigh                                  []trivyHighHit
 	Notable                                    map[string][]string
+}
+
+// nucleiHighHit is a high/critical nuclei match awaiting verification. It is
+// collected during ingest so runScanIngest can deterministically raise a
+// hypothesis + verification intent instead of relying on the planner noticing
+// the scanner fact.
+type nucleiHighHit struct {
+	TemplateID string
+	Severity   string
+	Name       string
+	Host       string
+	MatchedAt  string
 }
 
 func newScanIngest() *scanIngest {
@@ -366,6 +380,224 @@ func (s *scanIngest) addNuclei(line []byte) {
 	s.fact(fmt.Sprintf("nuclei: template %s (severity %s) matched on %s; unverified scanner result", tid, sev, host),
 		map[string]any{"name": r.Info.Name, "host": stripUserinfo(r.Host), "matched_at": stripUserinfo(r.MatchedAt),
 			"matcher_name": r.MatcherName, "extracted_results": r.Extracted})
+	if (sev == "high" || sev == "critical") && len(s.NucleiHigh) < scanNotableMax {
+		s.NucleiHigh = append(s.NucleiHigh, nucleiHighHit{TemplateID: tid, Severity: sev, Name: r.Info.Name, Host: host, MatchedAt: stripUserinfo(r.MatchedAt)})
+	}
+}
+
+// ---- trivy fs -format json ----
+
+type trivyResult struct {
+	Target            string           `json:"Target"`
+	Class             string           `json:"Class"`
+	Type              string           `json:"Type"`
+	Misconfigurations []trivyMisconfig `json:"Misconfigurations"`
+	Secrets           []trivySecret    `json:"Secrets"`
+	Vulnerabilities   []trivyVuln      `json:"Vulnerabilities"`
+}
+
+type trivyMisconfig struct {
+	ID            string `json:"ID"`
+	Title         string `json:"Title"`
+	Severity      string `json:"Severity"`
+	Resource      string `json:"Resource"`
+	StartLine     int    `json:"StartLine"`
+	CauseMetadata struct {
+		Resource  string `json:"Resource"`
+		Service   string `json:"Service"`
+		StartLine int    `json:"StartLine"`
+	} `json:"CauseMetadata"`
+}
+
+// trivySecret deliberately has no Match/Code fields: secret values never enter the graph.
+type trivySecret struct {
+	RuleID    string `json:"RuleID"`
+	Category  string `json:"Category"`
+	Severity  string `json:"Severity"`
+	StartLine int    `json:"StartLine"`
+	EndLine   int    `json:"EndLine"`
+	Location  struct {
+		Path      string `json:"Path"`
+		StartLine int    `json:"StartLine"`
+		EndLine   int    `json:"EndLine"`
+	} `json:"Location"`
+}
+
+type trivyVuln struct {
+	VulnID           string `json:"VulnID"`
+	VulnerabilityID  string `json:"VulnerabilityID"`
+	PkgName          string `json:"PkgName"`
+	InstalledVersion string `json:"InstalledVersion"`
+	FixedVersion     string `json:"FixedVersion"`
+	Severity         string `json:"Severity"`
+	Title            string `json:"Title"`
+}
+
+type trivyHighHit struct {
+	Kind     string
+	ID       string
+	Severity string
+	Target   string
+}
+
+func trivySeverity(raw string) string {
+	switch sev := strings.ToLower(strings.TrimSpace(raw)); sev {
+	case "critical", "high", "medium", "low":
+		return sev
+	default:
+		return "unknown"
+	}
+}
+
+func trivySummaryToken(s string, fallback string) string {
+	s = strings.TrimSpace(s)
+	if s == "" || len([]rune(s)) > 512 {
+		return fallback
+	}
+	for _, r := range s {
+		ok := r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' || r >= '0' && r <= '9' ||
+			r == '.' || r == '_' || r == '/' || r == ':' || r == '@' || r == '-'
+		if !ok {
+			return fallback
+		}
+	}
+	return s
+}
+
+func trivyTargetValid(target string) bool {
+	target = strings.TrimSpace(target)
+	if target == "" || len([]rune(target)) > 512 || strings.HasPrefix(target, "/") || strings.HasPrefix(target, "\\") {
+		return false
+	}
+	for _, elem := range strings.FieldsFunc(target, func(r rune) bool { return r == '/' || r == '\\' }) {
+		if elem == ".." {
+			return false
+		}
+	}
+	return true
+}
+
+// readTrivyJSON walks the top-level object and decodes Results[] one element
+// at a time, like readFfufJSON. A file cut short keeps results read before the
+// cut and is marked truncated; a file that is not JSON at the top level errors.
+func readTrivyJSON(r io.Reader, s *scanIngest) error {
+	dec := json.NewDecoder(r)
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		return errors.New("not a JSON object")
+	}
+	err := func() error {
+		for dec.More() {
+			key, err := dec.Token()
+			if err != nil {
+				return err
+			}
+			if key != "Results" {
+				var skip json.RawMessage
+				if err := dec.Decode(&skip); err != nil {
+					return err
+				}
+				continue
+			}
+			if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
+				return errors.New("Results is not an array")
+			}
+			for dec.More() {
+				var raw json.RawMessage
+				if err := dec.Decode(&raw); err != nil {
+					return err
+				}
+				s.addTrivy(raw)
+			}
+			if _, err := dec.Token(); err != nil {
+				return err
+			}
+		}
+		_, err := dec.Token()
+		return err
+	}()
+	if err != nil {
+		s.Truncated = true
+	}
+	return nil
+}
+
+func (s *scanIngest) addTrivy(raw json.RawMessage) {
+	if s.full() {
+		return
+	}
+	var r trivyResult
+	if json.Unmarshal(raw, &r) != nil {
+		s.Skipped++
+		return
+	}
+	target := strings.TrimSpace(r.Target)
+	if !trivyTargetValid(target) {
+		s.Skipped++
+		return
+	}
+	n := len(r.Misconfigurations) + len(r.Secrets) + len(r.Vulnerabilities)
+	s.Events++
+	classTok := trivySummaryToken(r.Class, "unknown")
+	typeTok := trivySummaryToken(r.Type, "-")
+	targetTok := trivySummaryToken(target, "unknown")
+	s.note("results", fmt.Sprintf("trivy %s/%s %d issue(s) on %s", classTok, typeTok, n, targetTok))
+	mis := make([]map[string]any, 0, len(r.Misconfigurations))
+	for _, m := range r.Misconfigurations {
+		sev := trivySeverity(m.Severity)
+		resource, startLine := m.Resource, m.StartLine
+		if m.CauseMetadata.Resource != "" || m.CauseMetadata.StartLine != 0 {
+			resource, startLine = m.CauseMetadata.Resource, m.CauseMetadata.StartLine
+		}
+		if resource == "" {
+			resource = m.CauseMetadata.Service
+		}
+		mis = append(mis, map[string]any{"id": m.ID, "title": m.Title, "severity": sev, "resource": resource, "start_line": startLine})
+		if (sev == "critical" || sev == "high") && len(s.TrivyHigh) < scanNotableMax {
+			if id := bbotToken(m.ID); id != "" {
+				s.TrivyHigh = append(s.TrivyHigh, trivyHighHit{Kind: "misconfig", ID: id, Severity: sev, Target: target})
+			}
+		}
+	}
+	secrets := make([]map[string]any, 0, len(r.Secrets))
+	for _, sec := range r.Secrets {
+		sev := trivySeverity(sec.Severity)
+		path, startLine, endLine := sec.Location.Path, sec.Location.StartLine, sec.Location.EndLine
+		if path == "" {
+			path = target
+		}
+		if startLine == 0 {
+			startLine = sec.StartLine
+		}
+		if endLine == 0 {
+			endLine = sec.EndLine
+		}
+		secrets = append(secrets, map[string]any{"rule_id": sec.RuleID, "category": sec.Category, "severity": sev, "path": path, "start_line": startLine, "end_line": endLine})
+		// A detected secret is a credential shape whatever severity trivy assigns:
+		// real 0.77 output leaves Severity null for some rules, and "unknown" must
+		// not mean "no hypothesis".
+		if (sev == "critical" || sev == "high" || sev == "unknown") && len(s.TrivyHigh) < scanNotableMax {
+			if id := bbotToken(sec.RuleID); id != "" {
+				s.TrivyHigh = append(s.TrivyHigh, trivyHighHit{Kind: "secret", ID: id, Severity: sev, Target: target})
+			}
+		}
+	}
+	vulns := make([]map[string]any, 0, len(r.Vulnerabilities))
+	for _, v := range r.Vulnerabilities {
+		sev := trivySeverity(v.Severity)
+		vulnID := v.VulnerabilityID
+		if vulnID == "" {
+			vulnID = v.VulnID
+		}
+		vulns = append(vulns, map[string]any{"vuln_id": vulnID, "pkg": v.PkgName, "installed": v.InstalledVersion, "fixed": v.FixedVersion, "severity": sev, "title": v.Title})
+		if (sev == "critical" || sev == "high") && len(s.TrivyHigh) < scanNotableMax {
+			if id := bbotToken(vulnID); id != "" {
+				s.TrivyHigh = append(s.TrivyHigh, trivyHighHit{Kind: "vulnerability", ID: id, Severity: sev, Target: target})
+			}
+		}
+	}
+	summary := fmt.Sprintf("trivy: %s/%s %d issue(s) on %s; unverified scanner result", classTok, typeTok, n, targetTok)
+	s.fact(summary, map[string]any{"target": target, "class": r.Class, "type": r.Type,
+		"misconfigurations": mis, "secrets": secrets, "vulnerabilities": vulns})
 }
 
 // ---- httpx -json ----

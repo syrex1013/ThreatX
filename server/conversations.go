@@ -567,6 +567,37 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 			}
 		}
 	}
+	// Only the first turn executes a historical verification, mirroring retest sealing.
+	vFinishStatus, vFinishReason := "failed", "verification failed to start"
+	if c.AgentKey == db.FindingVerifyAgentKey {
+		r, err := s.m.pg.FindingVerifyRunForConversation(context.Background(), c.ID)
+		if err != nil {
+			log.Printf("[conv %d] load verify run: %v", c.ID, err)
+			if err := s.m.pg.FailPendingFindingVerifyRunForConversation(c.ID, "failed to read verification status; please start it again"); err != nil {
+				log.Printf("[conv %d] seal verify run: %v", c.ID, err)
+			}
+			return
+		}
+		if r != nil && r.Status == "pending" {
+			defer func() {
+				if ctx.Err() != nil {
+					vFinishStatus, vFinishReason = "stopped", "verification stopped or service shut down"
+				}
+				s.finishVerify(r.ID, vFinishStatus, vFinishReason)
+			}()
+			if ctx.Err() != nil {
+				return
+			}
+			started, err := s.m.pg.StartFindingVerifyRun(ctx, r.ID)
+			if err != nil {
+				vFinishReason = err.Error()
+				return
+			}
+			if !started {
+				return
+			}
+		}
+	}
 	if ctx.Err() != nil {
 		return
 	}
