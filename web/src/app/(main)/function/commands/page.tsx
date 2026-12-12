@@ -115,10 +115,12 @@ export default function CommandsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="workspace-pagebar flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <TerminalIcon className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-xl font-semibold tracking-tight">{t("Tool executions")}</h1>
+          <h1 data-page-title="workspace" className="text-xl font-semibold tracking-tight">
+            {t("Tool executions")}
+          </h1>
           <Badge variant="secondary">{total}</Badge>
         </div>
       </div>

@@ -113,8 +113,10 @@ export default function ReportsPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col p-4 lg:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-semibold text-xl tracking-tight">{t("Reports")}</h1>
+      <div className="workspace-pagebar mb-4 flex flex-wrap items-center justify-between gap-3">
+        <h1 data-page-title="workspace" className="font-semibold text-xl tracking-tight">
+          {t("Reports")}
+        </h1>
         <Button
           size="sm"
           onClick={() => {

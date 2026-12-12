@@ -2923,5 +2923,10 @@
   "Administration": "Yönetim",
   "Task update": "Görev güncellemesi",
   "Tool result": "Araç sonucu",
-  "Run result": "Çalıştırma sonucu"
+  "Run result": "Çalıştırma sonucu",
+  "Conversations": "Konuşmalar",
+  "Runtime": "Çalışma ortamı",
+  "Integrations": "Entegrasyonlar",
+  "ThreatX navigation": "ThreatX gezinme menüsü",
+  "Skill library": "Beceri kitaplığı"
 }

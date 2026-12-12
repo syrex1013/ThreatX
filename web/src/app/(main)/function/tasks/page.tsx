@@ -906,7 +906,7 @@ export default function TasksPage() {
         }
       />
       <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
-        <TabsList>
+        <TabsList aria-label={t("Tasks")}>
           <TabsTrigger value="current">{t("Current tasks")}</TabsTrigger>
           <TabsTrigger value="archived">{t("Archived")}</TabsTrigger>
         </TabsList>

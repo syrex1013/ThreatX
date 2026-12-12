@@ -8,11 +8,8 @@ import {
   ArrowUpRightIcon,
   BugIcon,
   ChevronRightIcon,
-  CircleCheckIcon,
   ClockIcon,
   DownloadIcon,
-  FileUpIcon,
-  InfoIcon,
   SearchIcon,
   ShieldAlertIcon,
   TriangleAlertIcon,
@@ -25,6 +22,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   Dialog,
   DialogContent,
@@ -835,15 +833,37 @@ export default function FindingsPage() {
     }
   }
 
-  const statCards = [
-    { label: t("Total findings"), value: stats.total, icon: BugIcon },
-    { label: t("Pending"), value: stats.pending, tone: "text-amber-500", icon: ClockIcon },
-    { label: t("Submitted"), value: stats.submitted, tone: "text-amber-500", icon: FileUpIcon },
-    { label: t("Accepted"), value: stats.accepted, tone: "text-emerald-500", icon: CircleCheckIcon },
-    { label: t("Critical"), value: stats.critical, tone: "text-rose-600", icon: ShieldAlertIcon },
-    { label: t("High"), value: stats.high, tone: "text-red-500", icon: TriangleAlertIcon },
-    { label: t("Medium"), value: stats.medium, tone: "text-amber-500", icon: TriangleAlertIcon },
-    { label: t("Low"), value: stats.low, tone: "text-slate-500", icon: InfoIcon },
+  const priorityCards = [
+    {
+      label: t("Critical"),
+      value: stats.critical,
+      tone: "text-rose-600",
+      icon: ShieldAlertIcon,
+      selected: severity === "critical",
+      patch: { severity: severity === "critical" ? "all" : "critical" },
+    },
+    {
+      label: t("High"),
+      value: stats.high,
+      tone: "text-red-500",
+      icon: TriangleAlertIcon,
+      selected: severity === "high",
+      patch: { severity: severity === "high" ? "all" : "high" },
+    },
+    {
+      label: t("Pending"),
+      value: stats.pending,
+      tone: "text-amber-500",
+      icon: ClockIcon,
+      selected: status === "pending",
+      patch: { status: status === "pending" ? "all" : "pending" },
+    },
+  ] as const;
+  const breakdown = [
+    { label: t("Submitted"), value: stats.submitted, tone: "text-amber-500" },
+    { label: t("Accepted"), value: stats.accepted, tone: "text-emerald-500" },
+    { label: t("Medium"), value: stats.medium, tone: "text-amber-500" },
+    { label: t("Low"), value: stats.low, tone: "text-slate-500" },
   ];
 
   // The "current filter" count in the export dialog: both views share the same filters, only the counting source differs.
@@ -914,7 +934,7 @@ export default function FindingsPage() {
               dispatch({ type: "viewChanged", view: next });
             }}
           >
-            <TabsList>
+            <TabsList aria-label={t("Findings")}>
               <TabsTrigger value="flat">{t("All findings")}</TabsTrigger>
               <TabsTrigger value="grouped">{t("By task")}</TabsTrigger>
               <TabsTrigger value="asset">{t("By asset")}</TabsTrigger>
@@ -923,22 +943,51 @@ export default function FindingsPage() {
         }
       />
       <div className="flex flex-1 flex-col gap-4 md:gap-6">
-        <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 lg:grid-cols-8">
-          {statCards.map((stat) => {
+        <div className="grid grid-cols-3 gap-2 sm:gap-4">
+          {priorityCards.map((stat) => {
             const StatIcon = stat.icon;
             return (
-              <Card key={stat.label} className="gap-1 py-4">
-                <CardHeader className="px-4">
-                  <CardDescription>{stat.label}</CardDescription>
-                  <CardTitle className={cn("flex items-center gap-2 text-2xl tabular-nums", stat.tone)}>
-                    <StatIcon className="size-5" aria-hidden="true" />
+              <Card key={stat.label} className={cn("gap-1 py-0", stat.selected && "ring-2 ring-ring")}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  aria-pressed={stat.selected}
+                  className="h-auto w-full flex-col items-start gap-1 px-3 py-3 text-left hover:bg-muted/40 sm:px-4"
+                  onClick={() => dispatch({ type: "filterChanged", patch: stat.patch })}
+                >
+                  <span className="text-muted-foreground text-xs">{stat.label}</span>
+                  <span
+                    className={cn(
+                      "flex items-center gap-2 font-semibold text-3xl tabular-nums tracking-tight sm:text-4xl",
+                      stat.tone,
+                    )}
+                  >
+                    <StatIcon className="hidden size-4 sm:inline" aria-hidden />
                     {stat.value}
-                  </CardTitle>
-                </CardHeader>
+                  </span>
+                </Button>
               </Card>
             );
           })}
         </div>
+        <Collapsible className="rounded-lg border bg-card px-3">
+          <CollapsibleTrigger asChild>
+            <Button className="w-full justify-between px-0 text-muted-foreground" variant="ghost">
+              {t("Total findings")}
+              <span className="font-semibold tabular-nums text-foreground">{stats.total}</span>
+            </Button>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <dl className="grid grid-cols-2 gap-x-4 gap-y-2 border-t py-3 sm:grid-cols-4">
+              {breakdown.map((stat) => (
+                <div key={stat.label} className="flex items-center justify-between gap-2">
+                  <dt className="text-muted-foreground text-xs">{stat.label}</dt>
+                  <dd className={cn("font-semibold text-sm tabular-nums", stat.tone)}>{stat.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </CollapsibleContent>
+        </Collapsible>
 
         <div className="flex flex-wrap items-center gap-2">
           <InputGroup className="w-full sm:w-72">

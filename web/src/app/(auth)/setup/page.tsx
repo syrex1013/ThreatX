@@ -76,7 +76,7 @@ export default function SetupPage() {
         <CardHeader className="gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mb-1 size-11" />
-          <h1 className="text-3xl font-semibold tracking-tight">
+          <h1 data-page-title="entry" className="text-3xl font-semibold tracking-tight">
             {unavailable ? t("Cannot confirm initialization state") : t("Set initial password")}
           </h1>
           <CardDescription>

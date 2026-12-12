@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -157,9 +158,10 @@ export default function WorkspacePage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      {/* Header: breadcrumb + actions */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-1 text-sm">
+      <PageHeader title={t("Workspace")} />
+      {/* File path and actions */}
+      <div className="workspace-file-path flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-3 py-2">
+        <div className="flex max-w-full min-w-0 flex-wrap items-center gap-1 text-sm">
           <HardDriveIcon className="text-muted-foreground mr-1 size-4 shrink-0" />
           {crumbs.map((c, i) => (
             <React.Fragment key={c.path}>
@@ -167,6 +169,7 @@ export default function WorkspacePage() {
               <button
                 type="button"
                 onClick={() => navigateTo(c.path)}
+                aria-current={i === crumbs.length - 1 ? "location" : undefined}
                 className={cn(
                   "max-w-[160px] truncate rounded px-1.5 py-0.5 hover:bg-accent",
                   i === crumbs.length - 1 ? "text-foreground font-medium" : "text-muted-foreground",

@@ -129,7 +129,9 @@ function ReportDetailInner() {
               </Link>
             </Button>
             <div className="min-w-0">
-              <h1 className="truncate font-semibold text-lg tracking-tight">{report.title}</h1>
+              <h1 data-page-title="record" className="truncate font-semibold text-lg tracking-tight">
+                {report.title}
+              </h1>
               <div className="flex flex-wrap items-center gap-1.5 text-muted-foreground text-xs">
                 <Badge variant="secondary">{report.scope_kind === "task" ? t("Task") : t("Engagement")}</Badge>
                 <span className="max-w-[16rem] truncate" title={scopeLabel}>

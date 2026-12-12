@@ -275,7 +275,7 @@ export default function SharedBrowserPage() {
           streamReady ? { state: connected ? "connected" : "reconnecting" } : { state: status.enabled ? "idle" : "off" }
         }
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {holder === "operator" && (
               <Badge className="gap-1 bg-amber-500/15 text-amber-700 dark:text-amber-300">
                 <HandIcon className="size-3" />

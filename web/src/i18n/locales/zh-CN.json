@@ -2923,5 +2923,10 @@
   "Administration": "管理",
   "Task update": "任务更新",
   "Tool result": "工具结果",
-  "Run result": "运行结果"
+  "Run result": "运行结果",
+  "Conversations": "会话",
+  "Runtime": "运行环境",
+  "Integrations": "集成",
+  "ThreatX navigation": "ThreatX 导航",
+  "Skill library": "技能库"
 }

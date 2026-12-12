@@ -377,7 +377,9 @@ export default function MCPPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">MCP</h1>
+        <h1 data-page-title="configuration" className="text-xl font-semibold tracking-tight">
+          MCP
+        </h1>
         <p className="text-muted-foreground text-sm">{t("External MCP tool servers · visibility granted per agent")}</p>
       </div>
 
@@ -475,7 +477,7 @@ export default function MCPPage() {
               onValueChange={(v) => setTab(v as "config" | "tools")}
               className="flex min-h-0 flex-1 flex-col px-4"
             >
-              <TabsList>
+              <TabsList aria-label={t("MCP")}>
                 <TabsTrigger value="config">{t("Config")}</TabsTrigger>
                 <TabsTrigger value="tools">
                   {tools.length ? t("Tools ({count})", { count: tools.length }) : t("Tools")}

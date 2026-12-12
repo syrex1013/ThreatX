@@ -117,29 +117,13 @@ export function NavMain({ items }: NavMainProps) {
   })();
 
   const leafUrls = React.useMemo(() => collectLeafUrls(items), [items]);
-
-  const isItemActive = (item: NavMainItem) => {
-    if (hasSubItems(item)) {
-      return item.subItems.some((sub) => pathMatchesUrl(path, sub.url));
-    }
-
-    if (!pathMatchesUrl(path, item.url)) return false;
-    const longest = leafUrls.filter((url) => pathMatchesUrl(path, url)).sort((a, b) => b.length - a.length)[0];
-    return longest === item.url;
-  };
-
-  const isSubItemActive = (url: string) => {
-    if (!pathMatchesUrl(path, url)) return false;
-    const longest = leafUrls.filter((leaf) => pathMatchesUrl(path, leaf)).sort((a, b) => b.length - a.length)[0];
-    return longest === url;
-  };
-
-  const isSubmenuOpen = (item: NavMainParentItem) => {
-    return item.subItems.some((sub) => pathMatchesUrl(path, sub.url));
-  };
+  const activeHref = leafUrls.filter((url) => pathMatchesUrl(path, url)).sort((a, b) => b.length - a.length)[0];
+  const isSubItemActive = (url: string) => url === activeHref;
+  const isSubmenuOpen = (item: NavMainParentItem) => item.subItems.some((sub) => isSubItemActive(sub.url));
+  const isItemActive = (item: NavMainItem) => (hasSubItems(item) ? isSubmenuOpen(item) : isSubItemActive(item.url));
 
   return (
-    <>
+    <nav aria-label={t("ThreatX navigation")}>
       {items.map((group) => (
         <SidebarGroup key={group.id} className="threatx-nav-group">
           {group.label && (
@@ -162,7 +146,7 @@ export function NavMain({ items }: NavMainProps) {
           </SidebarGroupContent>
         </SidebarGroup>
       ))}
-    </>
+    </nav>
   );
 }
 
@@ -180,6 +164,7 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItem
 
   return (
     <NavCollapsibleItem
+      key={`${item.id}:${isSubmenuOpen(item)}`}
       item={item}
       isActive={isItemActive(item)}
       defaultOpen={isSubmenuOpen(item)}
@@ -260,6 +245,7 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
           prefetch={false}
           onNavigate={() => setOpenMobile(false)}
           href={item.url}
+          aria-current={isActive ? "page" : undefined}
           target={item.newTab ? "_blank" : undefined}
           rel={item.newTab ? "noreferrer" : undefined}
         >
@@ -299,7 +285,12 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
     <SidebarMenuItem>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <SidebarMenuButton tooltip={item.title} isActive={isActive} disabled={item.disabled}>
+          <SidebarMenuButton
+            className="threatx-nav-link"
+            tooltip={item.title}
+            isActive={isActive}
+            disabled={item.disabled}
+          >
             {Icon ? <Icon /> : <CollapsedIconFallback title={item.title} />}
             <span>{item.title}</span>
           </SidebarMenuButton>
@@ -341,7 +332,12 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
     <Collapsible asChild defaultOpen={defaultOpen} className="group/collapsible">
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton tooltip={item.title} isActive={isActive} disabled={item.disabled}>
+          <SidebarMenuButton
+            className="threatx-nav-link"
+            tooltip={item.title}
+            isActive={isActive}
+            disabled={item.disabled}
+          >
             {Icon && <Icon />}
             <span>{item.title}</span>
             <ChevronRight className="ml-auto shrink-0 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
@@ -365,6 +361,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
                       prefetch={false}
                       onNavigate={() => setOpenMobile(false)}
                       href={subItem.url}
+                      aria-current={isSubItemActive(subItem.url) ? "page" : undefined}
                       target={subItem.newTab ? "_blank" : undefined}
                       rel={subItem.newTab ? "noreferrer" : undefined}
                     >

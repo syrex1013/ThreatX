@@ -97,18 +97,55 @@ export const sidebarItems: NavGroup[] = [
     id: 3,
     label: t("Administration"),
     items: [
-      { id: "llm", title: t("LLM"), url: "/system/llm", icon: Brain },
-      { id: "agents", title: t("Agent"), url: "/system/agents", icon: Bot },
-      { id: "mcp", title: t("MCP"), url: "/system/mcp", icon: Plug },
-      { id: "skills", title: t("Skill"), url: "/system/skills", icon: Sparkles },
-      { id: "tools", title: t("Tools"), url: "/system/tools", icon: Wrench },
-      { id: "notify", title: t("Notifications"), url: "/system/notify", icon: BellRing },
-      { id: "chat-bridge", title: t("Chat bot"), url: "/system/chat-bridge", icon: Send },
-      { id: "intercept", title: t("Interception Rules"), url: "/system/intercept", icon: ShieldAlert },
-      { id: "asset-intercept", title: t("Asset Interception"), url: "/system/intercept/assets", icon: Ban },
+      {
+        id: "runtime",
+        title: t("Runtime"),
+        icon: Brain,
+        subItems: [
+          { id: "llm", title: t("LLM"), url: "/system/llm", icon: Brain },
+          { id: "agents", title: t("Agent"), url: "/system/agents", icon: Bot },
+          { id: "mcp", title: t("MCP"), url: "/system/mcp", icon: Plug },
+          { id: "skills", title: t("Skill"), url: "/system/skills", icon: Sparkles },
+          { id: "tools", title: t("Tools"), url: "/system/tools", icon: Wrench },
+        ],
+      },
+      {
+        id: "policy",
+        title: t("Policy"),
+        icon: ShieldAlert,
+        subItems: [
+          { id: "intercept", title: t("Interception Rules"), url: "/system/intercept", icon: ShieldAlert },
+          { id: "asset-intercept", title: t("Asset Interception"), url: "/system/intercept/assets", icon: Ban },
+        ],
+      },
       { id: "approvals", title: t("Approval Records"), url: "/system/intercept/approvals", icon: ClipboardList },
+      {
+        id: "integrations",
+        title: t("Integrations"),
+        icon: Plug,
+        subItems: [
+          { id: "notify", title: t("Notifications"), url: "/system/notify", icon: BellRing },
+          { id: "chat-bridge", title: t("Chat bot"), url: "/system/chat-bridge", icon: Send },
+        ],
+      },
       { id: "logs", title: t("Logs"), url: "/system/logs", icon: ScrollText },
       { id: "settings", title: t("System Settings"), url: "/system/settings", icon: Settings2 },
     ],
   },
 ];
+
+export function findSidebarLocation(pathname: string) {
+  const path = pathname.replace(/\/+$/, "");
+  let result: { group?: string; title: string; url: string; detail: boolean } | undefined;
+  for (const group of sidebarItems) {
+    for (const item of group.items) {
+      for (const leaf of item.subItems ?? [item]) {
+        if (path !== leaf.url && !path.startsWith(leaf.url + "/")) continue;
+        if (!result || leaf.url.length > result.url.length) {
+          result = { group: group.label, title: leaf.title, url: leaf.url, detail: path !== leaf.url };
+        }
+      }
+    }
+  }
+  return result;
+}

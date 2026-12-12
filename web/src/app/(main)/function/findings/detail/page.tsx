@@ -194,7 +194,7 @@ function FindingDetailInner() {
         <p className="text-muted-foreground">{loaded ? t("Finding {id} not found", { id }) : t("Loading…")}</p>
         {loaded && (
           <Button asChild variant="outline">
-            <Link href={backHref}>
+            <Link href={backHref} aria-label={t("Back")}>
               <ArrowLeftIcon /> {t("Back to findings")}
             </Link>
           </Button>
@@ -217,7 +217,11 @@ function FindingDetailInner() {
             </Link>
           </Button>
           <ShieldAlertIcon className="size-4 text-muted-foreground" />
-          <h1 className="max-w-md truncate text-sm font-semibold" title={title}>
+          <h1
+            data-page-title="compact"
+            className="min-w-[6rem] max-w-full flex-1 truncate text-sm font-semibold sm:max-w-md"
+            title={title}
+          >
             {title}
           </h1>
           <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">#{finding.id}</code>
@@ -230,7 +234,7 @@ function FindingDetailInner() {
             <Badge variant="outline">{t("Source task #{id} · read-only", { id: finding.source_task_id })}</Badge>
           )}
         </div>
-        <TabsList>
+        <TabsList aria-label={t("Findings")} variant="line">
           <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
           <TabsTrigger value="lineage">{t("Exploration graph")}</TabsTrigger>
         </TabsList>
@@ -239,7 +243,7 @@ function FindingDetailInner() {
       {/* Tab content */}
       <div className="flex-1 p-4 lg:p-6">
         {/* Overview: left (digest + evidence) / right (status panel) */}
-        <TabsContent value="overview" className="mt-0">
+        <TabsContent data-evidence-panel="" value="overview" className="mt-0">
           <div className="grid gap-4 lg:grid-cols-3">
             {/* Left column */}
             <div className="flex flex-col gap-4 lg:col-span-2">
@@ -545,7 +549,7 @@ function FindingDetailInner() {
         </TabsContent>
 
         {/* Exploration graph: the attack chain traced back from the task's initial node to this finding's node */}
-        <TabsContent value="lineage" className="mt-0">
+        <TabsContent data-evidence-panel="" value="lineage" className="mt-0">
           <FindingLineageView findingId={finding.id} />
         </TabsContent>
       </div>

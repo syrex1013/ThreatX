@@ -2923,5 +2923,10 @@
   "Administration": "Quản trị",
   "Task update": "Cập nhật tác vụ",
   "Tool result": "Kết quả công cụ",
-  "Run result": "Kết quả lượt chạy"
+  "Run result": "Kết quả lượt chạy",
+  "Conversations": "Cuộc trò chuyện",
+  "Runtime": "Môi trường chạy",
+  "Integrations": "Tích hợp",
+  "ThreatX navigation": "Điều hướng ThreatX",
+  "Skill library": "Thư viện kỹ năng"
 }

@@ -444,3 +444,88 @@ html {
     animation: none;
   }
 }
+
+@layer components {
+  [data-workspace] {
+    --workspace-accent: #bb472b;
+  }
+
+  .dark [data-workspace] {
+    --workspace-accent: #f38365;
+  }
+
+  .workspace-toolbar {
+    @apply shrink-0 border-b bg-background/90;
+  }
+
+  .workspace-page-heading {
+    @apply mb-4 border-b border-s-2 ps-3 pb-4 sm:ps-4 sm:pb-5;
+    border-inline-start-color: var(--workspace-accent);
+  }
+
+  .workspace-page-heading :where(h1) {
+    @apply text-balance leading-tight;
+  }
+
+  .threatx-sidebar [data-slot="sidebar-menu-sub-button"][data-active="true"] {
+    border-inline-start: 2px solid var(--workspace-accent, #e66c4e);
+  }
+
+  [data-workspace] [data-slot="tabs-trigger"][data-state="active"] {
+    border-block-end-color: var(--workspace-accent);
+  }
+
+  [data-workspace] [data-slot="tabs-content"][data-state="active"]:focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 3px;
+  }
+}
+
+@layer components {
+  .workspace-view [data-page-title="compact"] {
+    @apply font-semibold text-base leading-tight tracking-tight md:text-lg;
+  }
+
+  .workspace-view [data-page-title="record"] {
+    @apply font-semibold text-xl leading-tight tracking-tight sm:text-2xl;
+  }
+
+  .workspace-view :is([data-page-title="configuration"], [data-page-title="workspace"]) {
+    @apply border-s-2 ps-3 leading-tight;
+    border-inline-start-color: var(--workspace-accent);
+  }
+
+  .workspace-tab-rail {
+    @apply pb-1 overscroll-x-contain;
+    scrollbar-width: thin;
+    scrollbar-color: var(--border) transparent;
+  }
+
+  [data-evidence-panel] {
+    @apply min-w-0;
+  }
+}
+
+@layer components {
+  .workspace-pagebar {
+    @apply min-w-0 flex-wrap;
+  }
+
+  .workspace-pagebar > :first-child {
+    min-width: 0;
+  }
+
+  .workspace-settings-grid > [data-slot="card"] {
+    @apply overflow-visible;
+  }
+
+  .workspace-view [data-slot="tabs-trigger"][data-state="active"] {
+    @apply font-semibold;
+  }
+
+  @media (max-width: 767px) {
+    .workspace-view [data-slot="tabs-trigger"] {
+      min-height: 44px;
+    }
+  }
+}

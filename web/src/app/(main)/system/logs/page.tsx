@@ -193,6 +193,7 @@ export default function LogsPage() {
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Input
+            aria-label={t("Filter (text / tag)…")}
             placeholder={t("Filter (text / tag)…")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -204,6 +205,7 @@ export default function LogsPage() {
                 key={lv}
                 size="sm"
                 variant={level === lv ? "default" : "outline"}
+                aria-pressed={level === lv}
                 className="min-h-11 h-auto md:h-8"
                 onClick={() => setLevel(lv)}
               >

@@ -2,11 +2,20 @@
 
 import { type ReactNode, useEffect, useState } from "react";
 
+import Link from "next/link";
 import { usePathname } from "next/navigation";
 
 import { X } from "lucide-react";
 
 import { PageTransition } from "@/components/page-transition";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "@/components/ui/breadcrumb";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { useCurrentUser } from "@/hooks/use-current-user";
@@ -15,6 +24,7 @@ import { api } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { startUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
+import { findSidebarLocation } from "@/navigation/sidebar/sidebar-items";
 
 import { AccountSwitcher } from "./sidebar/account-switcher";
 import { LayoutControls } from "./sidebar/layout-controls";
@@ -39,6 +49,32 @@ function isFullBleed(pathname: string) {
     normalized === "/function/findings/detail" ||
     normalized.startsWith("/function/findings/detail/") ||
     normalized.startsWith("/function/reports/detail")
+  );
+}
+
+function WorkspaceLocation({ pathname }: { pathname: string }) {
+  const place = findSidebarLocation(pathname);
+  if (!place) return null;
+  return (
+    <Breadcrumb className="min-w-0 max-w-full">
+      <BreadcrumbList className="flex-nowrap text-xs">
+        {place.group && (
+          <>
+            <BreadcrumbItem className="hidden shrink-0 xl:inline-flex">{place.group}</BreadcrumbItem>
+            <BreadcrumbSeparator className="hidden xl:block" />
+          </>
+        )}
+        <BreadcrumbItem className="min-w-0">
+          {place.detail ? (
+            <BreadcrumbLink asChild className="truncate">
+              <Link href={place.url}>{place.title}</Link>
+            </BreadcrumbLink>
+          ) : (
+            <BreadcrumbPage className="truncate font-medium">{place.title}</BreadcrumbPage>
+          )}
+        </BreadcrumbItem>
+      </BreadcrumbList>
+    </Breadcrumb>
   );
 }
 
@@ -117,6 +153,12 @@ export function MainContent({ children }: { children: ReactNode }) {
       <>
         {isolationBanner}
         {updateBanner}
+        {pathname.startsWith("/function/reports/detail") && (
+          <div className="workspace-toolbar flex min-h-12 items-center gap-2 px-3 sm:px-5">
+            <SidebarTrigger />
+            <WorkspaceLocation pathname={pathname} />
+          </div>
+        )}
         <PageTransition>{children}</PageTransition>
       </>
     );
@@ -128,7 +170,7 @@ export function MainContent({ children }: { children: ReactNode }) {
       {updateBanner}
       <header
         className={cn(
-          "flex min-h-14 shrink-0 items-center gap-2 border-b transition-[width,height] duration-200 ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12",
+          "workspace-toolbar flex min-h-14 shrink-0 items-center gap-2 border-b transition-[width,height] duration-200 ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:min-h-12",
           "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50 [html[data-navbar-style=sticky]_&]:overflow-hidden [html[data-navbar-style=sticky]_&]:rounded-t-[inherit] [html[data-navbar-style=sticky]_&]:bg-background/50 [html[data-navbar-style=sticky]_&]:backdrop-blur-md",
         )}
       >
@@ -139,9 +181,12 @@ export function MainContent({ children }: { children: ReactNode }) {
               orientation="vertical"
               className="mx-1 hidden data-[orientation=vertical]:h-4 data-[orientation=vertical]:self-center sm:mx-2 sm:block"
             />
-            <SearchDialog />
+            <div className="hidden min-w-0 md:block">
+              <WorkspaceLocation pathname={pathname} />
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <SearchDialog />
             <span
               className="inline-flex items-center gap-1.5 rounded-full border bg-secondary p-1.5 text-muted-foreground text-xs sm:px-2.5 sm:py-1"
               aria-label={live ? t("Live") : t("Periodic refresh")}

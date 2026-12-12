@@ -220,7 +220,9 @@ function EngagementDetailInner() {
             {t("Engagements")}
           </Link>
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="font-semibold text-xl tracking-tight">{engagement.name}</h1>
+            <h1 data-page-title="record" className="font-semibold text-xl tracking-tight">
+              {engagement.name}
+            </h1>
             <Badge variant={engagement.status === "active" ? "default" : "secondary"}>
               {engagement.status === "active" ? t("Active") : t("Archived")}
             </Badge>
@@ -240,7 +242,7 @@ function EngagementDetailInner() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-4">
-        <TabsList variant="default" className="min-w-max">
+        <TabsList aria-label={t("Engagements")} variant="line" className="min-w-max">
           <TabsTrigger value="overview" className="gap-1.5">
             {t("Overview")}
           </TabsTrigger>
@@ -264,10 +266,10 @@ function EngagementDetailInner() {
           ) : null}
         </TabsList>
 
-        <TabsContent value="overview" className="mt-0">
+        <TabsContent data-evidence-panel="" value="overview" className="mt-0">
           <OverviewTab engagement={engagement} memberTasks={memberTasks} findings={findings} companies={companies} />
         </TabsContent>
-        <TabsContent value="tasks" className="mt-0">
+        <TabsContent data-evidence-panel="" value="tasks" className="mt-0">
           <TasksTab
             engagement={engagement}
             memberTasks={memberTasks}
@@ -278,10 +280,10 @@ function EngagementDetailInner() {
             assigning={assigning}
           />
         </TabsContent>
-        <TabsContent value="findings" className="mt-0">
+        <TabsContent data-evidence-panel="" value="findings" className="mt-0">
           <FindingsTab findings={findings} memberTasks={memberTasks} />
         </TabsContent>
-        <TabsContent value="companies" className="mt-0">
+        <TabsContent data-evidence-panel="" value="companies" className="mt-0">
           <CompaniesTab
             engagement={engagement}
             companies={companies}
@@ -290,7 +292,7 @@ function EngagementDetailInner() {
           />
         </TabsContent>
         {engagement.bug_bounty ? (
-          <TabsContent value="program" className="mt-0">
+          <TabsContent data-evidence-panel="" value="program" className="mt-0">
             <ProgramTab engagement={engagement} onRefetchProgram={refetchProgram} />
           </TabsContent>
         ) : null}

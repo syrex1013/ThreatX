@@ -301,9 +301,11 @@ export default function NotifyPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
-      <div className="flex items-start justify-between gap-4">
+      <div className="workspace-pagebar flex items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Notifications")}</h1>
+          <h1 data-page-title="configuration" className="text-xl font-semibold tracking-tight">
+            {t("Notifications")}
+          </h1>
           <p className="text-muted-foreground text-sm">
             {t(
               "Push findings to DingTalk / Feishu / WeCom and other channels · each channel has its own delivery timing and filter rules",
@@ -424,7 +426,7 @@ export default function NotifyPage() {
       </Card>
 
       <Tabs value={tab} onValueChange={(v) => setTab(v as "channels" | "deliveries")} className="flex flex-col gap-4">
-        <TabsList>
+        <TabsList aria-label={t("Notifications")}>
           <TabsTrigger value="channels">{t("Channels")}</TabsTrigger>
           <TabsTrigger value="deliveries">{t("Delivery log")}</TabsTrigger>
         </TabsList>

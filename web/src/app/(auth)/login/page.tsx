@@ -106,7 +106,9 @@ export default function LoginPage() {
         <CardHeader className="gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mb-1 size-11" />
-          <h1 className="text-3xl font-semibold tracking-tight">{t("Sign in")}</h1>
+          <h1 data-page-title="entry" className="text-3xl font-semibold tracking-tight">
+            {t("Sign in")}
+          </h1>
           <CardDescription>{t("Welcome back — enter your password to continue using ThreatX")}</CardDescription>
         </CardHeader>
         <CardContent>
