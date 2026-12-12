@@ -80,6 +80,10 @@ export default function EngagementsPage() {
     }
   }
 
+  const activeCount = engagements.filter((item) => item.status === "active").length;
+  const archivedCount = engagements.filter((item) => item.status === "archived").length;
+  const totalTasks = engagements.reduce((sum, item) => sum + (item.task_count ?? 0), 0);
+
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <PageHeader
@@ -97,6 +101,21 @@ export default function EngagementsPage() {
           </Button>
         }
       />
+
+      <div className="mb-3 grid gap-3 sm:grid-cols-3">
+        <Card className="px-4 py-3">
+          <p className="text-muted-foreground text-xs">{t("Active")}</p>
+          <p className="font-semibold text-xl tabular-nums">{activeCount}</p>
+        </Card>
+        <Card className="px-4 py-3">
+          <p className="text-muted-foreground text-xs">{t("Archived")}</p>
+          <p className="font-semibold text-xl tabular-nums">{archivedCount}</p>
+        </Card>
+        <Card className="px-4 py-3">
+          <p className="text-muted-foreground text-xs">{t("Total tasks")}</p>
+          <p className="font-semibold text-xl tabular-nums">{totalTasks}</p>
+        </Card>
+      </div>
 
       <div className="mb-3 flex items-center gap-2">
         <div className="relative max-w-sm flex-1">

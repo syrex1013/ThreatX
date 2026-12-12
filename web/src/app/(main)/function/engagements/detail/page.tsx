@@ -5,12 +5,16 @@ import * as React from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArrowLeftIcon, PencilIcon, PlusIcon, Trash2Icon } from "lucide-react";
+import { ArrowLeftIcon, PencilIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
 import { EngagementFormSheet } from "@/app/(main)/function/engagements/_components/engagement-form";
-import { CompanyPicker, companyScopeSummary } from "@/app/(main)/function/tasks/page";
-import { StatusBadge } from "@/components/status-badge";
+import { CompaniesTab } from "@/app/(main)/function/engagements/detail/_tabs/companies-tab";
+import { FindingsTab } from "@/app/(main)/function/engagements/detail/_tabs/findings-tab";
+import { OverviewTab } from "@/app/(main)/function/engagements/detail/_tabs/overview-tab";
+import { ProgramTab } from "@/app/(main)/function/engagements/detail/_tabs/program-tab";
+import { TasksTab } from "@/app/(main)/function/engagements/detail/_tabs/tasks-tab";
+import { CountPill } from "@/components/count-pill";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -23,19 +27,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Checkbox } from "@/components/ui/checkbox";
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from "@/components/ui/dialog";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import type { Company, Engagement, Task } from "@/lib/types";
+import { setVisibleInterval } from "@/lib/polling";
+import type { Company, Engagement, Finding, Task } from "@/lib/types";
+
+const ENGAGEMENT_TABS = ["overview", "tasks", "findings", "companies", "program"] as const;
+
+const ATTENTION = new Set(["pending", "in_progress", "confirmed"]);
 
 function dateRangeText(engagement: Engagement): string {
   if (!engagement.starts_on && !engagement.ends_on) return "—";
@@ -46,23 +47,39 @@ function EngagementDetailInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const id = Number(searchParams.get("id") ?? "");
+  const [tab, setTab] = useQueryState("tab", "overview", ENGAGEMENT_TABS);
   const [engagement, setEngagement] = React.useState<Engagement | null>(null);
   const [companies, setCompanies] = React.useState<Company[]>([]);
   const [tasks, setTasks] = React.useState<Task[]>([]);
   const [engagements, setEngagements] = React.useState<Engagement[]>([]);
+  const [findings, setFindings] = React.useState<Finding[]>([]);
   const [error, setError] = React.useState("");
   const [loaded, setLoaded] = React.useState(false);
   const [formOpen, setFormOpen] = React.useState(false);
   const [deleteOpen, setDeleteOpen] = React.useState(false);
-  const [manageCompaniesOpen, setManageCompaniesOpen] = React.useState(false);
-  const [draftCompanyIDs, setDraftCompanyIDs] = React.useState<number[]>([]);
-  const [addTasksOpen, setAddTasksOpen] = React.useState(false);
-  const [selectedTaskIDs, setSelectedTaskIDs] = React.useState<string[]>([]);
   const [savingCompanies, setSavingCompanies] = React.useState(false);
   const [assigning, setAssigning] = React.useState(false);
+  const findingsToastShown = React.useRef(false);
 
-  const companiesByID = React.useMemo(() => new Map(companies.map((c) => [c.id, c])), [companies]);
   const engagementsByID = React.useMemo(() => new Map(engagements.map((e) => [e.id, e])), [engagements]);
+
+  const loadFindings = React.useCallback(
+    (memberTaskIds: Set<string>) => {
+      api
+        .findings()
+        .then((rows) => {
+          setFindings(rows.filter((f) => f.task_id != null && memberTaskIds.has(String(f.task_id))));
+        })
+        .catch(() => {
+          setFindings([]);
+          if (!findingsToastShown.current) {
+            findingsToastShown.current = true;
+            toast.error(t("Failed to load findings: {error}", { error: "findings" }));
+          }
+        });
+    },
+    [],
+  );
 
   const refresh = React.useCallback(() => {
     if (!Number.isFinite(id) || id <= 0) {
@@ -77,6 +94,10 @@ function EngagementDetailInner() {
         setTasks(taskResult.tasks);
         setEngagements(nextEngagements);
         setError("");
+        const memberIds = new Set(
+          taskResult.tasks.filter((task) => task.engagement_id === id).map((task) => String(task.id)),
+        );
+        loadFindings(memberIds);
       })
       .catch((err) => {
         const message = (err as Error).message || t("Failed to load engagement");
@@ -84,14 +105,22 @@ function EngagementDetailInner() {
         toast.error(t("Failed to load engagement"));
       })
       .finally(() => setLoaded(true));
-  }, [id]);
+  }, [id, loadFindings]);
 
   React.useEffect(() => {
     refresh();
+    const stopPolling = setVisibleInterval(refresh, 5000);
+    return stopPolling;
   }, [refresh]);
 
   const memberTasks = React.useMemo(() => tasks.filter((task) => task.engagement_id === id), [tasks, id]);
   const candidateTasks = React.useMemo(() => tasks.filter((task) => task.engagement_id !== id), [tasks, id]);
+
+  React.useEffect(() => {
+    if (engagement && !engagement.bug_bounty && tab === "program") {
+      setTab("overview");
+    }
+  }, [engagement, tab, setTab]);
 
   async function confirmDelete() {
     if (!engagement) return;
@@ -104,33 +133,32 @@ function EngagementDetailInner() {
     }
   }
 
-  async function saveCompanies() {
+  async function saveCompanies(companyIDs: number[]) {
     if (!engagement) return;
     setSavingCompanies(true);
     try {
-      const saved = await api.setEngagementCompanies(engagement.id, draftCompanyIDs);
+      const saved = await api.setEngagementCompanies(engagement.id, companyIDs);
       setEngagement(saved);
-      setManageCompaniesOpen(false);
       toast.success(t("Save"));
       refresh();
     } catch (err) {
       toast.error(t("Save failed: {error}", { error: (err as Error).message }));
+      throw err;
     } finally {
       setSavingCompanies(false);
     }
   }
 
-  async function moveSelectedTasks() {
-    if (!engagement || selectedTaskIDs.length === 0) return;
+  async function moveSelectedTasks(taskIds: string[]) {
+    if (!engagement || taskIds.length === 0) return;
     setAssigning(true);
     try {
-      const result = await api.assignEngagementTasks(engagement.id, selectedTaskIDs);
+      const result = await api.assignEngagementTasks(engagement.id, taskIds);
       toast.success(t("Moved {count} task(s)", { count: result.assigned }));
-      setAddTasksOpen(false);
-      setSelectedTaskIDs([]);
       refresh();
     } catch (err) {
       toast.error(t("Save failed: {error}", { error: (err as Error).message }));
+      throw err;
     } finally {
       setAssigning(false);
     }
@@ -177,9 +205,11 @@ function EngagementDetailInner() {
     );
   }
 
-  const linkedCompanies = engagement.company_ids
-    .map((companyID) => companiesByID.get(companyID))
-    .filter((c): c is Company => !!c);
+  const runningCount = memberTasks.filter((task) => task.status === "running").length;
+  const attentionCount = findings.filter((f) => ATTENTION.has(f.status)).length;
+  const companyCount = engagement.company_ids.length;
+  const hostCount = (engagement.program_hosts ?? []).length;
+  const programError = Boolean(engagement.program_fetch_error);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
@@ -199,12 +229,6 @@ function EngagementDetailInner() {
             </Badge>
           </div>
           <p className="text-muted-foreground text-sm">{dateRangeText(engagement)}</p>
-          {engagement.hackerone_username ? (
-            <p className="text-muted-foreground text-sm">
-              {t("HackerOne username")}: @{engagement.hackerone_username}
-            </p>
-          ) : null}
-          {engagement.description ? <p className="max-w-3xl text-sm">{engagement.description}</p> : null}
         </div>
         <div className="flex items-center gap-2">
           <Button size="sm" variant="outline" onClick={() => setFormOpen(true)}>
@@ -218,121 +242,67 @@ function EngagementDetailInner() {
         </div>
       </div>
 
-      {engagement.bug_bounty ? (
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-            <CardTitle className="text-base">{t("Bug bounty program")}</CardTitle>
-            <Button size="sm" variant="outline" onClick={() => void refetchProgram()}>
-              {t("Refetch program")}
-            </Button>
-          </CardHeader>
-          <CardContent className="space-y-2 text-sm">
-            <p>
-              {t("Platform")}: {engagement.program_platform || "—"}
-            </p>
-            {engagement.program_url ? (
-              <p>
-                <a href={engagement.program_url} target="_blank" rel="noopener noreferrer" className="hover:underline">
-                  {engagement.program_url}
-                </a>
-              </p>
-            ) : null}
-            {engagement.hackerone_username ? (
-              <p className="text-muted-foreground">
-                {t("HackerOne username")}: @{engagement.hackerone_username}
-              </p>
-            ) : null}
-            {engagement.bugcrowd_username ? (
-              <p className="text-muted-foreground">
-                {t("Bugcrowd username")}: @{engagement.bugcrowd_username}
-              </p>
-            ) : null}
-            <p className="text-muted-foreground">
-              {t("In-scope hosts")} ({(engagement.program_hosts ?? []).length}):{" "}
-              {(engagement.program_hosts ?? []).slice(0, 20).join(", ") || "—"}
-            </p>
-            {engagement.program_fetched_at ? (
-              <p className="text-muted-foreground">
-                {t("Program fetched at")} {engagement.program_fetched_at}
-                {engagement.program_fetch_error ? (
-                  <span className="text-destructive"> — {engagement.program_fetch_error}</span>
-                ) : null}
-              </p>
-            ) : engagement.program_fetch_error ? (
-              <p className="text-destructive">{engagement.program_fetch_error}</p>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
+      <Tabs value={tab} onValueChange={setTab} className="flex min-h-0 flex-1 flex-col gap-4">
+        <TabsList variant="default" className="min-w-max">
+          <TabsTrigger value="overview" className="gap-1.5">
+            {t("Overview")}
+          </TabsTrigger>
+          <TabsTrigger value="tasks" className="gap-1.5">
+            {t("Tasks")}
+            <CountPill count={runningCount} />
+          </TabsTrigger>
+          <TabsTrigger value="findings" className="gap-1.5">
+            {t("Findings")}
+            <CountPill count={attentionCount} />
+          </TabsTrigger>
+          <TabsTrigger value="companies" className="gap-1.5">
+            {t("Companies")}
+            <CountPill count={companyCount} />
+          </TabsTrigger>
+          {engagement.bug_bounty ? (
+            <TabsTrigger value="program" className="gap-1.5">
+              {t("Program")}
+              {programError ? <CountPill count={1} tone="danger" /> : <CountPill count={hostCount} />}
+            </TabsTrigger>
+          ) : null}
+        </TabsList>
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-          <CardTitle className="text-base">{t("Companies")}</CardTitle>
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => {
-              setDraftCompanyIDs([...(engagement.company_ids ?? [])]);
-              setManageCompaniesOpen(true);
-            }}
-          >
-            {t("Manage companies")}
-          </Button>
-        </CardHeader>
-        <CardContent>
-          {linkedCompanies.length === 0 ? (
-            <p className="text-muted-foreground text-sm">—</p>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {linkedCompanies.map((company) => (
-                <Badge key={company.id} variant="secondary" className="max-w-full whitespace-normal">
-                  <span className="font-medium">{company.name}</span>
-                  <span className="ml-1 font-normal text-muted-foreground">· {companyScopeSummary(company)}</span>
-                </Badge>
-              ))}
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
-          <CardTitle className="text-base">{t("Tasks")}</CardTitle>
-          <Button
-            size="sm"
-            onClick={() => {
-              setSelectedTaskIDs([]);
-              setAddTasksOpen(true);
-            }}
-          >
-            <PlusIcon data-icon="inline-start" />
-            {t("Add tasks")}
-          </Button>
-        </CardHeader>
-        <CardContent className="space-y-2">
-          {memberTasks.length === 0 ? (
-            <p className="text-muted-foreground text-sm">—</p>
-          ) : (
-            memberTasks.map((task) => (
-              <div key={task.id} className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
-                <button
-                  type="button"
-                  className="flex min-w-0 flex-1 items-center gap-2 text-left"
-                  onClick={() => router.push(`/function/tasks/detail?id=${encodeURIComponent(task.id)}`)}
-                >
-                  <StatusBadge domain="task" value={task.status} dot />
-                  <span className="truncate font-medium text-sm hover:underline">
-                    {task.name?.trim() || task.description}
-                  </span>
-                </button>
-                <Button size="sm" variant="ghost" onClick={() => void removeTask(task.id)}>
-                  {t("Remove")}
-                </Button>
-              </div>
-            ))
-          )}
-        </CardContent>
-      </Card>
+        <TabsContent value="overview" className="mt-0">
+          <OverviewTab
+            engagement={engagement}
+            memberTasks={memberTasks}
+            findings={findings}
+            companies={companies}
+          />
+        </TabsContent>
+        <TabsContent value="tasks" className="mt-0">
+          <TasksTab
+            engagement={engagement}
+            memberTasks={memberTasks}
+            candidateTasks={candidateTasks}
+            engagementsByID={engagementsByID}
+            onRemoveTask={removeTask}
+            onMoveSelectedTasks={moveSelectedTasks}
+            assigning={assigning}
+          />
+        </TabsContent>
+        <TabsContent value="findings" className="mt-0">
+          <FindingsTab findings={findings} memberTasks={memberTasks} />
+        </TabsContent>
+        <TabsContent value="companies" className="mt-0">
+          <CompaniesTab
+            engagement={engagement}
+            companies={companies}
+            onSaveCompanies={saveCompanies}
+            savingCompanies={savingCompanies}
+          />
+        </TabsContent>
+        {engagement.bug_bounty ? (
+          <TabsContent value="program" className="mt-0">
+            <ProgramTab engagement={engagement} onRefetchProgram={refetchProgram} />
+          </TabsContent>
+        ) : null}
+      </Tabs>
 
       <EngagementFormSheet
         open={formOpen}
@@ -359,73 +329,6 @@ function EngagementDetailInner() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
-
-      <Dialog open={manageCompaniesOpen} onOpenChange={setManageCompaniesOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{t("Manage companies")}</DialogTitle>
-            <DialogDescription>{t("Linked companies")}</DialogDescription>
-          </DialogHeader>
-          <CompanyPicker companies={companies} value={draftCompanyIDs} onValueChange={setDraftCompanyIDs} />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setManageCompaniesOpen(false)}>
-              {t("Cancel")}
-            </Button>
-            <Button disabled={savingCompanies} onClick={() => void saveCompanies()}>
-              {t("Save")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={addTasksOpen} onOpenChange={setAddTasksOpen}>
-        <DialogContent className="sm:max-w-lg">
-          <DialogHeader>
-            <DialogTitle>{t("Add tasks")}</DialogTitle>
-            <DialogDescription>{t("Move selected tasks")}</DialogDescription>
-          </DialogHeader>
-          <div className="max-h-80 space-y-2 overflow-y-auto">
-            {candidateTasks.length === 0 ? (
-              <p className="text-muted-foreground text-sm">—</p>
-            ) : (
-              candidateTasks.map((task) => {
-                const checked = selectedTaskIDs.includes(task.id);
-                const current =
-                  task.engagement_id != null
-                    ? (engagementsByID.get(task.engagement_id)?.name ?? `#${task.engagement_id}`)
-                    : t("Unassigned");
-                return (
-                  <div key={task.id} className="flex items-start gap-3 rounded-md border px-3 py-2">
-                    <Checkbox
-                      id={`add-task-${task.id}`}
-                      checked={checked}
-                      onCheckedChange={(next) => {
-                        setSelectedTaskIDs((prev) =>
-                          next ? [...prev, task.id] : prev.filter((item) => item !== task.id),
-                        );
-                      }}
-                    />
-                    <label htmlFor={`add-task-${task.id}`} className="min-w-0 flex-1 cursor-pointer">
-                      <span className="block truncate font-medium text-sm">
-                        {task.name?.trim() || task.description}
-                      </span>
-                      <span className="text-muted-foreground text-xs">{current}</span>
-                    </label>
-                  </div>
-                );
-              })
-            )}
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setAddTasksOpen(false)}>
-              {t("Cancel")}
-            </Button>
-            <Button disabled={assigning || selectedTaskIDs.length === 0} onClick={() => void moveSelectedTasks()}>
-              {t("Move selected tasks")}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
     </div>
   );
 }

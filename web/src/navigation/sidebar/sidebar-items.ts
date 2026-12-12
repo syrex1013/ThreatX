@@ -9,6 +9,7 @@ import {
   ClipboardList,
   FolderOpen,
   FolderSync,
+  FileText,
   Globe,
   LayoutDashboard,
   type LucideIcon,
@@ -69,13 +70,20 @@ export interface NavGroup {
 export const sidebarItems: NavGroup[] = [
   {
     id: 1,
-    label: t("Functions"),
+    label: t("Work"),
     items: [
       { id: "dashboard", title: t("Dashboard"), url: "/dashboard", icon: LayoutDashboard },
       { id: "chat", title: t("Chat"), url: "/chat", icon: MessageSquare },
       { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target },
       { id: "engagements", title: t("Engagements"), url: "/function/engagements", icon: Briefcase },
       { id: "findings", title: t("Findings"), url: "/function/findings", icon: Bug },
+      { id: "reports", title: t("Reports"), url: "/function/reports", icon: FileText },
+    ],
+  },
+  {
+    id: 2,
+    label: t("Operations"),
+    items: [
       { id: "traffic", title: t("Traffic"), url: "/function/traffic", icon: Activity },
       { id: "browser", title: t("Browser"), url: "/function/browser", icon: Globe },
       { id: "commands", title: t("Tool Execution"), url: "/function/commands", icon: Terminal },
@@ -86,7 +94,7 @@ export const sidebarItems: NavGroup[] = [
     ],
   },
   {
-    id: 2,
+    id: 3,
     label: t("System"),
     items: [
       { id: "llm", title: t("LLM"), url: "/system/llm", icon: Brain },

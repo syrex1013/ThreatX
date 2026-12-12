@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 
 import { ChevronRight } from "lucide-react";
 
+import { CountPill } from "@/components/count-pill";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   DropdownMenu,
@@ -86,6 +87,24 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
   return Boolean(item.subItems?.length);
 }
 
+function pathMatchesUrl(path: string, url: string): boolean {
+  return path === url || path.startsWith(url + "/");
+}
+
+function collectLeafUrls(items: readonly NavGroup[]): string[] {
+  const urls: string[] = [];
+  for (const group of items) {
+    for (const item of group.items) {
+      if (hasSubItems(item)) {
+        for (const sub of item.subItems) urls.push(sub.url);
+      } else {
+        urls.push(item.url);
+      }
+    }
+  }
+  return urls;
+}
+
 export function NavMain({ items }: NavMainProps) {
   const rawPath = usePathname();
   // Route segments contain Chinese, so the pathname may be percent-encoded; decode it before comparing against nav urls so highlighting hits.
@@ -97,20 +116,26 @@ export function NavMain({ items }: NavMainProps) {
     }
   })();
 
+  const leafUrls = React.useMemo(() => collectLeafUrls(items), [items]);
+
   const isItemActive = (item: NavMainItem) => {
     if (hasSubItems(item)) {
-      return item.subItems.some((sub) => path.startsWith(sub.url));
+      return item.subItems.some((sub) => pathMatchesUrl(path, sub.url));
     }
 
-    return path === item.url;
+    if (!pathMatchesUrl(path, item.url)) return false;
+    const longest = leafUrls.filter((url) => pathMatchesUrl(path, url)).sort((a, b) => b.length - a.length)[0];
+    return longest === item.url;
   };
 
   const isSubItemActive = (url: string) => {
-    return path === url;
+    if (!pathMatchesUrl(path, url)) return false;
+    const longest = leafUrls.filter((leaf) => pathMatchesUrl(path, leaf)).sort((a, b) => b.length - a.length)[0];
+    return longest === url;
   };
 
   const isSubmenuOpen = (item: NavMainParentItem) => {
-    return item.subItems.some((sub) => path.startsWith(sub.url));
+    return item.subItems.some((sub) => pathMatchesUrl(path, sub.url));
   };
 
   return (
@@ -163,8 +188,8 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItem
   );
 }
 
-// InterceptPendingBadge polls /api/intercept/pending every 5 s and shows a red
-// count badge when there are unresolved approval requests.
+// InterceptPendingBadge polls /api/intercept/pending every 5 s and shows a
+// warning count badge when there are unresolved approval requests.
 function InterceptPendingBadge() {
   const [count, setCount] = React.useState(0);
   React.useEffect(() => {
@@ -184,10 +209,38 @@ function InterceptPendingBadge() {
       stopPolling();
     };
   }, []);
-  if (count === 0) return null;
+  if (count <= 0) return null;
   return (
-    <SidebarMenuBadge className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm ring-1 ring-amber-400/40">
-      {count > 99 ? "99+" : count}
+    <SidebarMenuBadge className="h-auto min-w-0 border-0 bg-transparent p-0 shadow-none ring-0">
+      <CountPill count={count} tone="warning" />
+    </SidebarMenuBadge>
+  );
+}
+
+// RunningTasksBadge polls tasks every 5 s and shows how many are running.
+function RunningTasksBadge() {
+  const [count, setCount] = React.useState(0);
+  React.useEffect(() => {
+    let live = true;
+    async function poll() {
+      try {
+        const result = await api.tasks();
+        if (live) setCount(result.tasks.filter((task) => task.status === "running").length);
+      } catch {
+        /* ignore */
+      }
+    }
+    void poll();
+    const stopPolling = setVisibleInterval(poll, 5000);
+    return () => {
+      live = false;
+      stopPolling();
+    };
+  }, []);
+  if (count <= 0) return null;
+  return (
+    <SidebarMenuBadge className="h-auto min-w-0 border-0 bg-transparent p-0 shadow-none ring-0">
+      <CountPill count={count} />
     </SidebarMenuBadge>
   );
 }
@@ -212,7 +265,13 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
           <span>{item.title}</span>
         </Link>
       </SidebarMenuButton>
-      {item.id === "approvals" ? <InterceptPendingBadge /> : <NavItemBadge badge={item.badge} />}
+      {item.id === "approvals" ? (
+        <InterceptPendingBadge />
+      ) : item.id === "tasks" ? (
+        <RunningTasksBadge />
+      ) : (
+        <NavItemBadge badge={item.badge} />
+      )}
     </SidebarMenuItem>
   );
 }

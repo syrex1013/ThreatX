@@ -2824,5 +2824,17 @@
   "Failed to load engagements": "Etkileşimler yüklenemedi",
   "Failed to load engagement": "Etkileşim yüklenemedi",
   "Moved {count} task(s)": "{count} görev taşındı",
-  "Ends on must be on or after Starts on": "Bitiş, başlangıçtan önce olamaz"
+  "Ends on must be on or after Starts on": "Bitiş, başlangıçtan önce olamaz",
+  "Work": "İş",
+  "Operations": "Operasyonlar",
+  "No tasks in this engagement": "Bu engagement'ta görev yok",
+  "Not a bug bounty engagement": "Bug bounty engagement değil",
+  "Total tasks": "Toplam görev",
+  "Program": "Program",
+  "Platform": "Platform",
+  "Bug bounty program": "Bug bounty programı",
+  "Refetch program": "Programı yenile",
+  "In-scope hosts": "Kapsamdaki hostlar",
+  "Program fetched at": "Program alındı",
+  "Bugcrowd username": "Bugcrowd kullanıcı adı"
 }

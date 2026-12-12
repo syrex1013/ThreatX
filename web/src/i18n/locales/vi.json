@@ -2824,5 +2824,17 @@
   "Failed to load engagements": "Không tải được engagements",
   "Failed to load engagement": "Không tải được engagement",
   "Moved {count} task(s)": "Đã chuyển {count} tác vụ",
-  "Ends on must be on or after Starts on": "Ngày kết thúc phải sau hoặc bằng ngày bắt đầu"
+  "Ends on must be on or after Starts on": "Ngày kết thúc phải sau hoặc bằng ngày bắt đầu",
+  "Work": "Công việc",
+  "Operations": "Vận hành",
+  "No tasks in this engagement": "Engagement này chưa có task",
+  "Not a bug bounty engagement": "Không phải engagement bug bounty",
+  "Total tasks": "Tổng task",
+  "Program": "Chương trình",
+  "Platform": "Nền tảng",
+  "Bug bounty program": "Chương trình bug bounty",
+  "Refetch program": "Tải lại chương trình",
+  "In-scope hosts": "Host trong phạm vi",
+  "Program fetched at": "Đã tải chương trình lúc",
+  "Bugcrowd username": "Tên người dùng Bugcrowd"
 }

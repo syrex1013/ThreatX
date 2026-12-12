@@ -2832,5 +2832,17 @@
   "Failed to load engagement": "加载项目集失败",
   "Moved {count} task(s)": "已移动 {count} 个任务",
   "Ends on must be on or after Starts on": "结束日期不能早于开始日期",
-  "No task control is available in this state": "当前状态没有可用的任务操作"
+  "No task control is available in this state": "当前状态没有可用的任务操作",
+  "Work": "工作",
+  "Operations": "运维",
+  "No tasks in this engagement": "此项目集暂无任务",
+  "Not a bug bounty engagement": "非漏洞赏金项目集",
+  "Total tasks": "任务总数",
+  "Program": "项目",
+  "Platform": "平台",
+  "Bug bounty program": "漏洞赏金项目",
+  "Refetch program": "重新拉取项目",
+  "In-scope hosts": "范围内主机",
+  "Program fetched at": "项目拉取时间",
+  "Bugcrowd username": "Bugcrowd 用户名"
 }
