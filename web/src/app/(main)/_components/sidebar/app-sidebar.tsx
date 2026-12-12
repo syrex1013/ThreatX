@@ -38,7 +38,7 @@ export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
   const collapsible = isSynced ? sidebarCollapsible : props.collapsible;
 
   return (
-    <Sidebar {...props} variant={variant} collapsible={collapsible} className="print:hidden">
+    <Sidebar {...props} variant={variant} collapsible={collapsible} className="threatx-sidebar print:hidden">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>

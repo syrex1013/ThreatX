@@ -1,3 +1,5 @@
+import { useSyncExternalStore } from "react";
+
 import { openSSE } from "@/lib/api";
 import { MOCK } from "@/lib/mock/enabled";
 import { setVisibleInterval } from "@/lib/polling";
@@ -5,14 +7,32 @@ import { setVisibleInterval } from "@/lib/polling";
 type Topic = "tasks" | "findings" | "engagements" | "assets" | "reports" | "conversations";
 const subscriptions = new Set<(topics?: readonly Topic[]) => void>();
 let live = false;
+const connectionListeners = new Set<() => void>();
+
+function subscribeConnection(listener: () => void) {
+  connectionListeners.add(listener);
+  return () => {
+    connectionListeners.delete(listener);
+  };
+}
+
+export function useUIEventsLive() {
+  return useSyncExternalStore(
+    subscribeConnection,
+    () => live,
+    () => false,
+  );
+}
 
 export function startUIEvents(setLive: (value: boolean) => void) {
   if (MOCK) return;
   const stream = openSSE("/api/ui/events");
   let watchdog: ReturnType<typeof setTimeout>;
   const update = (value: boolean) => {
+    if (live === value) return;
     live = value;
     setLive(value);
+    for (const listener of connectionListeners) listener();
   };
   const received = () => {
     clearTimeout(watchdog);

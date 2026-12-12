@@ -70,9 +70,9 @@ export interface NavGroup {
 export const sidebarItems: NavGroup[] = [
   {
     id: 1,
-    label: t("Work"),
+    label: t("Assessments"),
     items: [
-      { id: "dashboard", title: t("Dashboard"), url: "/dashboard", icon: LayoutDashboard },
+      { id: "dashboard", title: t("Overview"), url: "/dashboard", icon: LayoutDashboard },
       { id: "chat", title: t("Chat"), url: "/chat", icon: MessageSquare },
       { id: "tasks", title: t("Tasks"), url: "/function/tasks", icon: Target },
       { id: "engagements", title: t("Engagements"), url: "/function/engagements", icon: Briefcase },
@@ -82,7 +82,7 @@ export const sidebarItems: NavGroup[] = [
   },
   {
     id: 2,
-    label: t("Operations"),
+    label: t("Evidence and tools"),
     items: [
       { id: "traffic", title: t("Traffic"), url: "/function/traffic", icon: Activity },
       { id: "browser", title: t("Browser"), url: "/function/browser", icon: Globe },
@@ -95,7 +95,7 @@ export const sidebarItems: NavGroup[] = [
   },
   {
     id: 3,
-    label: t("System"),
+    label: t("Administration"),
     items: [
       { id: "llm", title: t("LLM"), url: "/system/llm", icon: Brain },
       { id: "agents", title: t("Agent"), url: "/system/agents", icon: Bot },

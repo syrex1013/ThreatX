@@ -72,7 +72,7 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
       defaultOpen={defaultOpen}
       style={
         {
-          "--sidebar-width": "calc(var(--spacing) * 63)",
+          "--sidebar-width": "calc(var(--spacing) * 56)",
         } as React.CSSProperties
       }
     >
