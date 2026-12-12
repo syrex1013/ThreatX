@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 
 import { ChevronRight } from "lucide-react";
 
+import { CountPill } from "@/components/count-pill";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import {
   DropdownMenu,
@@ -86,6 +87,24 @@ function hasSubItems(item: NavMainItem): item is NavMainParentItem {
   return Boolean(item.subItems?.length);
 }
 
+function pathMatchesUrl(path: string, url: string): boolean {
+  return path === url || path.startsWith(url + "/");
+}
+
+function collectLeafUrls(items: readonly NavGroup[]): string[] {
+  const urls: string[] = [];
+  for (const group of items) {
+    for (const item of group.items) {
+      if (hasSubItems(item)) {
+        for (const sub of item.subItems) urls.push(sub.url);
+      } else {
+        urls.push(item.url);
+      }
+    }
+  }
+  return urls;
+}
+
 export function NavMain({ items }: NavMainProps) {
   const rawPath = usePathname();
   // Route segments contain Chinese, so the pathname may be percent-encoded; decode it before comparing against nav urls so highlighting hits.
@@ -97,26 +116,28 @@ export function NavMain({ items }: NavMainProps) {
     }
   })();
 
-  const isItemActive = (item: NavMainItem) => {
-    if (hasSubItems(item)) {
-      return item.subItems.some((sub) => path.startsWith(sub.url));
-    }
-
-    return path === item.url;
-  };
-
-  const isSubItemActive = (url: string) => {
-    return path === url;
-  };
-
-  const isSubmenuOpen = (item: NavMainParentItem) => {
-    return item.subItems.some((sub) => path.startsWith(sub.url));
-  };
+  const leafUrls = React.useMemo(() => collectLeafUrls(items), [items]);
+  const activeHref = leafUrls.filter((url) => pathMatchesUrl(path, url)).sort((a, b) => b.length - a.length)[0];
+  const nav = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (!activeHref) return;
+    const active =
+      nav.current?.querySelector('[aria-current="page"]') ?? nav.current?.querySelector('[data-active="true"]');
+    const scroll = nav.current?.closest<HTMLElement>('[data-slot="sidebar-content"]');
+    if (!active || !scroll) return;
+    const item = active.getBoundingClientRect();
+    const viewport = scroll.getBoundingClientRect();
+    if (item.top < viewport.top) scroll.scrollTop += item.top - viewport.top;
+    else if (item.bottom > viewport.bottom) scroll.scrollTop += item.bottom - viewport.bottom;
+  }, [activeHref]);
+  const isSubItemActive = (url: string) => url === activeHref;
+  const isSubmenuOpen = (item: NavMainParentItem) => item.subItems.some((sub) => isSubItemActive(sub.url));
+  const isItemActive = (item: NavMainItem) => (hasSubItems(item) ? isSubmenuOpen(item) : isSubItemActive(item.url));
 
   return (
-    <>
+    <nav ref={nav} aria-label={t("ThreatX navigation")}>
       {items.map((group) => (
-        <SidebarGroup key={group.id}>
+        <SidebarGroup key={group.id} className="threatx-nav-group">
           {group.label && (
             <SidebarGroupLabel className="group-data-[collapsible=icon]:pointer-events-none">
               {group.label}
@@ -137,7 +158,7 @@ export function NavMain({ items }: NavMainProps) {
           </SidebarGroupContent>
         </SidebarGroup>
       ))}
-    </>
+    </nav>
   );
 }
 
@@ -155,6 +176,7 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItem
 
   return (
     <NavCollapsibleItem
+      key={`${item.id}:${isSubmenuOpen(item)}`}
       item={item}
       isActive={isItemActive(item)}
       defaultOpen={isSubmenuOpen(item)}
@@ -163,8 +185,8 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItem
   );
 }
 
-// InterceptPendingBadge polls /api/intercept/pending every 5 s and shows a red
-// count badge when there are unresolved approval requests.
+// InterceptPendingBadge polls /api/intercept/pending every 5 s and shows a
+// warning count badge when there are unresolved approval requests.
 function InterceptPendingBadge() {
   const [count, setCount] = React.useState(0);
   React.useEffect(() => {
@@ -184,21 +206,58 @@ function InterceptPendingBadge() {
       stopPolling();
     };
   }, []);
-  if (count === 0) return null;
+  if (count <= 0) return null;
   return (
-    <SidebarMenuBadge className="flex h-4.5 min-w-[18px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-none text-white shadow-sm ring-1 ring-amber-400/40">
-      {count > 99 ? "99+" : count}
+    <SidebarMenuBadge className="h-auto min-w-0 border-0 bg-transparent p-0 shadow-none ring-0">
+      <CountPill count={count} tone="warning" />
+    </SidebarMenuBadge>
+  );
+}
+
+// RunningTasksBadge polls tasks every 5 s and shows how many are running.
+function RunningTasksBadge() {
+  const [count, setCount] = React.useState(0);
+  React.useEffect(() => {
+    let live = true;
+    async function poll() {
+      try {
+        const result = await api.tasks();
+        if (live) setCount(result.tasks.filter((task) => task.status === "running").length);
+      } catch {
+        /* ignore */
+      }
+    }
+    void poll();
+    const stopPolling = setVisibleInterval(poll, 5000);
+    return () => {
+      live = false;
+      stopPolling();
+    };
+  }, []);
+  if (count <= 0) return null;
+  return (
+    <SidebarMenuBadge className="h-auto min-w-0 border-0 bg-transparent p-0 shadow-none ring-0">
+      <CountPill count={count} />
     </SidebarMenuBadge>
   );
 }
 
 function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
+  const { setOpenMobile } = useSidebar();
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild aria-disabled={item.disabled} tooltip={item.title} isActive={isActive}>
+      <SidebarMenuButton
+        asChild
+        aria-disabled={item.disabled}
+        tooltip={item.title}
+        isActive={isActive}
+        className="threatx-nav-link transition-colors"
+      >
         <Link
           prefetch={false}
+          onNavigate={() => setOpenMobile(false)}
           href={item.url}
+          aria-current={isActive ? "page" : undefined}
           target={item.newTab ? "_blank" : undefined}
           rel={item.newTab ? "noreferrer" : undefined}
         >
@@ -206,7 +265,13 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
           <span>{item.title}</span>
         </Link>
       </SidebarMenuButton>
-      {item.id === "approvals" ? <InterceptPendingBadge /> : <NavItemBadge badge={item.badge} />}
+      {item.id === "approvals" ? (
+        <InterceptPendingBadge />
+      ) : item.id === "tasks" ? (
+        <RunningTasksBadge />
+      ) : (
+        <NavItemBadge badge={item.badge} />
+      )}
     </SidebarMenuItem>
   );
 }
@@ -232,13 +297,18 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
     <SidebarMenuItem>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <SidebarMenuButton tooltip={item.title} isActive={isActive} disabled={item.disabled}>
+          <SidebarMenuButton
+            className="threatx-nav-link"
+            tooltip={item.title}
+            isActive={isActive}
+            disabled={item.disabled}
+          >
             {Icon ? <Icon /> : <CollapsedIconFallback title={item.title} />}
             <span>{item.title}</span>
           </SidebarMenuButton>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent side="right" align="start" sideOffset={12} className="w-48">
+        <DropdownMenuContent side="right" align="start" sideOffset={12} className="w-48 max-w-[calc(100vw-2rem)]">
           <DropdownMenuGroup>
             {item.subItems.map((subItem) => {
               const SubIcon = subItem.icon;
@@ -251,10 +321,10 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
                     target={subItem.newTab ? "_blank" : undefined}
                     rel={subItem.newTab ? "noreferrer" : undefined}
                     aria-current={isSubItemActive(subItem.url) ? "page" : undefined}
-                    className="flex items-center gap-2"
+                    className="flex min-w-0 items-center gap-2"
                   >
                     {SubIcon && <SubIcon />}
-                    <span>{subItem.title}</span>
+                    <span className="truncate">{subItem.title}</span>
                   </Link>
                 </DropdownMenuItem>
               );
@@ -267,16 +337,22 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
 }
 
 function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: NavCollapsibleItemProps) {
+  const { setOpenMobile } = useSidebar();
   const Icon = item.icon;
 
   return (
     <Collapsible asChild defaultOpen={defaultOpen} className="group/collapsible">
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton tooltip={item.title} isActive={isActive} disabled={item.disabled}>
+          <SidebarMenuButton
+            className="threatx-nav-link"
+            tooltip={item.title}
+            isActive={isActive}
+            disabled={item.disabled}
+          >
             {Icon && <Icon />}
             <span>{item.title}</span>
-            <ChevronRight className="ml-auto transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
+            <ChevronRight className="ml-auto shrink-0 transition-transform duration-200 group-data-[state=open]/collapsible:rotate-90" />
           </SidebarMenuButton>
         </CollapsibleTrigger>
         <NavItemBadge badge={item.badge} />
@@ -295,7 +371,9 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
                   >
                     <Link
                       prefetch={false}
+                      onNavigate={() => setOpenMobile(false)}
                       href={subItem.url}
+                      aria-current={isSubItemActive(subItem.url) ? "page" : undefined}
                       target={subItem.newTab ? "_blank" : undefined}
                       rel={subItem.newTab ? "noreferrer" : undefined}
                     >

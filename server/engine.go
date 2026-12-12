@@ -197,14 +197,17 @@ func (e *Engine) SetSandbox(client SandboxClient, mode, dataDir string) {
 	e.sandboxDataDir = dataDir
 }
 
-func (e *Engine) killSandboxTask(taskID string) {
+// teardownSandboxTask removes the task's worker/proxy/network. Pause and stop
+// used to only Kill processes inside the worker, which left idle containers Up
+// for hours. Delete recreates cleanly on the next Exec.
+func (e *Engine) teardownSandboxTask(taskID string) {
 	if e.sandboxClient == nil || e.sandboxMode != sandbox.ModeRequired {
 		return
 	}
-	kctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	dctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	if _, err := e.sandboxClient.Kill(kctx, taskID); err != nil && !errors.Is(err, sandbox.ErrNotFound) {
-		log.Printf("[sandbox] kill task %s: %v", taskID, err)
+	if _, err := e.sandboxClient.Delete(dctx, taskID); err != nil && !errors.Is(err, sandbox.ErrNotFound) {
+		log.Printf("[sandbox] delete task %s containers: %v", taskID, err)
 	}
 }
 
@@ -240,7 +243,7 @@ func (e *Engine) Pause(taskID string, cause error) {
 	e.paused.Store(taskID, true)
 	e.cancelExec(taskID, cause)
 	if e.sandboxMode == sandbox.ModeRequired {
-		e.killSandboxTask(taskID)
+		e.teardownSandboxTask(taskID)
 	} else {
 		e.killLocalTask(taskID)
 	}
@@ -260,7 +263,7 @@ func (e *Engine) BeginDelete(taskID string) bool {
 	e.deleteMu.Unlock()
 	e.cancelExec(taskID, agent.AbortTaskDeleted)
 	if e.sandboxMode == sandbox.ModeRequired {
-		e.killSandboxTask(taskID)
+		e.teardownSandboxTask(taskID)
 	} else {
 		e.killLocalTask(taskID)
 	}
@@ -379,7 +382,7 @@ func (e *Engine) StopTask(taskID string) {
 	e.deleteMu.Unlock()
 
 	e.cancelExec(taskID, agent.AbortTaskDeleted)
-	e.killSandboxTask(taskID)
+	e.teardownSandboxTask(taskID)
 	e.runtimeMu.Lock()
 	rt := e.runtimes[taskID]
 	if rt != nil {

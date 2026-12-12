@@ -344,16 +344,22 @@ func coverageAssetRefDTO(ref db.AssetRef) CoverageAssetRefDTO {
 // ---- Finding (frontend "Finding") ----
 
 type FindingDTO struct {
-	TrafficCount          int                        `json:"traffic_count"`
-	EvidenceVersion       int64                      `json:"evidence_version"`
-	ReportEvidenceVersion int64                      `json:"report_evidence_version"`
-	ReportStale           bool                       `json:"report_stale"`
-	TrafficBindings       []db.FindingTrafficBinding `json:"traffic_bindings,omitempty"`
-	PoELevel              int                        `json:"poe_level"`
-	VerificationStatus    string                     `json:"verification_status"`
-	VerificationNote      string                     `json:"verification_note"`
-	Counterevidence       string                     `json:"counterevidence,omitempty"`      // what was tested and did not work; optional
-	ConfidenceRationale   string                     `json:"confidence_rationale,omitempty"` // why the conclusion holds; optional
+	TrafficCount           int                        `json:"traffic_count"`
+	EvidenceVersion        int64                      `json:"evidence_version"`
+	ReportEvidenceVersion  int64                      `json:"report_evidence_version"`
+	ReportStale            bool                       `json:"report_stale"`
+	TrafficBindings        []db.FindingTrafficBinding `json:"traffic_bindings,omitempty"`
+	PoELevel               int                        `json:"poe_level"`
+	VerificationStatus     string                     `json:"verification_status"`
+	VerificationNote       string                     `json:"verification_note"`
+	Counterevidence        string                     `json:"counterevidence,omitempty"`      // what was tested and did not work; optional
+	ConfidenceRationale    string                     `json:"confidence_rationale,omitempty"` // why the conclusion holds; optional
+	CvssScore              *float64                   `json:"cvss_score,omitempty"`
+	Asvs                   string                     `json:"asvs,omitempty"`
+	ExploitationConditions string                     `json:"exploitation_conditions,omitempty"`
+	ExploitationResults    string                     `json:"exploitation_results,omitempty"`
+	Refs                   string                     `json:"refs,omitempty"`
+	Remediation            string                     `json:"remediation,omitempty"`
 
 	ID          string `json:"id"`
 	FindingID   string `json:"finding_id,omitempty"` // standalone findings-table id — the handle for status updates
@@ -501,6 +507,7 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		ReportStale: f.Report != "" && f.EvidenceVersion != f.ReportEvidenceVersion, TrafficBindings: f.TrafficBindings,
 		PoELevel: f.PoELevel, VerificationStatus: f.VerificationStatus, VerificationNote: f.VerificationNote,
 		Counterevidence: f.Counterevidence, ConfidenceRationale: f.ConfidenceRationale,
+		CvssScore: f.CvssScore, Asvs: f.Asvs, ExploitationConditions: f.ExploitationConditions, ExploitationResults: f.ExploitationResults, Refs: f.Refs, Remediation: f.Remediation,
 		VulnClass:   f.VulnClass,
 		Name:        f.Name,
 		Severity:    f.Severity,
@@ -520,6 +527,48 @@ func findingFromDB(f *db.DBFinding, assets map[int64]*db.Asset) FindingDTO {
 		d.IntentID = "" // node_id is the finding node, not the intent; keep IntentID empty
 	}
 	return d
+}
+
+// ---- Report (frontend "Report") ----
+
+type ReportDTO struct {
+	ID              int64   `json:"id"`
+	Title           string  `json:"title"`
+	ScopeKind       string  `json:"scope_kind"`
+	TaskID          *int64  `json:"task_id,omitempty"`
+	EngagementID    *int64  `json:"engagement_id,omitempty"`
+	Status          string  `json:"status"`
+	TargetName      string  `json:"target_name"`
+	ClientName      string  `json:"client_name"`
+	TesterName      string  `json:"tester_name"`
+	TesterEmail     string  `json:"tester_email"`
+	ScopeURLs       string  `json:"scope_urls"`
+	AuthNote        string  `json:"auth_note"`
+	Methodology     string  `json:"methodology"`
+	ReportDate      *string `json:"report_date,omitempty"`
+	PlanningText    string  `json:"planning_text"`
+	ExecutionText   string  `json:"execution_text"`
+	ReportingText   string  `json:"reporting_text"`
+	AdditionalNotes string  `json:"additional_notes"`
+	FindingIDs      []int64 `json:"finding_ids"`
+	FindingCount    int     `json:"finding_count"`
+	CreatedAt       string  `json:"created_at"`
+	UpdatedAt       string  `json:"updated_at"`
+}
+
+func reportFromDB(r *db.Report, findingCount int) ReportDTO {
+	ids := r.FindingIDs
+	if ids == nil {
+		ids = []int64{}
+	}
+	return ReportDTO{
+		ID: r.ID, Title: r.Title, ScopeKind: r.ScopeKind, TaskID: r.TaskID, EngagementID: r.EngagementID,
+		Status: r.Status, TargetName: r.TargetName, ClientName: r.ClientName, TesterName: r.TesterName,
+		TesterEmail: r.TesterEmail, ScopeURLs: r.ScopeURLs, AuthNote: r.AuthNote, Methodology: r.Methodology,
+		ReportDate: r.ReportDate, PlanningText: r.PlanningText, ExecutionText: r.ExecutionText,
+		ReportingText: r.ReportingText, AdditionalNotes: r.AdditionalNotes, FindingIDs: ids,
+		FindingCount: findingCount, CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt,
+	}
 }
 
 // ---- Activity (frontend "Activity") ----

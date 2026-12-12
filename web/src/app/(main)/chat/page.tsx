@@ -62,9 +62,9 @@ import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, removeLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { updateQuery } from "@/lib/navigation";
-import { setVisibleInterval } from "@/lib/polling";
 import { isBtwCommand } from "@/lib/side-questions";
 import type { Activity, Agent, ChatAttachment, Conversation, LLMProfile } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 
 // HISTORY_PAGE is how many steps one history page loads: the latest page on open,
@@ -1080,6 +1080,7 @@ export default function ChatPage() {
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [convs, setConvs] = React.useState<Conversation[]>([]);
   const [agentFilter, setAgentFilter] = React.useState<string | null>(null);
+  const [mobileListOpen, setMobileListOpen] = React.useState(false);
   const [conversationID] = useQueryState("c", "");
   const selectedId = /^[1-9]\d*$/.test(conversationID) ? Number(conversationID) : null;
   const setSelectedId = React.useCallback((next: React.SetStateAction<number | null>) => {
@@ -1093,6 +1094,7 @@ export default function ChatPage() {
   const [convsLoaded, setConvsLoaded] = React.useState(false);
   const selectConversation = React.useCallback(
     (id: number | null) => {
+      setMobileListOpen(false);
       setSelectedId(id);
     },
     [setSelectedId],
@@ -1149,7 +1151,7 @@ export default function ChatPage() {
   // One list poll supplies runtime state for all sidebar rows, including the
   // unselected ones. Await completion so slow requests do not overlap.
   React.useEffect(() => {
-    const stop = setVisibleInterval(reloadConvs, 2000);
+    const stop = refreshOnUIEvents(["conversations"], reloadConvs, 2000);
     return () => {
       conversationListSeq.current++;
       stop();
@@ -1384,12 +1386,35 @@ export default function ChatPage() {
   return (
     <div
       data-content-padding="false"
-      className="flex h-[calc(100svh-3rem)] min-w-0 flex-col overflow-hidden p-3 sm:p-4 md:h-[calc(100svh-4rem)] md:p-6"
+      className="flex h-[calc(100dvh-3.5rem)] min-w-0 flex-col overflow-hidden p-3 sm:p-4 md:h-[calc(100dvh-3.5rem)] md:p-6"
     >
-      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(10rem,15rem)_minmax(0,1fr)] gap-3 md:grid-cols-[18rem_minmax(0,1fr)] md:grid-rows-[minmax(0,1fr)] md:gap-4">
+      <div className="mb-2 flex items-center justify-between gap-2 md:hidden">
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={mobileListOpen}
+          aria-controls="conversation-list"
+          onClick={() => setMobileListOpen((open) => !open)}
+        >
+          {t("Conversations")}
+        </Button>
+        {selected && <span className="min-w-0 truncate text-muted-foreground text-xs">{selected.title}</span>}
+      </div>
+      <div className="grid min-h-0 min-w-0 flex-1 grid-cols-1 grid-rows-[minmax(0,1fr)] gap-3 md:grid-cols-[17rem_minmax(0,1fr)] md:gap-4">
         {/* left: conversation list */}
-        <div className="bg-card flex flex-col overflow-hidden rounded-lg border">
-          <div className="flex flex-col gap-2 border-b p-2">
+        <div
+          id="conversation-list"
+          className={cn(
+            "min-h-0 flex-col overflow-hidden rounded-lg border bg-card md:flex",
+            mobileListOpen ? "flex" : "hidden",
+          )}
+        >
+          <div className="flex flex-col gap-2 border-b p-3">
+            <div className="px-1 pt-0.5">
+              <h1 data-page-title="compact" className="text-sm font-semibold tracking-tight">
+                {t("Chat")}
+              </h1>
+            </div>
             <Button size="sm" className="w-full" onClick={() => selectConversation(null)}>
               <PlusIcon /> {t("New conversation")}
             </Button>
@@ -1542,7 +1567,12 @@ export default function ChatPage() {
         </div>
 
         {/* right: chat view */}
-        <div className="bg-card flex min-w-0 flex-col overflow-hidden rounded-lg border">
+        <div
+          className={cn(
+            "min-w-0 flex-col overflow-hidden rounded-lg border bg-card md:flex",
+            mobileListOpen ? "hidden" : "flex",
+          )}
+        >
           {selected ? (
             <ChatView
               key={selected.id}

@@ -65,6 +65,7 @@ import { parseCompanyScopeText } from "@/lib/company-scope";
 import { httpHref } from "@/lib/http-href";
 import { httpStatusTone } from "@/lib/status";
 import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 import { useActiveCompanyID } from "@/stores/company/company-store";
 
@@ -223,6 +224,8 @@ export default function AssetsPage() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: a company change intentionally resets server pagination.
   React.useEffect(() => dispatch({ type: "pagination/pageChanged", page: 0 }), [companyId]);
 
+  React.useEffect(() => refreshOnUIEvents(["assets"], refresh, 10000), [refresh]);
+
   const dslMode = query.trim() !== "";
 
   // Server-side paginated page loader for the active data tab (company tab excluded).
@@ -290,9 +293,11 @@ export default function AssetsPage() {
 
   return (
     <div className="flex h-[calc(100vh-6rem)] min-h-0 flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="workspace-pagebar flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Assets")}</h1>
+          <h1 data-page-title="workspace" className="text-xl font-semibold tracking-tight">
+            {t("Assets")}
+          </h1>
         </div>
         <div className="flex items-center gap-3">
           <span className="text-sm text-muted-foreground tabular-nums">
@@ -319,7 +324,7 @@ export default function AssetsPage() {
         className="flex min-h-0 flex-1 flex-col gap-4"
       >
         <div className="overflow-x-auto overflow-y-hidden">
-          <TabsList variant="default">
+          <TabsList aria-label={t("Assets")} variant="default">
             {TABS.map((t) => (
               <TabsTrigger key={t.key} value={t.key}>
                 <t.icon className="size-3.5" />

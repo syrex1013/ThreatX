@@ -1111,9 +1111,11 @@ export default function LLMPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="workspace-pagebar flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="font-semibold text-xl tracking-tight">LLM</h1>
+          <h1 data-page-title="configuration" className="font-semibold text-xl tracking-tight">
+            LLM
+          </h1>
           <p className="text-muted-foreground text-sm">
             {t(
               "Format / model / rate-limit settings shared by all agents. Click a card to edit it; the starred card is the active profile.",
@@ -1136,7 +1138,7 @@ export default function LLMPage() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab} className="flex-1">
-        <TabsList>
+        <TabsList aria-label={t("LLM")}>
           <TabsTrigger value="profiles">{t("Model profiles")}</TabsTrigger>
           <TabsTrigger value="retry">{t("Retry & backoff")}</TabsTrigger>
         </TabsList>

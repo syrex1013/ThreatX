@@ -9,6 +9,7 @@ import { toast } from "sonner";
 
 import { EngagementFormSheet } from "@/app/(main)/function/engagements/_components/engagement-form";
 import { companyScopeSummary } from "@/app/(main)/function/tasks/page";
+import { PageHeader } from "@/components/page-header";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,6 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { Company, Engagement } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 
 function dateRangeText(engagement: Engagement): string {
   if (!engagement.starts_on && !engagement.ends_on) return "—";
@@ -45,7 +47,7 @@ export default function EngagementsPage() {
   const companiesByID = React.useMemo(() => new Map(companies.map((c) => [c.id, c])), [companies]);
 
   const refresh = React.useCallback(() => {
-    Promise.all([api.engagements(), api.companies()])
+    return Promise.all([api.engagements(), api.companies()])
       .then(([nextEngagements, nextCompanies]) => {
         setEngagements(nextEngagements);
         setCompanies(nextCompanies);
@@ -58,8 +60,10 @@ export default function EngagementsPage() {
   }, []);
 
   React.useEffect(() => {
-    refresh();
+    void refresh();
   }, [refresh]);
+
+  React.useEffect(() => refreshOnUIEvents(["engagements", "assets"], refresh, 5000), [refresh]);
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -73,26 +77,47 @@ export default function EngagementsPage() {
       await api.deleteEngagement(deleting.id);
       toast.success(t("Delete"));
       setDeleting(null);
-      refresh();
+      void refresh();
     } catch (error) {
       toast.error(t("Delete failed: {error}", { error: (error as Error).message }));
     }
   }
 
+  const activeCount = engagements.filter((item) => item.status === "active").length;
+  const archivedCount = engagements.filter((item) => item.status === "archived").length;
+  const totalTasks = engagements.reduce((sum, item) => sum + (item.task_count ?? 0), 0);
+
   return (
-    <div className="flex min-h-0 flex-1 flex-col p-4 lg:p-6">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h1 className="font-semibold text-xl tracking-tight">{t("Engagements")}</h1>
-        <Button
-          size="sm"
-          onClick={() => {
-            setEditing(null);
-            setFormOpen(true);
-          }}
-        >
-          <PlusIcon data-icon="inline-start" />
-          {t("New engagement")}
-        </Button>
+    <div className="flex min-h-0 flex-1 flex-col">
+      <PageHeader
+        title={t("Engagements")}
+        actions={
+          <Button
+            size="sm"
+            onClick={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+          >
+            <PlusIcon data-icon="inline-start" />
+            {t("New engagement")}
+          </Button>
+        }
+      />
+
+      <div className="mb-3 grid gap-3 sm:grid-cols-3">
+        <Card className="px-4 py-3">
+          <p className="text-muted-foreground text-xs">{t("Active")}</p>
+          <p className="font-semibold text-xl tabular-nums">{activeCount}</p>
+        </Card>
+        <Card className="px-4 py-3">
+          <p className="text-muted-foreground text-xs">{t("Archived")}</p>
+          <p className="font-semibold text-xl tabular-nums">{archivedCount}</p>
+        </Card>
+        <Card className="px-4 py-3">
+          <p className="text-muted-foreground text-xs">{t("Total tasks")}</p>
+          <p className="font-semibold text-xl tabular-nums">{totalTasks}</p>
+        </Card>
       </div>
 
       <div className="mb-3 flex items-center gap-2">

@@ -1165,7 +1165,10 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
   // For each worker session (intent), derive the display title from the intent
   // payload summary. Also store the full TaskNode for the hover-JSON tooltip.
   const sessionMeta = React.useMemo(() => {
-    const map = new Map<string, { title: string; label: string; json: unknown; deleted: boolean; deleteReason: string }>();
+    const map = new Map<
+      string,
+      { title: string; label: string; json: unknown; deleted: boolean; deleteReason: string }
+    >();
     for (const node of allIntents) {
       let title = t("Intent {id}", { id: node.id });
       let parsedPayload: unknown = node.payload;

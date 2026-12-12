@@ -2,10 +2,11 @@
 
 import * as React from "react";
 
+import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useSSE } from "@/hooks/use-sse";
 import { t } from "@/i18n";
-import { openSSE } from "@/lib/api";
 import { auth } from "@/lib/auth";
 import { MOCK } from "@/lib/mock/enabled";
 import type { LogLine } from "@/lib/types";
@@ -96,15 +97,14 @@ export default function LogsPage() {
     return min;
   }, [lines]);
 
+  React.useEffect(() => {
+    if (MOCK) setLines(MOCK_LOGS);
+  }, []);
+
   // Live tail via SSE. on connect, replays whatever is in the ring (includes
   // DB-restored history from the last 100 rows written before restart).
-  React.useEffect(() => {
-    if (MOCK) {
-      setLines(MOCK_LOGS);
-      return;
-    }
-    const es = openSSE("/api/logs/stream?since=0");
-    es.onmessage = (e) => {
+  const { state: sseState } = useSSE(MOCK ? null : "/api/logs/stream?since=0", {
+    onMessage: (e) => {
       if (pausedRef.current) return;
       try {
         const l = JSON.parse(e.data) as LogLine;
@@ -112,9 +112,8 @@ export default function LogsPage() {
       } catch {
         /* ignore malformed frame */
       }
-    };
-    return () => es.close();
-  }, []);
+    },
+  });
 
   // Mark "has more" once we have any db_id in view.
   React.useEffect(() => {
@@ -186,15 +185,15 @@ export default function LogsPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t("System logs")}</h1>
-        <p className="text-muted-foreground text-sm">
-          {t("Live backend log stream (planner / worker / database / traffic …)")}
-        </p>
-      </div>
+      <PageHeader
+        title={t("System logs")}
+        description={t("Live backend log stream (planner / worker / database / traffic …)")}
+        live={{ state: MOCK ? "off" : sseState }}
+      />
       <div className="flex flex-1 flex-col gap-4">
         <div className="flex flex-wrap items-center gap-2">
           <Input
+            aria-label={t("Filter (text / tag)…")}
             placeholder={t("Filter (text / tag)…")}
             value={q}
             onChange={(e) => setQ(e.target.value)}
@@ -206,6 +205,7 @@ export default function LogsPage() {
                 key={lv}
                 size="sm"
                 variant={level === lv ? "default" : "outline"}
+                aria-pressed={level === lv}
                 className="min-h-11 h-auto md:h-8"
                 onClick={() => setLevel(lv)}
               >

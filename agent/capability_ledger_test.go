@@ -106,7 +106,7 @@ func TestCapabilityLedgerCreationOverviewStrictRejectionAndUnverifiedGoalBlock(t
 		t.Fatalf("shadow mode must not reject add_intent: %s", shadowRes.Flatten())
 	}
 	SetCapabilityStrictMode(true)
-	strictRes := callGuardTool(t, tsx.addIntent(), `{"summary":"Probe /docs without gains"}`)
+	strictRes := callGuardTool(t, tsx.addIntent(), `{"summary":"Probe /manual without gains"}`)
 	if !strictRes.IsError || !strings.Contains(strictRes.Flatten(), "gains") {
 		t.Fatalf("strict mode must reject add_intent without gains: %s", strictRes.Flatten())
 	}

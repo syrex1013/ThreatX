@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"path/filepath"
@@ -61,6 +62,40 @@ func (s *Server) checkSandboxReady(ctx context.Context) error {
 		return fmt.Errorf("cannot start task: %w (health ok=%v docker=%v)", sandbox.ErrDockerUnavailable, h.OK, h.Docker)
 	}
 	return nil
+}
+
+// ReconcileIdleSandboxes deletes worker/proxy/network resources for every task
+// that is not actively running. Covers leftovers after a crash or an older
+// panel that only Kill'd processes on pause.
+func (s *Server) ReconcileIdleSandboxes(ctx context.Context) {
+	if s.sandboxClient == nil || s.sandboxMode != sandbox.ModeRequired || s.m == nil || s.m.pg == nil {
+		return
+	}
+	pts, err := s.m.pg.ListTasks()
+	if err != nil {
+		log.Printf("[sandbox] reconcile list tasks: %v", err)
+		return
+	}
+	removed := 0
+	for _, pt := range pts {
+		if pt == nil || pt.Status == "running" {
+			continue
+		}
+		id := strconv.FormatInt(pt.ID, 10)
+		dctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+		_, derr := s.sandboxClient.Delete(dctx, id)
+		cancel()
+		if derr != nil && !errors.Is(derr, sandbox.ErrNotFound) {
+			log.Printf("[sandbox] reconcile delete task %s: %v", id, derr)
+			continue
+		}
+		if derr == nil {
+			removed++
+		}
+	}
+	if removed > 0 {
+		log.Printf("[sandbox] reconcile removed idle sandbox resources for %d task(s)", removed)
+	}
 }
 
 // taskSandboxRunInfo builds the per-task sandbox metadata (including scope

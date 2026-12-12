@@ -669,7 +669,9 @@ export default function InterceptPage() {
       <div className="flex items-center gap-2.5">
         <ShieldAlertIcon className="h-5 w-5 shrink-0" />
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Command interception")}</h1>
+          <h1 data-page-title="configuration" className="text-xl font-semibold tracking-tight">
+            {t("Command interception")}
+          </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             {t(
               "Tools are matched against interception rules before execution; unmatched commands can be judged by the model fallback",
@@ -714,7 +716,7 @@ export default function InterceptPage() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab} className="flex-1">
-        <TabsList>
+        <TabsList aria-label={t("Command interception")}>
           <TabsTrigger value="rules">{t("Interception rules")}</TabsTrigger>
           <TabsTrigger value="judge">{t("Model config")}</TabsTrigger>
         </TabsList>

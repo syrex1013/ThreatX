@@ -38,11 +38,13 @@ export default function AssetSyncPage() {
   return (
     <div className="flex flex-col gap-4">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t("Asset sync")}</h1>
+        <h1 data-page-title="workspace" className="text-xl font-semibold tracking-tight">
+          {t("Asset sync")}
+        </h1>
         <p className="text-muted-foreground text-sm">{t("Sync assets into the store from external data sources")}</p>
       </div>
       <Tabs defaultValue="scopesentry">
-        <TabsList>
+        <TabsList aria-label={t("Asset sync")}>
           <TabsTrigger value="scopesentry">ScopeSentry</TabsTrigger>
         </TabsList>
         <TabsContent value="scopesentry" className="mt-4">

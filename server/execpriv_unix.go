@@ -306,6 +306,14 @@ func PrepareExecPrivilege(p *ExecPrivilege, dataDir, keyDir, configPath string) 
 		return fmt.Errorf("prepare the background-task output directory: %w", err)
 	}
 	tasks := filepath.Join(dataDir, "tasks")
+	if keyDir != "" {
+		if err := os.MkdirAll(keyDir, 0o700); err != nil {
+			return fmt.Errorf("create key directory: %w", err)
+		}
+		if err := setDirOwner(keyDir, 0, 0o700); err != nil {
+			return fmt.Errorf("restrict key directory to root: %w", err)
+		}
+	}
 	for _, name := range []string{"jwt.key", "secret.key"} {
 		if keyDir == "" {
 			break

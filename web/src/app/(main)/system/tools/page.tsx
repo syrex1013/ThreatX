@@ -408,9 +408,11 @@ export default function ToolsPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
+      <div className="workspace-pagebar flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Tools")}</h1>
+          <h1 data-page-title="configuration" className="text-xl font-semibold tracking-tight">
+            {t("Tools")}
+          </h1>
           <p className="text-muted-foreground text-sm">
             {t("Descriptions/bindings for system tools, plus custom tools (command/script/http)")}
           </p>
@@ -427,7 +429,7 @@ export default function ToolsPage() {
       </div>
 
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList>
+        <TabsList aria-label={t("Tools")}>
           <TabsTrigger value="system">{t("System tools")}</TabsTrigger>
           <TabsTrigger value="custom">{t("Custom tools")}</TabsTrigger>
         </TabsList>

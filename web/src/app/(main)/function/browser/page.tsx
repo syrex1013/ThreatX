@@ -17,12 +17,14 @@ import {
   XIcon,
 } from "lucide-react";
 
+import { PageHeader } from "@/components/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useSSE } from "@/hooks/use-sse";
 import { t } from "@/i18n";
-import { api, openSSE } from "@/lib/api";
+import { api } from "@/lib/api";
 import { MOCK } from "@/lib/mock/enabled";
 import type { SharedBrowserAction, SharedBrowserInput, SharedBrowserStatus } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -71,7 +73,7 @@ export default function SharedBrowserPage() {
   const [editingAddress, setEditingAddress] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState("");
-  const [connected, setConnected] = React.useState(false);
+  const [streamReady, setStreamReady] = React.useState(false);
 
   const viewRef = React.useRef<HTMLDivElement>(null);
   const imgRef = React.useRef<HTMLImageElement>(null);
@@ -89,41 +91,39 @@ export default function SharedBrowserPage() {
     if (!editingAddress) setAddress(viewedTab?.url ?? "");
   }, [viewedTab?.url, editingAddress]);
 
-  // Live view: status and frame events.
+  // The stream answers 409 when the shared browser is turned off: read the status first.
   React.useEffect(() => {
     if (MOCK) return;
-    let es: ReturnType<typeof openSSE> | null = null;
     let closed = false;
-    const open = () => {
-      es = openSSE("/api/browser/stream");
-      es.onopen = () => setConnected(true);
-      es.onerror = () => setConnected(false); // The stream reconnects by itself.
-      es.onmessage = (e) => {
-        try {
-          const ev = JSON.parse(e.data) as
-            | { type: "status"; status: SharedBrowserStatus }
-            | { type: "frame"; data: string };
-          if (ev.type === "status") setStatus({ ...ev.status, tabs: ev.status.tabs ?? [] });
-          else if (ev.type === "frame") setFrame(ev.data);
-        } catch {
-          /* ignore a malformed event */
-        }
-      };
-    };
-    // The stream answers 409 when the shared browser is turned off: read the status first.
     api
       .browserStatus()
       .then((s) => {
         if (closed) return;
         setStatus(s);
-        if (s.enabled) open();
+        setStreamReady(s.enabled);
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
     return () => {
       closed = true;
-      es?.close();
     };
   }, []);
+
+  const { state: sseState } = useSSE(MOCK || !streamReady ? null : "/api/browser/stream", {
+    onMessage: (e) => {
+      try {
+        const ev = JSON.parse(e.data) as
+          | { type: "status"; status: SharedBrowserStatus }
+          | { type: "frame"; data: string };
+        if (ev.type === "status") {
+          setStatus({ ...ev.status, tabs: ev.status.tabs ?? [] });
+          setStreamReady(ev.status.enabled);
+        } else if (ev.type === "frame") setFrame(ev.data);
+      } catch {
+        /* ignore a malformed event */
+      }
+    },
+  });
+  const connected = sseState === "connected";
 
   const run = React.useCallback(async (fn: () => Promise<SharedBrowserStatus | undefined>) => {
     setBusy(true);
@@ -266,32 +266,32 @@ export default function SharedBrowserPage() {
 
   return (
     <div className="flex flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Shared browser")}</h1>
-          <p className="text-muted-foreground text-sm">
-            {t(
-              "The browser your agents drive. Take over to solve a CAPTCHA, enter a code or sign in, then hand it back; the agent continues in the same tab.",
+      <PageHeader
+        title={t("Shared browser")}
+        description={t(
+          "The browser your agents drive. Take over to solve a CAPTCHA, enter a code or sign in, then hand it back; the agent continues in the same tab.",
+        )}
+        live={
+          streamReady ? { state: connected ? "connected" : "reconnecting" } : { state: status.enabled ? "idle" : "off" }
+        }
+        actions={
+          <div className="flex flex-wrap items-center gap-2">
+            {holder === "operator" && (
+              <Badge className="gap-1 bg-amber-500/15 text-amber-700 dark:text-amber-300">
+                <HandIcon className="size-3" />
+                {t("You have control")}
+              </Badge>
             )}
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          {holder === "operator" && (
-            <Badge className="gap-1 bg-amber-500/15 text-amber-700 dark:text-amber-300">
-              <HandIcon className="size-3" />
-              {t("You have control")}
-            </Badge>
-          )}
-          {holder === "agent" && (
-            <Badge variant="secondary" className="gap-1">
-              <BotIcon className="size-3" />
-              {t("Agent driving: {agent}", { agent: status.agent })}
-            </Badge>
-          )}
-          {holder === "idle" && status.running && <Badge variant="outline">{t("Idle")}</Badge>}
-          {status.running && !connected && <Badge variant="outline">{t("Reconnecting…")}</Badge>}
-        </div>
-      </div>
+            {holder === "agent" && (
+              <Badge variant="secondary" className="gap-1">
+                <BotIcon className="size-3" />
+                {t("Agent driving: {agent}", { agent: status.agent })}
+              </Badge>
+            )}
+            {holder === "idle" && status.running && <Badge variant="outline">{t("Idle")}</Badge>}
+          </div>
+        }
+      />
 
       {!status.enabled && (
         <div className="rounded-lg border p-4 text-sm text-muted-foreground">

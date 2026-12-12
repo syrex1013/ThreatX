@@ -300,6 +300,7 @@ export default function SkillsPage() {
   const [skills, setSkills] = React.useState<SkillItem[]>([]);
   const [agents, setAgents] = React.useState<Agent[]>([]);
   const [selected, setSelected] = React.useState<Selected | null>(null);
+  const [catalogOpen, setCatalogOpen] = React.useState(false);
   const [visibility, setVisibility] = React.useState<Record<string, string[]>>({});
   const [expanded, setExpanded] = React.useState<Set<string>>(new Set());
 
@@ -772,11 +773,15 @@ export default function SkillsPage() {
             isSelected ? "bg-accent text-accent-foreground" : "hover:bg-muted",
           )}
           style={{ paddingLeft: baseIndent + 16 }}
-          onClick={() => setSelected({ skill, path: node.path })}
+          onClick={() => {
+            setSelected({ skill, path: node.path });
+            setCatalogOpen(false);
+          }}
           onKeyDown={(e) => {
             if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
             e.preventDefault();
             setSelected({ skill, path: node.path });
+            setCatalogOpen(false);
           }}
         >
           <FileTextIcon className="size-3.5 shrink-0 text-muted-foreground" />
@@ -813,7 +818,9 @@ export default function SkillsPage() {
     <div data-content-padding="false" className="flex flex-1 flex-col overflow-hidden">
       <div className="flex items-center gap-3 border-b px-4 py-2.5 lg:px-6">
         <div className="flex flex-col gap-0.5">
-          <h1 className="text-sm font-semibold leading-tight">{t("Skill")}</h1>
+          <h1 data-page-title="compact" className="text-sm font-semibold leading-tight">
+            {t("Skill")}
+          </h1>
           <p className="text-muted-foreground text-xs">
             {t("Skill library · agentskills.io spec · visibility granted per agent")}
           </p>
@@ -850,9 +857,26 @@ export default function SkillsPage() {
           </Popover>
         )}
       </div>
-      <div className="flex flex-1 overflow-hidden">
-        {/* ── left file tree ── */}
-        <div className="flex w-64 shrink-0 flex-col border-r">
+      <div className="border-b px-4 py-2 md:hidden">
+        <Button
+          size="sm"
+          variant="outline"
+          aria-expanded={catalogOpen}
+          aria-controls="skills-catalog"
+          onClick={() => setCatalogOpen((open) => !open)}
+        >
+          {t("Skill library")}
+        </Button>
+      </div>
+      <div className="flex min-w-0 flex-1 overflow-hidden">
+        {/* File tree */}
+        <div
+          id="skills-catalog"
+          className={cn(
+            "min-w-0 flex-col border-r md:flex md:w-64 md:shrink-0",
+            catalogOpen ? "flex w-full" : "hidden",
+          )}
+        >
           <div className="flex flex-col gap-2 border-b p-2">
             <Button size="sm" variant="outline" className="w-full" onClick={() => setNewOpen(true)}>
               <PlusIcon className="size-3.5" />
@@ -901,12 +925,14 @@ export default function SkillsPage() {
                       onClick={() => {
                         toggleExpanded(s.name);
                         setSelected({ skill: s.name, path: null });
+                        setCatalogOpen(false);
                       }}
                       onKeyDown={(e) => {
                         if (e.target !== e.currentTarget || (e.key !== "Enter" && e.key !== " ")) return;
                         e.preventDefault();
                         toggleExpanded(s.name);
                         setSelected({ skill: s.name, path: null });
+                        setCatalogOpen(false);
                       }}
                     >
                       <ChevronRightIcon
@@ -997,7 +1023,7 @@ export default function SkillsPage() {
         </div>
 
         {/* ── right panel ── */}
-        <div className="flex flex-1 flex-col overflow-auto p-4">
+        <div className={cn("min-w-0 flex-1 flex-col overflow-auto p-4 md:flex", catalogOpen ? "hidden" : "flex")}>
           {!selected && (
             <SkillsOverview
               skills={skills}
@@ -1225,7 +1251,7 @@ export default function SkillsPage() {
             <SheetTitle>{t("Create skill")}</SheetTitle>
           </SheetHeader>
           <Tabs defaultValue="basic" className="flex min-h-0 flex-1 flex-col">
-            <TabsList className="mx-4 mt-3 shrink-0 justify-start">
+            <TabsList aria-label={t("Skill")} className="mx-4 mt-3 shrink-0 justify-start">
               <TabsTrigger value="basic">{t("Basics")}</TabsTrigger>
               <TabsTrigger value="mcp">
                 {t("Linked MCP")}

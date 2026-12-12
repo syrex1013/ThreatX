@@ -422,11 +422,46 @@ export interface Engagement {
   description: string;
   status: EngagementStatus;
   hackerone_username: string;
+  bug_bounty: boolean;
+  program_url: string;
+  program_platform: string;
+  bugcrowd_username: string;
+  program_guidelines: string;
+  program_hosts: string[];
+  program_fetched_at?: string;
+  program_fetch_error: string;
   starts_on?: string;
   ends_on?: string;
   company_ids: number[];
   task_count: number;
   company_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type ReportScopeKind = "task" | "engagement";
+export type ReportStatus = "draft" | "final";
+export interface Report {
+  id: number;
+  title: string;
+  scope_kind: ReportScopeKind;
+  task_id?: number;
+  engagement_id?: number;
+  status: ReportStatus;
+  target_name: string;
+  client_name: string;
+  tester_name: string;
+  tester_email: string;
+  scope_urls: string;
+  auth_note: string;
+  methodology: string;
+  report_date?: string;
+  planning_text: string;
+  execution_text: string;
+  reporting_text: string;
+  additional_notes: string;
+  finding_ids: number[];
+  finding_count: number;
   created_at: string;
   updated_at: string;
 }
@@ -533,6 +568,12 @@ export interface Finding {
   verification_note?: string; // why the status was reached; empty when verified
   counterevidence?: string; // what was tested and did not work; optional, omitted when empty
   confidence_rationale?: string; // why the conclusion holds; optional, omitted when empty
+  cvss_score?: number | null;
+  asvs?: string;
+  exploitation_conditions?: string;
+  exploitation_results?: string;
+  refs?: string;
+  remediation?: string;
   id: string;
   finding_id?: string; // row id in the standalone findings table, the handle for status updates (may be missing for old in-task nodes)
   vulnclass: string;

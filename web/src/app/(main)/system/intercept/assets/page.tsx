@@ -186,7 +186,9 @@ export default function AssetInterceptPage() {
       <div className="flex items-center gap-2.5">
         <BanIcon className="h-5 w-5 shrink-0" />
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Asset interception")}</h1>
+          <h1 data-page-title="configuration" className="text-xl font-semibold tracking-tight">
+            {t("Asset interception")}
+          </h1>
           <p className="text-sm text-muted-foreground mt-0.5">
             {t(
               "Global asset blocklist: matching domains / IPs / URLs / networks are intercepted; no operations run against them",

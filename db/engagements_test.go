@@ -34,15 +34,11 @@ func TestEngagementCreateGetListUpdateCompaniesDeleteAssign(t *testing.T) {
 
 	starts := "2026-01-01"
 	ends := "2026-03-31"
-	e, err := es.CreateEngagement(
-		fmt.Sprintf("Acme Q1 %d", stamp),
-		"desc",
-		"",
-		"acme_researcher",
-		&starts,
-		&ends,
-		[]int64{c1, c1, c2},
-	)
+	e, err := es.CreateEngagement(EngagementInput{
+		Name: fmt.Sprintf("Acme Q1 %d", stamp), Description: "desc", HackerOneUsername: "acme_researcher",
+		BugBounty: true, ProgramURL: "https://hackerone.com/acme", BugcrowdUsername: "acme_bc",
+		StartsOn: &starts, EndsOn: &ends, CompanyIDs: []int64{c1, c1, c2},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,6 +54,12 @@ func TestEngagementCreateGetListUpdateCompaniesDeleteAssign(t *testing.T) {
 	}
 	if e.HackerOneUsername != "acme_researcher" {
 		t.Fatalf("hackerone_username=%q want acme_researcher", e.HackerOneUsername)
+	}
+	if !e.BugBounty || e.ProgramPlatform != "hackerone" || e.BugcrowdUsername != "acme_bc" || e.ProgramURL != "https://hackerone.com/acme" {
+		t.Fatalf("bugbounty fields: %+v", e)
+	}
+	if e.ProgramHosts == nil {
+		t.Fatal("program_hosts nil want []")
 	}
 
 	got, err := es.GetEngagement(e.ID)
@@ -103,7 +105,7 @@ func TestEngagementCreateGetListUpdateCompaniesDeleteAssign(t *testing.T) {
 		t.Fatal("list company_ids is nil")
 	}
 
-	updated, err := es.UpdateEngagement(e.ID, "Renamed", "new desc", "archived", "acme_researcher", &starts, &ends)
+	updated, err := es.UpdateEngagement(e.ID, EngagementInput{Name: "Renamed", Description: "new desc", Status: "archived", HackerOneUsername: "acme_researcher", BugBounty: true, ProgramURL: "https://hackerone.com/acme", BugcrowdUsername: "acme_bc", StartsOn: &starts, EndsOn: &ends})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +124,7 @@ func TestEngagementCreateGetListUpdateCompaniesDeleteAssign(t *testing.T) {
 		t.Fatalf("set companies=%v want [%d]", replaced.CompanyIDs, c2)
 	}
 
-	eB, err := es.CreateEngagement(fmt.Sprintf("Move Target %d", stamp), "", "active", "", nil, nil, nil)
+	eB, err := es.CreateEngagement(EngagementInput{Name: fmt.Sprintf("Move Target %d", stamp), Status: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,24 +178,30 @@ func TestEngagementValidationAndMissing(t *testing.T) {
 	defer d.Close()
 	es := d.Engagements()
 
-	if _, err := es.CreateEngagement("  ", "", "active", "", nil, nil, nil); !errors.Is(err, ErrEngagementInvalid) {
+	if _, err := es.CreateEngagement(EngagementInput{Name: "  ", Status: "active"}); !errors.Is(err, ErrEngagementInvalid) {
 		t.Fatalf("empty name err=%v", err)
 	}
-	if _, err := es.CreateEngagement("x", "", "nope", "", nil, nil, nil); !errors.Is(err, ErrEngagementInvalid) {
+	if _, err := es.CreateEngagement(EngagementInput{Name: "x", Status: "nope"}); !errors.Is(err, ErrEngagementInvalid) {
 		t.Fatalf("bad status err=%v", err)
 	}
 	starts := "2026-03-01"
 	ends := "2026-01-01"
-	if _, err := es.CreateEngagement("x", "", "active", "", &starts, &ends, nil); !errors.Is(err, ErrEngagementInvalid) {
+	if _, err := es.CreateEngagement(EngagementInput{Name: "x", Status: "active", StartsOn: &starts, EndsOn: &ends}); !errors.Is(err, ErrEngagementInvalid) {
 		t.Fatalf("ends<starts err=%v", err)
 	}
-	if _, err := es.CreateEngagement("x", "", "active", "bad name!", nil, nil, nil); !errors.Is(err, ErrEngagementInvalid) {
+	if _, err := es.CreateEngagement(EngagementInput{Name: "x", Status: "active", HackerOneUsername: "bad name!"}); !errors.Is(err, ErrEngagementInvalid) {
 		t.Fatalf("bad hackerone username err=%v", err)
 	}
-	if _, err := es.CreateEngagement("x", "", "active", "", nil, nil, []int64{999999999}); !errors.Is(err, ErrEngagementInvalid) {
+	if _, err := es.CreateEngagement(EngagementInput{Name: "x", Status: "active", BugcrowdUsername: "bad name!"}); !errors.Is(err, ErrEngagementInvalid) {
+		t.Fatalf("bad bugcrowd username err=%v", err)
+	}
+	if _, err := es.CreateEngagement(EngagementInput{Name: "x", Status: "active", BugBounty: true}); !errors.Is(err, ErrEngagementInvalid) {
+		t.Fatalf("bugbounty without url err=%v", err)
+	}
+	if _, err := es.CreateEngagement(EngagementInput{Name: "x", Status: "active", CompanyIDs: []int64{999999999}}); !errors.Is(err, ErrEngagementInvalid) {
 		t.Fatalf("bogus company err=%v", err)
 	}
-	if _, err := es.UpdateEngagement(999999999, "x", "", "active", "", nil, nil); !errors.Is(err, ErrEngagementNotFound) {
+	if _, err := es.UpdateEngagement(999999999, EngagementInput{Name: "x", Status: "active"}); !errors.Is(err, ErrEngagementNotFound) {
 		t.Fatalf("update missing err=%v", err)
 	}
 	if _, err := es.SetEngagementCompanies(999999999, nil); !errors.Is(err, ErrEngagementNotFound) {
@@ -204,5 +212,69 @@ func TestEngagementValidationAndMissing(t *testing.T) {
 	}
 	if _, err := es.AssignTasks(999999999, []int64{1}); !errors.Is(err, ErrEngagementNotFound) {
 		t.Fatalf("assign missing engagement err=%v", err)
+	}
+}
+
+func TestNormalizeProgramURL(t *testing.T) {
+	ok := map[string]string{
+		"https://hackerone.com/acme": "hackerone", "https://www.bugcrowd.com/p": "bugcrowd",
+		"https://bugcrowd.com/x": "bugcrowd", "https://sub.hackerone.com/x": "hackerone",
+	}
+	for raw, want := range ok {
+		gotURL, gotPlatform, err := NormalizeProgramURL(raw)
+		if err != nil || gotURL != raw || gotPlatform != want {
+			t.Fatalf("%q => (%q,%q,%v) want platform %q", raw, gotURL, gotPlatform, err, want)
+		}
+	}
+	if u, p, err := NormalizeProgramURL("  "); u != "" || p != "" || err != nil {
+		t.Fatalf("empty => (%q,%q,%v)", u, p, err)
+	}
+	for _, raw := range []string{
+		"https://bugcrowd.com.evil.com", "https://evilbugcrowd.com", "http://hackerone.com/x",
+		"https://user@hackerone.com/x", "https://hackerone.com.evil.com",
+	} {
+		if _, _, err := NormalizeProgramURL(raw); !errors.Is(err, ErrEngagementInvalid) {
+			t.Fatalf("%q err=%v want ErrEngagementInvalid", raw, err)
+		}
+	}
+}
+
+func TestEngagementProgramFetchKeeper(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	defer d.Close()
+	es := d.Engagements()
+	stamp := time.Now().UnixNano()
+	e, err := es.CreateEngagement(EngagementInput{Name: fmt.Sprintf("BB Keeper %d", stamp), Status: "active", BugBounty: true, ProgramURL: "https://bugcrowd.com/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanupEngagement(d, e.ID)
+	if err := es.SetEngagementProgramFetch(e.ID, "guidelines text", []string{"a.example.com"}, "2026-01-01T00:00:00Z", ""); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := es.GetEngagement(e.ID)
+	if got.ProgramGuidelines != "guidelines text" || len(got.ProgramHosts) != 1 || got.ProgramHosts[0] != "a.example.com" || got.ProgramFetchedAt == nil {
+		t.Fatalf("after fetch: %+v", got)
+	}
+	if err := es.SetEngagementProgramFetch(e.ID, "", nil, "2026-01-02T00:00:00Z", "boom"); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = es.GetEngagement(e.ID)
+	if got.ProgramGuidelines != "guidelines text" || len(got.ProgramHosts) != 1 || got.ProgramFetchError != "boom" {
+		t.Fatalf("keeper failed: %+v", got)
+	}
+	if err := es.SetEngagementProgramFetch(999999999, "g", []string{}, "2026-01-01T00:00:00Z", ""); !errors.Is(err, ErrEngagementNotFound) {
+		t.Fatalf("missing fetch err=%v", err)
+	}
+	// Toggling off retains stored program data.
+	off, err := es.UpdateEngagement(e.ID, EngagementInput{Name: e.Name, Status: "active", BugBounty: false, ProgramURL: "https://bugcrowd.com/p"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if off.BugBounty || off.ProgramGuidelines != "guidelines text" || len(off.ProgramHosts) != 1 {
+		t.Fatalf("toggle off lost data: %+v", off)
 	}
 }

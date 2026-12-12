@@ -299,7 +299,9 @@ export default function SystemSettingsPage() {
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
       <div>
-        <h1 className="text-xl font-semibold tracking-tight">{t("System settings")}</h1>
+        <h1 data-page-title="configuration" className="text-xl font-semibold tracking-tight">
+          {t("System settings")}
+        </h1>
         <p className="text-muted-foreground text-sm">{t("Global runtime switches")}</p>
       </div>
 
@@ -308,7 +310,7 @@ export default function SystemSettingsPage() {
           would stretch the row to the tallest card and leave blank space beside the others, while columns
           balance-fill by content height. Card spacing uses mb rather than gap — in a multi-column layout
           column-gap only covers the gaps between columns; row spacing must come from the children. */}
-      <div className="columns-1 gap-4 md:gap-6 lg:columns-2">
+      <div className="workspace-settings-grid columns-1 gap-4 md:gap-6 xl:columns-2">
         <Card className="mb-4 break-inside-avoid md:mb-6">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">

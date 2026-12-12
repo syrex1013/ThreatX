@@ -277,6 +277,12 @@ func run() int {
 	}
 
 	srv := server.New(ctx, mgr, skillDir, *dataDir, keyDir, server.WithSecretScrub(), server.WithTrustedProxies(trusted), server.WithExecPrivilege(priv), server.WithIsolationStatus(isolation), server.WithSharedBrowser(*sharedBrowser), server.WithSharedBrowserLockTimeout(*sharedBrowserLockTimeout), server.WithSandbox(sandboxClient, sandboxCfg.Mode))
+	// Drop idle worker/proxy containers left by pause/crash before accepting work.
+	{
+		rctx, rcancel := context.WithTimeout(ctx, 2*time.Minute)
+		srv.ReconcileIdleSandboxes(rctx)
+		rcancel()
+	}
 	// ReadTimeout bounds how long the request headers and body may take to arrive.
 	// It does not limit how long a handler runs, so an event stream stays open.
 	// WriteTimeout is left unset: a write deadline would cut that stream.

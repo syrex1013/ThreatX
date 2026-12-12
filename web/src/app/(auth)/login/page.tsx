@@ -6,7 +6,9 @@ import { useRouter } from "next/navigation";
 
 import { AlertTriangle, ShieldCheck } from "lucide-react";
 
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -96,28 +98,21 @@ export default function LoginPage() {
   const [agreeBefore, agreeAfter = ""] = t("I have read and agree to {terms}").split("{terms}");
 
   return (
-    <div className="flex h-dvh">
-      {/* Left panel */}
-      <div className="hidden flex-col items-center justify-center bg-primary p-12 text-center lg:flex lg:w-1/3">
-        <div className="relative flex items-center justify-center">
-          <div className="absolute size-80 rounded-full border border-primary-foreground/10" />
-          <div className="absolute size-60 rounded-full border border-primary-foreground/15" />
-          <div className="absolute size-40 rounded-full border border-primary-foreground/20" />
+    <div className="auth-screen flex min-h-dvh items-center justify-center bg-background p-5 sm:p-8">
+      <a className="workspace-skip" href="#auth-content">
+        {t("Skip to content")}
+      </a>
+      <Card className="auth-card w-full max-w-md">
+        <CardHeader className="gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="ThreatX" width={160} height={160} className="relative brightness-0 invert" />
-        </div>
-      </div>
-
-      {/* Right panel */}
-      <div className="flex w-full items-center justify-center bg-background p-8 lg:w-2/3">
-        <div className="w-full max-w-md space-y-10 py-24 lg:py-32">
-          <div className="space-y-4 text-center">
-            <h2 className="text-2xl font-medium tracking-tight">{t("Sign in")}</h2>
-            <p className="mx-auto max-w-xl text-muted-foreground">
-              {t("Welcome back — enter your password to continue using ThreatX")}
-            </p>
-          </div>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mb-1 size-11" />
+          <h1 data-page-title="entry" className="text-3xl font-semibold tracking-tight">
+            {t("Sign in")}
+          </h1>
+          <CardDescription>{t("Welcome back — enter your password to continue using ThreatX")}</CardDescription>
+        </CardHeader>
+        <CardContent>
+          <form id="auth-content" tabIndex={-1} onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="username">{t("Username")}</Label>
               <Input id="username" value="administrator" readOnly className="bg-muted text-muted-foreground" />
@@ -130,18 +125,22 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={t("Enter your password")}
-                autoFocus
                 autoComplete="current-password"
               />
             </div>
             <div className="flex items-start gap-2">
               <Checkbox
                 id="agree-terms"
+                aria-labelledby="agree-terms-label"
                 checked={agreed}
                 onCheckedChange={(v) => setAgreed(v === true)}
                 className="mt-0.5"
               />
-              <Label htmlFor="agree-terms" className="text-sm font-normal leading-relaxed text-muted-foreground">
+              <Label
+                id="agree-terms-label"
+                htmlFor="agree-terms"
+                className="text-sm font-normal leading-relaxed text-muted-foreground"
+              >
                 {agreeBefore}
                 <button
                   type="button"
@@ -153,13 +152,17 @@ export default function LoginPage() {
                 {agreeAfter}
               </Label>
             </div>
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
             <Button type="submit" className="w-full" disabled={loading || !password || !agreed}>
               {loading ? t("Signing in...") : t("Sign in")}
             </Button>
           </form>
-        </div>
-      </div>
+        </CardContent>
+      </Card>
 
       <Dialog open={termsOpen} onOpenChange={setTermsOpen}>
         <DialogContent className="gap-0 p-0 sm:max-w-2xl">

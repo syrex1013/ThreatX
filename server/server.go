@@ -47,9 +47,10 @@ var BuildVersion = "dev"
 // Server exposes the ARTEX backend over a JSON HTTP API for the shadcn/ui
 // frontend.
 type Server struct {
-	m      *Manager
-	engine *Engine
-	ctx    context.Context
+	uiEvents uiEvents
+	m        *Manager
+	engine   *Engine
+	ctx      context.Context
 
 	skillDir string // root directory for skill subdirectories
 	jwtKey   []byte // HS256 signing key loaded from / generated into keyDir/jwt.key
@@ -365,6 +366,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	go s.reconcileConcurrency()
 	s.startTaskArchiveWorker()
 	s.wireInterceptReviewer() // LLM fallback approval: commands that hit no interception rule go to the model for judgment
+	if m != nil && m.pg != nil {
+		go s.uiEvents.listen(ctx, m.pg.DB)
+	}
 	return s
 }
 
@@ -822,6 +826,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/logs", s.getLogs)
 	mux.HandleFunc("GET /api/logs/history", s.getLogsHistory)
 	mux.HandleFunc("GET /api/logs/stream", s.streamLogs)
+	mux.HandleFunc("GET /api/ui/events", s.streamUIEvents)
 
 	mux.HandleFunc("GET /api/tasks", s.listTasks)
 	mux.HandleFunc("POST /api/tasks", s.createTask)
@@ -924,6 +929,14 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/engagements/{id}/companies", s.setEngagementCompanies)
 	mux.HandleFunc("POST /api/engagements/{id}/tasks", s.assignEngagementTasks)
 	mux.HandleFunc("DELETE /api/engagements/{id}/tasks/{taskId}", s.unassignEngagementTask)
+	mux.HandleFunc("POST /api/engagements/{id}/program/refetch", s.refetchEngagementProgram)
+	mux.HandleFunc("GET /api/reports", s.listReports)
+	mux.HandleFunc("POST /api/reports", s.createReport)
+	mux.HandleFunc("GET /api/reports/candidates", s.reportCandidates)
+	mux.HandleFunc("GET /api/reports/{id}", s.getReportDetail)
+	mux.HandleFunc("PATCH /api/reports/{id}", s.updateReport)
+	mux.HandleFunc("DELETE /api/reports/{id}", s.deleteReport)
+	mux.HandleFunc("GET /api/reports/{id}/markdown", s.reportMarkdown)
 
 	mux.HandleFunc("GET /api/exploration/frontier", s.frontier)
 	mux.HandleFunc("GET /api/exploration/findings", s.findings)
@@ -1464,8 +1477,8 @@ func (s *Server) control(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err.Error())
 		return
 	}
-	if req.Action != "pause" && req.Action != "resume" && req.Action != "resume_planning" {
-		writeErr(w, 400, "action must be pause|resume|resume_planning")
+	if req.Action != "pause" && req.Action != "resume" && req.Action != "resume_planning" && req.Action != "retry" {
+		writeErr(w, 400, "action must be pause|resume|resume_planning|retry")
 		return
 	}
 	result, err := s.applyTaskControl(t, req.Action)
@@ -2065,6 +2078,15 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 			}); err != nil {
 				writeErr(w, 400, "invalid credential for "+c.Domain+": "+err.Error())
 				return
+			}
+		}
+	}
+	if req.EngagementID != nil {
+		if es := s.engagementStore(); es != nil {
+			if eng, gerr := es.GetEngagement(*req.EngagementID); gerr == nil && eng != nil {
+				if taskNum, perr := strconv.ParseInt(t.ID, 10, 64); perr == nil {
+					s.seedBugBountyCredentialsForTask(r.Context(), taskNum, eng)
+				}
 			}
 		}
 	}
@@ -2849,18 +2871,24 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Status      *string `json:"status"`
-		ReportState *string `json:"report_state"`
-		Severity    *string `json:"severity"`
-		Name        *string `json:"name"`
-		VulnClass   *string `json:"vulnclass"`
+		Status                 *string  `json:"status"`
+		ReportState            *string  `json:"report_state"`
+		Severity               *string  `json:"severity"`
+		Name                   *string  `json:"name"`
+		VulnClass              *string  `json:"vulnclass"`
+		CvssScore              *float64 `json:"cvss_score"`
+		Asvs                   *string  `json:"asvs"`
+		ExploitationConditions *string  `json:"exploitation_conditions"`
+		ExploitationResults    *string  `json:"exploitation_results"`
+		Refs                   *string  `json:"refs"`
+		Remediation            *string  `json:"remediation"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
-	if body.Status == nil && body.ReportState == nil && body.Severity == nil && body.Name == nil && body.VulnClass == nil {
-		writeErr(w, 400, "nothing to update: provide status/severity/name/vulnclass/report_state")
+	if body.Status == nil && body.ReportState == nil && body.Severity == nil && body.Name == nil && body.VulnClass == nil && body.CvssScore == nil && body.Asvs == nil && body.ExploitationConditions == nil && body.ExploitationResults == nil && body.Refs == nil && body.Remediation == nil {
+		writeErr(w, 400, "nothing to update: provide status/severity/name/vulnclass/report_state/cvss_score/asvs/exploitation_conditions/exploitation_results/refs/remediation")
 		return
 	}
 	if body.Status != nil {
@@ -2927,6 +2955,46 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.VulnClass != nil {
 		n, err := s.m.pg.SetFindingVulnClass(id, strings.TrimSpace(*body.VulnClass))
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if n == 0 {
+			writeErr(w, 404, "finding not found")
+			return
+		}
+	}
+	if body.CvssScore != nil || body.Asvs != nil || body.ExploitationConditions != nil || body.ExploitationResults != nil || body.Refs != nil || body.Remediation != nil {
+		if body.CvssScore != nil && (*body.CvssScore < 0 || *body.CvssScore > 10) {
+			writeErr(w, 400, "bad cvss_score")
+			return
+		}
+		for _, sp := range []*string{body.Asvs, body.ExploitationConditions, body.ExploitationResults, body.Refs, body.Remediation} {
+			if sp != nil && len([]rune(*sp)) > 20000 {
+				writeErr(w, 400, "field too long")
+				return
+			}
+		}
+		cur, err := s.m.pg.GetFinding(id)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if cur == nil {
+			writeErr(w, 404, "finding not found")
+			return
+		}
+		cvss := cur.CvssScore
+		if body.CvssScore != nil {
+			cvss = body.CvssScore
+		}
+		pick := func(curVal string, p *string) string {
+			if p != nil {
+				return *p
+			}
+			return curVal
+		}
+		n, err := s.m.pg.SetFindingTemplateFields(id, cvss, pick(cur.Asvs, body.Asvs), pick(cur.ExploitationConditions, body.ExploitationConditions), pick(cur.ExploitationResults, body.ExploitationResults), pick(cur.Refs, body.Refs), pick(cur.Remediation, body.Remediation))
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return

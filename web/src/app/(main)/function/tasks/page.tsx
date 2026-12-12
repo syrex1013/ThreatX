@@ -34,6 +34,7 @@ import {
   PinOffIcon,
   PlayIcon,
   PlusIcon,
+  RotateCcwIcon,
   SaveIcon,
   SearchIcon,
   SlidersHorizontalIcon,
@@ -47,6 +48,7 @@ import {
 import { toast } from "sonner";
 
 import { AssetInterceptRulesEditor } from "@/components/asset-intercept-rules-editor";
+import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { TablePagination } from "@/components/table-pagination";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
@@ -142,6 +144,7 @@ import type {
   TaskCredentialInput,
   TaskStatus,
 } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 import { useActiveCompanyID } from "@/stores/company/company-store";
 
@@ -239,15 +242,47 @@ const STATUS_OPTIONS: { value: TaskStatus; label: string }[] = [
 const UNCATEGORIZED_VALUE = "uncategorized";
 
 // Pausable = non-terminal and not paused, matching the backend's applyTaskControlWithCause gating
-// (done/failed/timeout are terminal); only paused can be resumed. The inline buttons and the bulk controls share this check,
-// so the two sides can never disagree about one being clickable and the other not.
+// (done/failed/timeout are terminal); paused resumes, failed/timeout retries. The inline buttons and
+// the bulk controls share this check, so the two sides can never disagree about one being clickable.
 const PAUSABLE_STATUSES = new Set<TaskStatus>(["created", "queued", "running"]);
+const RETRYABLE_STATUSES = new Set<TaskStatus>(["failed", "timeout"]);
 const ARCHIVABLE_STATUSES = new Set<TaskStatus>(["paused", "done", "failed", "timeout"]);
 
-function taskControlAction(status: TaskStatus): "pause" | "resume" | null {
+type TaskControlAction = "pause" | "resume" | "retry";
+
+function taskControlAction(status: TaskStatus): TaskControlAction | null {
   if (status === "paused") return "resume";
+  if (RETRYABLE_STATUSES.has(status)) return "retry";
   if (PAUSABLE_STATUSES.has(status)) return "pause";
   return null;
+}
+
+function controlSuccessMessage(action: TaskControlAction, id: string, queued: boolean): string {
+  if (action === "pause") return t("Task #{id} paused", { id });
+  if (action === "retry") return queued ? t("Task #{id} retried, queued", { id }) : t("Task #{id} retried", { id });
+  return queued ? t("Task #{id} resumed, queued", { id }) : t("Task #{id} resumed", { id });
+}
+
+function controlFailureMessage(action: TaskControlAction, error: string): string {
+  if (action === "pause") return t("Pause failed: {error}", { error });
+  if (action === "retry") return t("Retry failed: {error}", { error });
+  return t("Resume failed: {error}", { error });
+}
+
+function batchSuccessMessage(action: TaskControlAction, count: number, queued: boolean): string {
+  if (action === "pause") return t("Paused {count} tasks", { count });
+  if (action === "retry") {
+    return queued
+      ? t("Retried {count} tasks, some tasks were queued", { count })
+      : t("Retried {count} tasks", { count });
+  }
+  return queued ? t("Resumed {count} tasks, some tasks were queued", { count }) : t("Resumed {count} tasks", { count });
+}
+
+function batchFailureMessage(action: TaskControlAction, error: string): string {
+  if (action === "pause") return t("Bulk pause failed: {error}", { error });
+  if (action === "retry") return t("Bulk retry failed: {error}", { error });
+  return t("Bulk resume failed: {error}", { error });
 }
 
 type TaskSortField = "id" | "created" | "duration" | "status";
@@ -364,7 +399,7 @@ export default function TasksPage() {
   const [page, setPage] = React.useState(1);
   const [pageSize, setPageSize] = React.useState(20);
   const [nowSec, setNowSec] = React.useState(() => Math.floor(Date.now() / 1000));
-  const [batchControlling, setBatchControlling] = React.useState<"pause" | "resume" | null>(null);
+  const [batchControlling, setBatchControlling] = React.useState<TaskControlAction | null>(null);
   const [movingCategory, setMovingCategory] = React.useState(false);
 
   React.useEffect(() => {
@@ -526,7 +561,7 @@ export default function TasksPage() {
   React.useEffect(() => {
     load();
     loadCategories();
-    const stopPolling = setVisibleInterval(load, POLL_MS);
+    const stopPolling = refreshOnUIEvents(["tasks"], load, POLL_MS);
     return stopPolling;
   }, [load, loadCategories]);
 
@@ -594,22 +629,12 @@ export default function TasksPage() {
   // "check first, then click bulk" detour. Clearing lastRef lets the next poll be accepted even with an identical payload; otherwise the state
   // write-back would be swallowed by dedup and the button would look unresponsive.
   const controlTask = React.useCallback(
-    async (id: string, action: "pause" | "resume") => {
+    async (id: string, action: TaskControlAction) => {
       try {
         const result = await api.controlTask(id, action);
-        toast.success(
-          action === "pause"
-            ? t("Task #{id} paused", { id })
-            : result.queued
-              ? t("Task #{id} resumed, queued", { id })
-              : t("Task #{id} resumed", { id }),
-        );
+        toast.success(controlSuccessMessage(action, id, result.queued));
       } catch (e) {
-        toast.error(
-          action === "pause"
-            ? t("Pause failed: {error}", { error: (e as Error).message })
-            : t("Resume failed: {error}", { error: (e as Error).message }),
-        );
+        toast.error(controlFailureMessage(action, (e as Error).message));
       } finally {
         // Refresh regardless of outcome: failures usually mean the state changed, and re-fetching restores the right button shape.
         lastRef.current = Number.NaN;
@@ -750,6 +775,10 @@ export default function TasksPage() {
     () => selectedTasks.filter((task) => taskControlAction(task.status) === "resume").map((task) => task.id),
     [selectedTasks],
   );
+  const retryableTaskIDs = React.useMemo(
+    () => selectedTasks.filter((task) => taskControlAction(task.status) === "retry").map((task) => task.id),
+    [selectedTasks],
+  );
   const archivableTaskIDs = React.useMemo(
     () => selectedTasks.filter((task) => ARCHIVABLE_STATUSES.has(task.status) && !task.queued).map((task) => task.id),
     [selectedTasks],
@@ -779,7 +808,7 @@ export default function TasksPage() {
   }, [archivableTaskIDs, load, setActiveTab]);
 
   const controlSelectedTasks = React.useCallback(
-    async (action: "pause" | "resume", ids: string[]) => {
+    async (action: TaskControlAction, ids: string[]) => {
       if (ids.length === 0 || batchControlling) return;
       if (ids.length > 100) {
         toast.error(t("You can control at most 100 tasks at once"));
@@ -792,11 +821,11 @@ export default function TasksPage() {
         const failed = result.items.filter((item) => !item.ok);
         if (succeeded.length > 0) {
           toast.success(
-            action === "pause"
-              ? t("Paused {count} tasks", { count: succeeded.length })
-              : succeeded.some((item) => item.queued)
-                ? t("Resumed {count} tasks, some tasks were queued", { count: succeeded.length })
-                : t("Resumed {count} tasks", { count: succeeded.length }),
+            batchSuccessMessage(
+              action,
+              succeeded.length,
+              succeeded.some((item) => item.queued),
+            ),
           );
         }
         if (failed.length > 0) {
@@ -813,11 +842,7 @@ export default function TasksPage() {
         lastRef.current = Number.NaN;
         load();
       } catch (error) {
-        toast.error(
-          action === "pause"
-            ? t("Bulk pause failed: {error}", { error: (error as Error).message })
-            : t("Bulk resume failed: {error}", { error: (error as Error).message }),
-        );
+        toast.error(batchFailureMessage(action, (error as Error).message));
       } finally {
         setBatchControlling(null);
       }
@@ -866,243 +891,266 @@ export default function TasksPage() {
   );
 
   return (
-    <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
-      <TabsList className="mx-4 lg:mx-6">
-        <TabsTrigger value="current">{t("Current tasks")}</TabsTrigger>
-        <TabsTrigger value="archived">{t("Archived")}</TabsTrigger>
-      </TabsList>
-      <TabsContent value="current">
-        <Card>
-          <CardContent className="flex flex-col gap-4 px-0 pt-6">
-            <div className="flex flex-wrap items-center gap-2 px-4 lg:px-6">
-              <div className="relative w-full sm:max-w-xs">
-                <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-                <Input
-                  placeholder={t("Search description / goal / ID")}
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  className="pl-8"
-                />
-                {query && (
-                  <button
-                    type="button"
-                    onClick={() => setQuery("")}
-                    aria-label={t("Clear search")}
-                    className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                  >
-                    <XIcon className="size-4" />
-                  </button>
-                )}
-              </div>
-              <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as TaskStatus | "all")}>
-                <SelectTrigger className="w-36">
-                  <SelectValue placeholder={t("Status")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t("All statuses")}</SelectItem>
-                    {STATUS_OPTIONS.map((s) => (
-                      <SelectItem key={s.value} value={s.value}>
-                        {s.label}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <Select value={categoryFilter} onValueChange={setCategoryFilter}>
-                <SelectTrigger className="w-40">
-                  <SelectValue placeholder={t("Task category")} />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectGroup>
-                    <SelectItem value="all">{t("All categories")}</SelectItem>
-                    <SelectItem value={UNCATEGORIZED_VALUE}>{t("Uncategorized")}</SelectItem>
-                    {categories.map((category) => (
-                      <SelectItem key={category.id} value={String(category.id)}>
-                        {category.name}
-                      </SelectItem>
-                    ))}
-                  </SelectGroup>
-                </SelectContent>
-              </Select>
-              <span className="text-muted-foreground text-xs tabular-nums">
-                {t("{shown}/{total} tasks", { shown: filtered.length, total: tasks.length })}
-              </span>
-              {selectedIds.size > 0 && (
-                <>
-                  <span className="text-xs tabular-nums">{t("{count} selected", { count: selectedIds.size })}</span>
-                  <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
-                    {t("Clear selection")}
-                  </Button>
-                  {pausableTaskIDs.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={batchControlling !== null}
-                      onClick={() => void controlSelectedTasks("pause", pausableTaskIDs)}
-                    >
-                      {batchControlling === "pause" ? (
-                        <Spinner data-icon="inline-start" />
-                      ) : (
-                        <PauseIcon data-icon="inline-start" />
-                      )}
-                      {t("Pause {count}", { count: pausableTaskIDs.length })}
-                    </Button>
-                  )}
-                  {resumableTaskIDs.length > 0 && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      disabled={batchControlling !== null}
-                      onClick={() => void controlSelectedTasks("resume", resumableTaskIDs)}
-                    >
-                      {batchControlling === "resume" ? (
-                        <Spinner data-icon="inline-start" />
-                      ) : (
-                        <PlayIcon data-icon="inline-start" />
-                      )}
-                      {t("Resume {count}", { count: resumableTaskIDs.length })}
-                    </Button>
-                  )}
-                  {archivableTaskIDs.length > 0 && (
-                    <ArchiveConfirmDialog
-                      count={archivableTaskIDs.length}
-                      onConfirm={archiveSelectedTasks}
-                      trigger={
-                        <Button size="sm" variant="outline">
-                          <ArchiveIcon data-icon="inline-start" />
-                          {t("Archive {count}", { count: archivableTaskIDs.length })}
-                        </Button>
-                      }
-                    />
-                  )}
-                  <MoveTasksCategoryDialog
-                    categories={categories}
-                    count={selectedIds.size}
-                    moving={movingCategory}
-                    onMove={moveSelectedTasksCategory}
-                  />
-                  <BulkDeleteTasksDialog ids={[...selectedIds]} onDelete={deleteTasks} />
-                </>
-              )}
-              <ConcurrencySettingsDialog />
-              <CategoryManagementSheet
-                categories={categories}
-                tasks={tasks}
-                onChanged={refreshCategoriesAndTasks}
-                onTaskMoved={applyTaskCategoryMove}
-              />
-              <React.Suspense fallback={null}>
-                <CreateTaskSheet
-                  tasks={tasks}
-                  categories={categories}
-                  onCreated={refreshCategoriesAndTasks}
-                  onCategoriesChanged={refreshCategoriesAndTasks}
-                />
-              </React.Suspense>
-            </div>
-
-            {tasks.length === 0 ? (
-              <div className="mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-muted-foreground text-sm lg:mx-6">
-                {t('No tasks yet. Click "New task" at the top right to start.')}
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-muted-foreground text-sm lg:mx-6">
-                {t("No matching tasks.")}
-              </div>
-            ) : (
-              <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
-                <TableHeader className="[&_tr]:border-t">
-                  <TableRow>
-                    <TableHead className="w-10">
-                      <Checkbox
-                        checked={headerChecked}
-                        onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
-                        aria-label={t("Select all tasks on this page")}
-                      />
-                    </TableHead>
-                    <SortableTaskHead
-                      field="id"
-                      label="ID"
-                      activeField={sortField}
-                      direction={sortDirection}
-                      className="font-mono"
-                      onSort={sortTasksBy}
-                    />
-                    <TableHead>{t("Name")}</TableHead>
-                    <TableHead>{t("Description")}</TableHead>
-                    <TableHead>{t("Goal")}</TableHead>
-                    <SortableTaskHead
-                      field="status"
-                      label={t("Status")}
-                      activeField={sortField}
-                      direction={sortDirection}
-                      onSort={sortTasksBy}
-                    />
-                    <TableHead className="text-center">{t("Goal progress")}</TableHead>
-                    <TableHead className="text-center" title={t("Critical / High / Medium / Low")}>
-                      {t("Findings")} <span className="font-normal text-muted-foreground">{t("C/H/M/L")}</span>
-                    </TableHead>
-                    <TableHead className="text-center">{t("Running workers")}</TableHead>
-                    <SortableTaskHead
-                      field="created"
-                      label={t("Created at")}
-                      activeField={sortField}
-                      direction={sortDirection}
-                      align="right"
-                      onSort={sortTasksBy}
-                    />
-                    <SortableTaskHead
-                      field="duration"
-                      label={t("Duration")}
-                      activeField={sortField}
-                      direction={sortDirection}
-                      align="right"
-                      onSort={sortTasksBy}
-                    />
-                    <TableHead className="text-right">{t("Token")}</TableHead>
-                    <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
-                      {t("Actions")}
-                    </TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {paginated.map((task) => (
-                    <TaskRow
-                      key={task.id}
-                      task={task}
-                      // only running tasks consume nowSec; other rows get 0 — with unchanged props, memo blocks the per-second tick's
-                      // whole-table re-render and only the running rows advance their duration.
-                      nowSec={task.status === "running" ? nowSec : 0}
-                      onDelete={deleteTask}
-                      onControl={controlTask}
-                      onRename={renameTask}
-                      onTogglePinned={toggleTaskPinned}
-                      onArchive={queueTaskArchive}
-                      selected={selectedIds.has(task.id)}
-                      onSelectedChange={toggleSelected}
-                    />
-                  ))}
-                </TableBody>
-              </Table>
-            )}
-            <TablePagination
-              page={page}
-              pageSize={pageSize}
-              total={filtered.length}
-              onPageChange={setPage}
-              onPageSizeChange={(nextPageSize) => {
-                setPageSize(nextPageSize);
-                setPage(1);
-              }}
+    <div className="flex flex-1 flex-col gap-4">
+      <PageHeader
+        title={t("Tasks")}
+        actions={
+          <React.Suspense fallback={null}>
+            <CreateTaskSheet
+              tasks={tasks}
+              categories={categories}
+              onCreated={refreshCategoriesAndTasks}
+              onCategoriesChanged={refreshCategoriesAndTasks}
             />
-          </CardContent>
-        </Card>
-      </TabsContent>
-      <TabsContent value="archived">
-        <TaskArchivesPanel onChanged={load} />
-      </TabsContent>
-    </Tabs>
+          </React.Suspense>
+        }
+      />
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="gap-4">
+        <TabsList aria-label={t("Tasks")}>
+          <TabsTrigger value="current">{t("Current tasks")}</TabsTrigger>
+          <TabsTrigger value="archived">{t("Archived")}</TabsTrigger>
+        </TabsList>
+        <TabsContent value="current">
+          <Card>
+            <CardContent className="flex flex-col gap-4 px-0 pt-6">
+              <div className="flex flex-wrap items-center gap-2 px-4 lg:px-6">
+                <div className="relative w-full sm:max-w-xs">
+                  <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+                  <Input
+                    aria-label={t("Search description / goal / ID")}
+                    placeholder={t("Search description / goal / ID")}
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    className="pl-8"
+                  />
+                  {query && (
+                    <button
+                      type="button"
+                      onClick={() => setQuery("")}
+                      aria-label={t("Clear search")}
+                      className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                    >
+                      <XIcon className="size-4" />
+                    </button>
+                  )}
+                </div>
+                <Select value={statusFilter} onValueChange={(v) => setStatusFilter(v as TaskStatus | "all")}>
+                  <SelectTrigger className="w-36">
+                    <SelectValue placeholder={t("Status")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="all">{t("All statuses")}</SelectItem>
+                      {STATUS_OPTIONS.map((s) => (
+                        <SelectItem key={s.value} value={s.value}>
+                          {s.label}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <Select value={categoryFilter} onValueChange={setCategoryFilter}>
+                  <SelectTrigger className="w-40">
+                    <SelectValue placeholder={t("Task category")} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectGroup>
+                      <SelectItem value="all">{t("All categories")}</SelectItem>
+                      <SelectItem value={UNCATEGORIZED_VALUE}>{t("Uncategorized")}</SelectItem>
+                      {categories.map((category) => (
+                        <SelectItem key={category.id} value={String(category.id)}>
+                          {category.name}
+                        </SelectItem>
+                      ))}
+                    </SelectGroup>
+                  </SelectContent>
+                </Select>
+                <span className="text-muted-foreground text-xs tabular-nums">
+                  {t("{shown}/{total} tasks", { shown: filtered.length, total: tasks.length })}
+                </span>
+                {selectedIds.size > 0 && (
+                  <>
+                    <span className="text-xs tabular-nums">{t("{count} selected", { count: selectedIds.size })}</span>
+                    <Button size="sm" variant="ghost" onClick={() => setSelectedIds(new Set())}>
+                      {t("Clear selection")}
+                    </Button>
+                    {pausableTaskIDs.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={batchControlling !== null}
+                        onClick={() => void controlSelectedTasks("pause", pausableTaskIDs)}
+                      >
+                        {batchControlling === "pause" ? (
+                          <Spinner data-icon="inline-start" />
+                        ) : (
+                          <PauseIcon data-icon="inline-start" />
+                        )}
+                        {t("Pause {count}", { count: pausableTaskIDs.length })}
+                      </Button>
+                    )}
+                    {resumableTaskIDs.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={batchControlling !== null}
+                        onClick={() => void controlSelectedTasks("resume", resumableTaskIDs)}
+                      >
+                        {batchControlling === "resume" ? (
+                          <Spinner data-icon="inline-start" />
+                        ) : (
+                          <PlayIcon data-icon="inline-start" />
+                        )}
+                        {t("Resume {count}", { count: resumableTaskIDs.length })}
+                      </Button>
+                    )}
+                    {retryableTaskIDs.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={batchControlling !== null}
+                        onClick={() => void controlSelectedTasks("retry", retryableTaskIDs)}
+                      >
+                        {batchControlling === "retry" ? (
+                          <Spinner data-icon="inline-start" />
+                        ) : (
+                          <RotateCcwIcon data-icon="inline-start" />
+                        )}
+                        {t("Retry {count}", { count: retryableTaskIDs.length })}
+                      </Button>
+                    )}
+                    {archivableTaskIDs.length > 0 && (
+                      <ArchiveConfirmDialog
+                        count={archivableTaskIDs.length}
+                        onConfirm={archiveSelectedTasks}
+                        trigger={
+                          <Button size="sm" variant="outline">
+                            <ArchiveIcon data-icon="inline-start" />
+                            {t("Archive {count}", { count: archivableTaskIDs.length })}
+                          </Button>
+                        }
+                      />
+                    )}
+                    <MoveTasksCategoryDialog
+                      categories={categories}
+                      count={selectedIds.size}
+                      moving={movingCategory}
+                      onMove={moveSelectedTasksCategory}
+                    />
+                    <BulkDeleteTasksDialog ids={[...selectedIds]} onDelete={deleteTasks} />
+                  </>
+                )}
+                <ConcurrencySettingsDialog />
+                <CategoryManagementSheet
+                  categories={categories}
+                  tasks={tasks}
+                  onChanged={refreshCategoriesAndTasks}
+                  onTaskMoved={applyTaskCategoryMove}
+                />
+              </div>
+
+              {tasks.length === 0 ? (
+                <div className="mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-muted-foreground text-sm lg:mx-6">
+                  {t('No tasks yet. Click "New task" at the top right to start.')}
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="mx-4 flex items-center justify-center rounded-lg border border-dashed py-20 text-muted-foreground text-sm lg:mx-6">
+                  {t("No matching tasks.")}
+                </div>
+              ) : (
+                <Table className="**:data-[slot='table-cell']:px-4 **:data-[slot='table-head']:px-4">
+                  <TableHeader className="[&_tr]:border-t">
+                    <TableRow>
+                      <TableHead className="w-10">
+                        <Checkbox
+                          checked={headerChecked}
+                          onCheckedChange={(checked) => toggleSelectedPage(checked === true)}
+                          aria-label={t("Select all tasks on this page")}
+                        />
+                      </TableHead>
+                      <SortableTaskHead
+                        field="id"
+                        label="ID"
+                        activeField={sortField}
+                        direction={sortDirection}
+                        className="font-mono"
+                        onSort={sortTasksBy}
+                      />
+                      <TableHead>{t("Name")}</TableHead>
+                      <TableHead>{t("Description")}</TableHead>
+                      <TableHead>{t("Goal")}</TableHead>
+                      <SortableTaskHead
+                        field="status"
+                        label={t("Status")}
+                        activeField={sortField}
+                        direction={sortDirection}
+                        onSort={sortTasksBy}
+                      />
+                      <TableHead className="text-center">{t("Goal progress")}</TableHead>
+                      <TableHead className="text-center" title={t("Critical / High / Medium / Low")}>
+                        {t("Findings")} <span className="font-normal text-muted-foreground">{t("C/H/M/L")}</span>
+                      </TableHead>
+                      <TableHead className="text-center">{t("Running workers")}</TableHead>
+                      <SortableTaskHead
+                        field="created"
+                        label={t("Created at")}
+                        activeField={sortField}
+                        direction={sortDirection}
+                        align="right"
+                        onSort={sortTasksBy}
+                      />
+                      <SortableTaskHead
+                        field="duration"
+                        label={t("Duration")}
+                        activeField={sortField}
+                        direction={sortDirection}
+                        align="right"
+                        onSort={sortTasksBy}
+                      />
+                      <TableHead className="text-right">{t("Token")}</TableHead>
+                      <TableHead className="bg-card text-right 2xl:sticky 2xl:right-0 2xl:z-10 shadow-[-1px_0_0_0_hsl(var(--border))]">
+                        {t("Actions")}
+                      </TableHead>
+                    </TableRow>
+                  </TableHeader>
+                  <TableBody>
+                    {paginated.map((task) => (
+                      <TaskRow
+                        key={task.id}
+                        task={task}
+                        // only running tasks consume nowSec; other rows get 0 — with unchanged props, memo blocks the per-second tick's
+                        // whole-table re-render and only the running rows advance their duration.
+                        nowSec={task.status === "running" ? nowSec : 0}
+                        onDelete={deleteTask}
+                        onControl={controlTask}
+                        onRename={renameTask}
+                        onTogglePinned={toggleTaskPinned}
+                        onArchive={queueTaskArchive}
+                        selected={selectedIds.has(task.id)}
+                        onSelectedChange={toggleSelected}
+                      />
+                    ))}
+                  </TableBody>
+                </Table>
+              )}
+              <TablePagination
+                page={page}
+                pageSize={pageSize}
+                total={filtered.length}
+                onPageChange={setPage}
+                onPageSizeChange={(nextPageSize) => {
+                  setPageSize(nextPageSize);
+                  setPage(1);
+                }}
+              />
+            </CardContent>
+          </Card>
+        </TabsContent>
+        <TabsContent value="archived">
+          <TaskArchivesPanel onChanged={load} />
+        </TabsContent>
+      </Tabs>
+    </div>
   );
 }
 
@@ -1276,7 +1324,7 @@ const TaskRow = React.memo(function TaskRow({
   task: Task;
   nowSec: number;
   onDelete: (id: string, options: DeleteTaskOptions) => Promise<void>;
-  onControl: (id: string, action: "pause" | "resume") => Promise<void>;
+  onControl: (id: string, action: TaskControlAction) => Promise<void>;
   onRename: (task: Task, name: string) => Promise<void>;
   onTogglePinned: (task: Task) => Promise<void>;
   onArchive: (task: Task) => Promise<void>;
@@ -1388,7 +1436,7 @@ const TaskRow = React.memo(function TaskRow({
           "—"
         )}
       </TableCell>
-      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
+      <TableCell className="bg-card text-right 2xl:sticky 2xl:right-0 2xl:z-10 shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
         <div className="flex items-center justify-end gap-0.5">
           <Button
             size="icon"
@@ -1537,31 +1585,38 @@ function TaskPinAction({ task, onTogglePinned }: { task: Task; onTogglePinned: (
   );
 }
 
-// The three-state icon is written as separate branches instead of a nested ternary: the repo's Biome baseline bans noNestedTernary.
-function taskControlIcon(pending: boolean, action: "pause" | "resume" | null) {
+// The multi-state icon is written as separate branches instead of a nested ternary: the repo's Biome baseline bans noNestedTernary.
+function taskControlIcon(pending: boolean, action: TaskControlAction | null) {
   if (pending) return <Loader2Icon className="animate-spin" />;
+  if (action === "retry") return <RotateCcwIcon />;
   if (action === "resume") return <PlayIcon />;
   return <PauseIcon />;
 }
 
-// TaskControlButton is the inline pause/resume toggle. Terminal tasks render disabled rather than hidden,
+function taskControlLabel(action: TaskControlAction): string {
+  if (action === "retry") return t("Retry task");
+  if (action === "resume") return t("Resume task");
+  return t("Pause task");
+}
+
+// TaskControlButton is the inline pause/resume/retry control. Done tasks render disabled rather than hidden,
 // so every row's action column keeps a consistent width and buttons don't jump around with status.
 function TaskControlButton({
   task,
   onControl,
 }: {
   task: Task;
-  onControl: (id: string, action: "pause" | "resume") => Promise<void>;
+  onControl: (id: string, action: TaskControlAction) => Promise<void>;
 }) {
   const [pending, setPending] = React.useState(false);
   const action = taskControlAction(task.status);
-  const label = action === "resume" ? t("Resume task") : t("Pause task");
+  const label = action ? taskControlLabel(action) : "";
   return (
     <Button
       size="icon"
       variant="ghost"
       aria-label={label}
-      title={action ? label : t("Cannot pause or resume in this state")}
+      title={action ? label : t("No task control is available in this state")}
       disabled={!action || pending}
       onClick={async () => {
         if (!action) return;

@@ -1043,6 +1043,9 @@ export async function mockHandle<T>(method: string, rawPath: string, body?: Body
 function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Record<string, unknown>): unknown {
   const task = q.get("task") ?? undefined;
 
+  if (path === "/reports" && m === "GET") return { reports: [] };
+  if (path === "/reports/candidates" && m === "GET") return { findings: [] };
+
   if (path === "/chat/mentions" && m === "GET") {
     const kind = q.get("kind") ?? "";
     const query = (q.get("q") ?? "").trim().toLowerCase();
@@ -1883,6 +1886,13 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       description: String(b.description ?? ""),
       status,
       hackerone_username: String(b.hackerone_username ?? "").trim(),
+      bug_bounty: Boolean(b.bug_bounty),
+      program_url: String(b.program_url ?? ""),
+      program_platform: "",
+      bugcrowd_username: String(b.bugcrowd_username ?? "").trim(),
+      program_guidelines: "",
+      program_hosts: [],
+      program_fetch_error: "",
       starts_on: b.starts_on ? String(b.starts_on) : undefined,
       ends_on: b.ends_on ? String(b.ends_on) : undefined,
       company_ids: companyIDs,
@@ -1914,6 +1924,9 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       engagement.status = status;
     }
     if (b.hackerone_username !== undefined) engagement.hackerone_username = String(b.hackerone_username).trim();
+    if (b.bug_bounty !== undefined) engagement.bug_bounty = Boolean(b.bug_bounty);
+    if (b.program_url !== undefined) engagement.program_url = String(b.program_url);
+    if (b.bugcrowd_username !== undefined) engagement.bugcrowd_username = String(b.bugcrowd_username).trim();
     if (b.starts_on !== undefined) engagement.starts_on = b.starts_on ? String(b.starts_on) : undefined;
     if (b.ends_on !== undefined) engagement.ends_on = b.ends_on ? String(b.ends_on) : undefined;
     engagement.updated_at = new Date().toISOString();
@@ -1960,6 +1973,11 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     const task = mockTasks.find((item) => matchMockTaskID(item, taskID));
     if (task && task.engagement_id === engagement.id) task.engagement_id = null;
     return { ok: true };
+  }
+  if (seg[0] === "engagements" && seg[2] === "program" && seg[3] === "refetch" && seg.length === 4 && m === "POST") {
+    const engagement = findMockEngagement(Number(seg[1]));
+    if (!engagement) throw new Error("engagement not found");
+    return mockEngagementSummary(engagement);
   }
 
   // ── companies ──

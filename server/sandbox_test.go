@@ -102,6 +102,51 @@ func TestSandboxRequiredRoutesBashAndPausesWhenRunnerDown(t *testing.T) {
 	}
 }
 
+func TestReconcileIdleSandboxesDeletesNonRunning(t *testing.T) {
+	m, err := NewManager(t.TempDir(), "")
+	if err != nil {
+		db.SkipPGUnavailable(t, err)
+	}
+	t.Cleanup(func() { _ = m.Close() })
+
+	running, err := m.CreateTask("reconcile running", "goal", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runningID, _ := strconv.ParseInt(running.ID, 10, 64)
+	if err := m.pg.SetStatus(runningID, "running"); err != nil {
+		t.Fatal(err)
+	}
+	paused, err := m.CreateTask("reconcile paused", "goal", nil, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pausedID, _ := strconv.ParseInt(paused.ID, 10, 64)
+	if err := m.pg.SetStatus(pausedID, "paused"); err != nil {
+		t.Fatal(err)
+	}
+
+	stub := &stubSandboxClient{}
+	s := &Server{m: m, sandboxMode: sandbox.ModeRequired, sandboxClient: stub}
+	s.ReconcileIdleSandboxes(context.Background())
+
+	foundPaused, foundRunning := false, false
+	for _, id := range stub.deletes {
+		if id == paused.ID {
+			foundPaused = true
+		}
+		if id == running.ID {
+			foundRunning = true
+		}
+	}
+	if !foundPaused {
+		t.Fatalf("reconcile deletes = %+v, missing paused %s", stub.deletes, paused.ID)
+	}
+	if foundRunning {
+		t.Fatalf("reconcile must not delete running task %s: %+v", running.ID, stub.deletes)
+	}
+}
+
 func TestSandboxRequiredRefusesTaskStartWhenRunnerDown(t *testing.T) {
 	stub := &stubSandboxClient{healthEr: sandbox.ErrRunnerUnavailable}
 	s := &Server{sandboxMode: sandbox.ModeRequired, sandboxClient: stub}
@@ -109,12 +154,15 @@ func TestSandboxRequiredRefusesTaskStartWhenRunnerDown(t *testing.T) {
 		t.Fatal("checkSandboxReady succeeded when runner was unavailable")
 	}
 
-	// Also verify Engine.Pause calls runner.Kill.
+	// Also verify Engine.Pause tears down runner containers (Delete, not Kill).
 	e := NewEngine(nil)
 	e.SetSandbox(stub, sandbox.ModeRequired, "/app/data")
 	e.Pause("88", agent.AbortPausedByUser)
-	if len(stub.kills) != 1 || stub.kills[0] != "88" {
-		t.Fatalf("Engine.Pause did not call runner.Kill: %+v", stub.kills)
+	if len(stub.deletes) != 1 || stub.deletes[0] != "88" {
+		t.Fatalf("Engine.Pause did not call runner.Delete: %+v", stub.deletes)
+	}
+	if len(stub.kills) != 0 {
+		t.Fatalf("Engine.Pause must not leave idle workers via Kill-only: %+v", stub.kills)
 	}
 
 	// Verify ModeFromEnv defaults to required.

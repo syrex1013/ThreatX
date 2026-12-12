@@ -6,7 +6,16 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 
-import { ArchiveIcon, ArrowLeftIcon, BrainIcon, CheckIcon, CircleAlertIcon, PauseIcon, PlayIcon } from "lucide-react";
+import {
+  ArchiveIcon,
+  ArrowLeftIcon,
+  BrainIcon,
+  CheckIcon,
+  CircleAlertIcon,
+  PauseIcon,
+  PlayIcon,
+  RotateCcwIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { StatusBadge } from "@/components/status-badge";
@@ -275,6 +284,7 @@ function TaskDetailInner() {
   const [profiles, setProfiles] = React.useState<LLMProfile[]>([]);
   const [archiving, setArchiving] = React.useState(false);
   const [resumingPlanning, setResumingPlanning] = React.useState(false);
+  const [retrying, setRetrying] = React.useState(false);
 
   React.useEffect(() => {
     api
@@ -365,6 +375,20 @@ function TaskDetailInner() {
     }
   }
 
+  async function retryTask() {
+    if (!task || !["failed", "timeout"].includes(task.status)) return;
+    setRetrying(true);
+    try {
+      const result = await api.controlTask(id, "retry");
+      toast.success(result.queued ? t("Task #{id} retried, queued", { id }) : t("Task #{id} retried", { id }));
+      load();
+    } catch (e) {
+      toast.error(t("Retry failed: {error}", { error: (e as Error).message }));
+    } finally {
+      setRetrying(false);
+    }
+  }
+
   async function extendTaskTimeout(seconds: number) {
     if (!task || ["done", "failed", "timeout"].includes(task.status)) return;
     try {
@@ -397,7 +421,7 @@ function TaskDetailInner() {
         </p>
         {loaded && (
           <Button asChild variant="outline">
-            <Link href="/function/tasks">
+            <Link href="/function/tasks" aria-label={t("View tasks")}>
               <ArrowLeftIcon /> {t("Back to task list")}
             </Link>
           </Button>
@@ -452,14 +476,18 @@ function TaskDetailInner() {
     <Tabs value={tab} onValueChange={setTab} className="flex flex-1 flex-col gap-0">
       {/* Top fixed area */}
       <header className="sticky top-0 z-10 flex flex-col gap-2 border-b bg-background/95 px-4 py-2.5 backdrop-blur lg:px-6">
-        <div className="flex items-center gap-2">
+        <div className="workspace-pagebar flex flex-wrap items-center gap-2">
           <SidebarTrigger className="-ml-1" />
           <Button asChild variant="ghost" size="icon" className="size-7">
             <Link href="/function/tasks">
               <ArrowLeftIcon />
             </Link>
           </Button>
-          <h1 className="min-w-0 flex-1 truncate text-sm font-semibold" title={task.name || task.description}>
+          <h1
+            data-page-title="compact"
+            className="min-w-[7rem] flex-1 truncate text-sm font-semibold"
+            title={task.name || task.description}
+          >
             {task.name || task.description}
           </h1>
           <code className="hidden rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
@@ -513,6 +541,12 @@ function TaskDetailInner() {
               <TooltipContent>{archiveDisabledReason}</TooltipContent>
             </Tooltip>
           )}
+          {(task.status === "failed" || task.status === "timeout") && (
+            <Button size="sm" variant="outline" onClick={() => void retryTask()} disabled={retrying}>
+              {retrying ? <Spinner data-icon="inline-start" /> : <RotateCcwIcon data-icon="inline-start" />}
+              {t("Retry")}
+            </Button>
+          )}
           <Button
             size="sm"
             variant="outline"
@@ -529,8 +563,8 @@ function TaskDetailInner() {
         </div>
         <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
         {/* Tabs */}
-        <div className="no-scrollbar min-w-0 overflow-x-auto">
-          <TabsList variant="default" className="min-w-max">
+        <div className="workspace-tab-rail min-w-0 overflow-x-auto">
+          <TabsList aria-label={t("Tasks")} variant="line" className="min-w-max">
             {TABS.map((tabItem) => (
               <TabsTrigger key={tabItem.value} value={tabItem.value}>
                 {tabItem.label}
@@ -547,37 +581,37 @@ function TaskDetailInner() {
 
       {/* Tab content */}
       <div className="flex-1 p-4 lg:p-6">
-        <TabsContent value="sessions" className="mt-0">
+        <TabsContent data-evidence-panel="" value="sessions" className="mt-0">
           <SessionsTab taskId={id} taskPaused={task?.status === "paused"} />
         </TabsContent>
-        <TabsContent value="overview" className="mt-0">
+        <TabsContent data-evidence-panel="" value="overview" className="mt-0">
           <OverviewTab taskId={id} />
         </TabsContent>
-        <TabsContent value="graph" className="mt-0">
+        <TabsContent data-evidence-panel="" value="graph" className="mt-0">
           <GraphTab taskId={id} />
         </TabsContent>
-        <TabsContent value="broadcast" className="mt-0">
+        <TabsContent data-evidence-panel="" value="broadcast" className="mt-0">
           <BroadcastTab taskId={id} />
         </TabsContent>
-        <TabsContent value="findings" className="mt-0">
+        <TabsContent data-evidence-panel="" value="findings" className="mt-0">
           <FindingsTab taskId={id} />
         </TabsContent>
-        <TabsContent value="retests" className="mt-0">
+        <TabsContent data-evidence-panel="" value="retests" className="mt-0">
           <RetestsTab key={id} taskId={id} />
         </TabsContent>
-        <TabsContent value="assets" className="mt-0">
+        <TabsContent data-evidence-panel="" value="assets" className="mt-0">
           <AssetsTab taskId={id} />
         </TabsContent>
-        <TabsContent value="credentials" className="mt-0">
+        <TabsContent data-evidence-panel="" value="credentials" className="mt-0">
           <CredentialsTab taskId={id} />
         </TabsContent>
-        <TabsContent value="coverage" className="mt-0">
+        <TabsContent data-evidence-panel="" value="coverage" className="mt-0">
           <CoverageGraphTab taskId={id} coverageEnabled={task?.coverage_enabled !== false} />
         </TabsContent>
-        <TabsContent value="intercept" className="mt-0">
+        <TabsContent data-evidence-panel="" value="intercept" className="mt-0">
           <InterceptTab taskId={id} />
         </TabsContent>
-        <TabsContent value="report" className="mt-0">
+        <TabsContent data-evidence-panel="" value="report" className="mt-0">
           <ReportTab taskId={id} />
         </TabsContent>
       </div>

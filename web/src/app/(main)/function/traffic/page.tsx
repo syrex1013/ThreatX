@@ -393,12 +393,14 @@ export default function TrafficPage() {
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
-      <div className="flex items-center justify-between gap-4">
+      <div className="workspace-pagebar flex items-center justify-between gap-4">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight">{t("Traffic")}</h1>
+          <h1 data-page-title="workspace" className="text-xl font-semibold tracking-tight">
+            {t("Traffic")}
+          </h1>
           <p className="text-muted-foreground text-sm">{t("Global recording proxy · all HTTP traffic")}</p>
         </div>
-        <div className="flex items-center gap-4 text-sm">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-sm sm:gap-3">
           <span
             className={cn(
               "inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium",
@@ -449,7 +451,7 @@ export default function TrafficPage() {
         onValueChange={(v) => dispatch({ type: "fieldsChanged", patch: { viewTab: v as "exchanges" | "hooks" } })}
         className="flex min-h-0 flex-1 flex-col gap-4"
       >
-        <TabsList className="w-fit">
+        <TabsList aria-label={t("Traffic")} className="w-fit">
           <TabsTrigger value="exchanges">{t("Exchanges")}</TabsTrigger>
           <TabsTrigger value="hooks">{t("Hooks")}</TabsTrigger>
         </TabsList>
@@ -623,7 +625,7 @@ export default function TrafficPage() {
             <Button
               variant="destructive"
               size="sm"
-            className="h-11 md:h-8"
+              className="h-11 md:h-8"
               disabled={!applied.host || deleting}
               title={applied.host ? undefined : t("Select a target on the left or enter a host first")}
               onClick={() => dispatch({ type: "deleteRequested", mode: "filter" })}

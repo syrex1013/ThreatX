@@ -142,13 +142,10 @@ export default function LLMRecordsPage() {
   // Pretty-print once per selected body (not every render). Raw response stays SSE text as-is.
   const reqBody = showRaw ? detail?.raw_request : detail?.request_body;
   const respBody = showRaw ? detail?.raw_response : detail?.response_body;
-  const reqText = React.useMemo(
-    () => (reqBody ? tryFormatJSON(reqBody) : undefined),
-    [selected?.id, reqBody],
-  );
+  const reqText = React.useMemo(() => (reqBody ? tryFormatJSON(reqBody) : undefined), [reqBody]);
   const respText = React.useMemo(
     () => (showRaw ? respBody || undefined : respBody ? tryFormatJSON(respBody) : undefined),
-    [selected?.id, showRaw, respBody],
+    [showRaw, respBody],
   );
 
   // Per-task delete (task picker + confirm dialog)
@@ -261,10 +258,12 @@ export default function LLMRecordsPage() {
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-4">
       {/* Header */}
-      <div className="flex items-center justify-between gap-4">
+      <div className="workspace-pagebar flex items-center justify-between gap-4">
         <div className="flex items-center gap-2">
           <RadioIcon className="h-5 w-5 text-muted-foreground" />
-          <h1 className="text-xl font-semibold tracking-tight">{t("LLM recording")}</h1>
+          <h1 data-page-title="workspace" className="text-xl font-semibold tracking-tight">
+            {t("LLM recording")}
+          </h1>
           <Badge variant="secondary">{total}</Badge>
         </div>
       </div>

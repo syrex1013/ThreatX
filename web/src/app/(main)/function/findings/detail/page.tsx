@@ -17,10 +17,13 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Field, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Textarea } from "@/components/ui/textarea";
 import { useQueryState } from "@/hooks/use-query-state";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
@@ -71,6 +74,13 @@ function FindingDetailInner() {
   const [finding, setFinding] = React.useState<Finding | null>(null);
   const [loaded, setLoaded] = React.useState(false);
   const [tab, setTab] = useQueryState("tab", "overview", ["overview", "lineage"]);
+  const [tplCvss, setTplCvss] = React.useState("");
+  const [tplAsvs, setTplAsvs] = React.useState("");
+  const [tplConditions, setTplConditions] = React.useState("");
+  const [tplResults, setTplResults] = React.useState("");
+  const [tplRefs, setTplRefs] = React.useState("");
+  const [tplRemediation, setTplRemediation] = React.useState("");
+  const [tplSaving, setTplSaving] = React.useState(false);
 
   const load = React.useCallback(() => {
     if (!id) {
@@ -86,6 +96,46 @@ function FindingDetailInner() {
   React.useEffect(() => {
     load();
   }, [load]);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: Preserve unsaved input when the same finding is refreshed.
+  React.useEffect(() => {
+    if (!finding) return;
+    setTplCvss(finding.cvss_score != null ? String(finding.cvss_score) : "");
+    setTplAsvs(finding.asvs ?? "");
+    setTplConditions(finding.exploitation_conditions ?? "");
+    setTplResults(finding.exploitation_results ?? "");
+    setTplRefs(finding.refs ?? "");
+    setTplRemediation(finding.remediation ?? "");
+    // Sync once per finding load, not on every save echo.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [finding?.id]);
+
+  const saveTemplateFields = React.useCallback(async () => {
+    if (!finding || finding.inherited) return;
+    const cvssRaw = tplCvss.trim();
+    const cvss = cvssRaw === "" ? undefined : Number(cvssRaw);
+    if (cvss !== undefined && (Number.isNaN(cvss) || cvss < 0 || cvss > 10)) {
+      toast.error(t("CVSS score must be between 0 and 10"));
+      return;
+    }
+    setTplSaving(true);
+    try {
+      const updated = await api.updateFinding(id, {
+        cvss_score: cvss,
+        asvs: tplAsvs,
+        exploitation_conditions: tplConditions,
+        exploitation_results: tplResults,
+        refs: tplRefs,
+        remediation: tplRemediation,
+      });
+      setFinding(updated);
+      toast.success(t("Save"));
+    } catch (e) {
+      toast.error(t("Update failed: {error}", { error: (e as Error).message }));
+    } finally {
+      setTplSaving(false);
+    }
+  }, [finding, id, tplAsvs, tplConditions, tplCvss, tplRefs, tplRemediation, tplResults]);
 
   const changeSeverity = React.useCallback(
     async (next: Severity) => {
@@ -144,7 +194,7 @@ function FindingDetailInner() {
         <p className="text-muted-foreground">{loaded ? t("Finding {id} not found", { id }) : t("Loading…")}</p>
         {loaded && (
           <Button asChild variant="outline">
-            <Link href={backHref}>
+            <Link href={backHref} aria-label={t("Back")}>
               <ArrowLeftIcon /> {t("Back to findings")}
             </Link>
           </Button>
@@ -167,7 +217,11 @@ function FindingDetailInner() {
             </Link>
           </Button>
           <ShieldAlertIcon className="size-4 text-muted-foreground" />
-          <h1 className="max-w-md truncate text-sm font-semibold" title={title}>
+          <h1
+            data-page-title="compact"
+            className="min-w-[6rem] max-w-full flex-1 truncate text-sm font-semibold sm:max-w-md"
+            title={title}
+          >
             {title}
           </h1>
           <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground">#{finding.id}</code>
@@ -180,7 +234,7 @@ function FindingDetailInner() {
             <Badge variant="outline">{t("Source task #{id} · read-only", { id: finding.source_task_id })}</Badge>
           )}
         </div>
-        <TabsList>
+        <TabsList aria-label={t("Findings")} variant="line">
           <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
           <TabsTrigger value="lineage">{t("Exploration graph")}</TabsTrigger>
         </TabsList>
@@ -189,7 +243,7 @@ function FindingDetailInner() {
       {/* Tab content */}
       <div className="flex-1 p-4 lg:p-6">
         {/* Overview: left (digest + evidence) / right (status panel) */}
-        <TabsContent value="overview" className="mt-0">
+        <TabsContent data-evidence-panel="" value="overview" className="mt-0">
           <div className="grid gap-4 lg:grid-cols-3">
             {/* Left column */}
             <div className="flex flex-col gap-4 lg:col-span-2">
@@ -236,6 +290,88 @@ function FindingDetailInner() {
                   </CardContent>
                 </Card>
               )}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-sm">{t("Report fields")}</CardTitle>
+                </CardHeader>
+                <CardContent>
+                  <div className="grid gap-4">
+                    <div className="grid gap-4 sm:grid-cols-2">
+                      <Field>
+                        <FieldLabel htmlFor="tpl-cvss">{t("CVSS score")}</FieldLabel>
+                        <Input
+                          id="tpl-cvss"
+                          type="number"
+                          min={0}
+                          max={10}
+                          step={0.1}
+                          placeholder="—"
+                          value={tplCvss}
+                          disabled={finding.inherited}
+                          onChange={(e) => setTplCvss(e.target.value)}
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="tpl-asvs">ASVS</FieldLabel>
+                        <Input
+                          id="tpl-asvs"
+                          placeholder="V5"
+                          value={tplAsvs}
+                          disabled={finding.inherited}
+                          onChange={(e) => setTplAsvs(e.target.value)}
+                        />
+                      </Field>
+                    </div>
+                    <Field>
+                      <FieldLabel htmlFor="tpl-conditions">{t("Exploitation conditions")}</FieldLabel>
+                      <Textarea
+                        id="tpl-conditions"
+                        className="min-h-16"
+                        value={tplConditions}
+                        disabled={finding.inherited}
+                        onChange={(e) => setTplConditions(e.target.value)}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="tpl-results">{t("Exploitation results")}</FieldLabel>
+                      <Textarea
+                        id="tpl-results"
+                        className="min-h-16"
+                        value={tplResults}
+                        disabled={finding.inherited}
+                        onChange={(e) => setTplResults(e.target.value)}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="tpl-refs">{t("References")}</FieldLabel>
+                      <Textarea
+                        id="tpl-refs"
+                        className="min-h-16"
+                        value={tplRefs}
+                        disabled={finding.inherited}
+                        onChange={(e) => setTplRefs(e.target.value)}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="tpl-remediation">{t("Remediation")}</FieldLabel>
+                      <Textarea
+                        id="tpl-remediation"
+                        className="min-h-16"
+                        value={tplRemediation}
+                        disabled={finding.inherited}
+                        onChange={(e) => setTplRemediation(e.target.value)}
+                      />
+                    </Field>
+                    {!finding.inherited ? (
+                      <div>
+                        <Button size="sm" disabled={tplSaving} onClick={() => void saveTemplateFields()}>
+                          {tplSaving ? t("Loading…") : t("Save")}
+                        </Button>
+                      </div>
+                    ) : null}
+                  </div>
+                </CardContent>
+              </Card>
               <FindingTrafficPanel
                 key={id}
                 findingId={id}
@@ -413,7 +549,7 @@ function FindingDetailInner() {
         </TabsContent>
 
         {/* Exploration graph: the attack chain traced back from the task's initial node to this finding's node */}
-        <TabsContent value="lineage" className="mt-0">
+        <TabsContent data-evidence-panel="" value="lineage" className="mt-0">
           <FindingLineageView findingId={finding.id} />
         </TabsContent>
       </div>
