@@ -13,6 +13,7 @@ import { useCurrentUser } from "@/hooks/use-current-user";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
+import { startUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 
 import { AccountSwitcher } from "./sidebar/account-switcher";
@@ -47,6 +48,8 @@ const UPDATE_DISMISSED_KEY = "artex-update-dismissed";
 export function MainContent({ children }: { children: ReactNode }) {
   const currentUser = useCurrentUser();
   const pathname = usePathname();
+  const [live, setLive] = useState(false);
+  useEffect(() => startUIEvents(setLive), []);
   const [version, setVersion] = useState("");
   // Only set when the backend has the opt-in update check on (ARTEX_UPDATE_CHECK) and found a newer release.
   const [latest, setLatest] = useState("");
@@ -125,11 +128,11 @@ export function MainContent({ children }: { children: ReactNode }) {
       {updateBanner}
       <header
         className={cn(
-          "flex h-12 shrink-0 items-center gap-2 border-b transition-[width,height] duration-200 ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12",
+          "flex min-h-14 shrink-0 items-center gap-2 border-b transition-[width,height] duration-200 ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:h-12",
           "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50 [html[data-navbar-style=sticky]_&]:overflow-hidden [html[data-navbar-style=sticky]_&]:rounded-t-[inherit] [html[data-navbar-style=sticky]_&]:bg-background/50 [html[data-navbar-style=sticky]_&]:backdrop-blur-md",
         )}
       >
-        <div className="flex w-full min-w-0 items-center justify-between gap-2 px-3 sm:px-4 lg:px-6">
+        <div className="flex w-full min-w-0 items-center justify-between gap-2 px-3 sm:px-5 lg:px-7">
           <div className="flex min-w-0 items-center gap-1 lg:gap-2">
             <SidebarTrigger className="-ml-1" />
             <Separator
@@ -139,6 +142,14 @@ export function MainContent({ children }: { children: ReactNode }) {
             <SearchDialog />
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+            <span
+              className="inline-flex items-center gap-1.5 rounded-full border bg-secondary p-1.5 text-muted-foreground text-xs sm:px-2.5 sm:py-1"
+              aria-label={live ? t("Live") : t("Periodic refresh")}
+              role="status"
+            >
+              <span className={cn("size-1.5 rounded-full bg-muted-foreground", live && "bg-emerald-400")} aria-hidden />
+              <span className="hidden sm:inline">{live ? t("Live") : t("Periodic refresh")}</span>
+            </span>
             {version && (
               <span className="hidden font-medium text-muted-foreground text-xs tabular-nums md:inline">
                 {t("Version · {version}", { version })}
@@ -150,7 +161,7 @@ export function MainContent({ children }: { children: ReactNode }) {
           </div>
         </div>
       </header>
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-hidden p-4 has-data-[content-padding=false]:p-0 md:p-6 md:has-data-[content-padding=false]:p-0">
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-clip p-4 has-data-[content-padding=false]:p-0 md:p-7 md:has-data-[content-padding=false]:p-0">
         <PageTransition>{children}</PageTransition>
       </div>
     </>

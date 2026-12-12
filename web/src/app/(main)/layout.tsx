@@ -6,6 +6,7 @@ import * as React from "react";
 import { AppSidebar } from "@/app/(main)/_components/sidebar/app-sidebar";
 import { SidebarInset, SidebarProvider } from "@/components/ui/sidebar";
 import { Spinner } from "@/components/ui/spinner";
+import { t } from "@/i18n";
 import { auth } from "@/lib/auth";
 import { getClientCookie } from "@/lib/cookie.client";
 import {
@@ -71,12 +72,18 @@ export default function Layout({ children }: Readonly<{ children: ReactNode }>) 
       defaultOpen={defaultOpen}
       style={
         {
-          "--sidebar-width": "calc(var(--spacing) * 68)",
+          "--sidebar-width": "calc(var(--spacing) * 63)",
         } as React.CSSProperties
       }
     >
+      <a className="workspace-skip" href="#workspace-content">
+        Skip to content
+      </a>
       <AppSidebar variant={variant} collapsible={collapsible} />
       <SidebarInset
+        id="workspace-content"
+        data-workspace=""
+        tabIndex={-1}
         className={cn(
           "[html[data-content-layout=centered]_&>*]:mx-auto",
           "[html[data-content-layout=centered]_&>*]:w-full",

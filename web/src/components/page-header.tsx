@@ -25,7 +25,7 @@ export function PageHeader({
   live?: { state: LiveState; label?: string };
 }) {
   return (
-    <div className="mb-4 flex items-start justify-between gap-3">
+    <div className="mb-4 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border-b pb-4 sm:pb-5">
       <div className="min-w-0 space-y-1">
         <div className="flex flex-wrap items-center gap-2">
           <h1 className="text-xl font-semibold tracking-tight">{title}</h1>
@@ -33,7 +33,9 @@ export function PageHeader({
         </div>
         {description != null ? <p className="text-muted-foreground text-sm">{description}</p> : null}
       </div>
-      {actions != null ? <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div> : null}
+      {actions != null ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">{actions}</div>
+      ) : null}
     </div>
   );
 }

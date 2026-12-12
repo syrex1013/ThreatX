@@ -72,9 +72,7 @@ export function OverviewTab({
   }, [memberTasks]);
 
   const recentFindings = React.useMemo(() => {
-    return [...findings]
-      .sort((a, b) => Date.parse(b.ts || "") - Date.parse(a.ts || ""))
-      .slice(0, 8);
+    return [...findings].sort((a, b) => Date.parse(b.ts || "") - Date.parse(a.ts || "")).slice(0, 8);
   }, [findings]);
 
   return (
@@ -148,9 +146,7 @@ export function OverviewTab({
                   >
                     <div className="flex min-w-0 items-center gap-2">
                       <StatusBadge domain="severity" value={finding.severity} dot />
-                      <span className="truncate font-medium text-sm">
-                        {finding.name?.trim() || finding.vulnclass}
-                      </span>
+                      <span className="truncate font-medium text-sm">{finding.name?.trim() || finding.vulnclass}</span>
                     </div>
                     <StatusBadge domain="finding" value={finding.status} dot />
                   </Link>

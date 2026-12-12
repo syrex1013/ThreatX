@@ -47,7 +47,6 @@ import { api } from "@/lib/api";
 import { formatShortDateTime } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
 import { updateQuery } from "@/lib/navigation";
-import { setVisibleInterval } from "@/lib/polling";
 import { statusMeta } from "@/lib/status";
 import type {
   ActiveFindingRetest,
@@ -58,6 +57,7 @@ import type {
   Severity,
   VerificationStatus,
 } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 import { useActiveCompany } from "@/stores/company/company-store";
 
@@ -551,7 +551,7 @@ export default function FindingsPage() {
     };
     refresh();
     if (view === "asset") return;
-    const stopPolling = setVisibleInterval(refresh, 5000);
+    const stopPolling = refreshOnUIEvents(["findings", "assets"], refresh, 5000);
     return stopPolling;
   }, [activeRetestFingerprint, loadFlat, loadGroup, preferencesHydrated, refreshGroups, view]);
 
@@ -582,7 +582,7 @@ export default function FindingsPage() {
         });
     };
     load();
-    const stopPolling = setVisibleInterval(load, 5000);
+    const stopPolling = refreshOnUIEvents(["findings", "tasks"], load, 5000);
     return () => {
       alive = false;
       stopPolling();

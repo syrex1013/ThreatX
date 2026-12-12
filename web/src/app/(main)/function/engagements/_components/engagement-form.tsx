@@ -20,9 +20,9 @@ import {
 } from "@/components/ui/sheet";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { parseCompanyScopeText } from "@/lib/company-scope";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { parseCompanyScopeText } from "@/lib/company-scope";
 import type { Company, Engagement, EngagementStatus } from "@/lib/types";
 
 export type EngagementFormValues = {
@@ -265,7 +265,9 @@ export function EngagementFormSheet({
                 <div>
                   <FieldLabel htmlFor="engagement-bug-bounty">{t("Bug bounty program")}</FieldLabel>
                   <FieldDescription>
-                    {t("Fetch and enforce the program's published guidelines and scope in every task in this engagement.")}
+                    {t(
+                      "Fetch and enforce the program's published guidelines and scope in every task in this engagement.",
+                    )}
                   </FieldDescription>
                 </div>
                 <Switch
@@ -321,7 +323,9 @@ export function EngagementFormSheet({
               {values.bug_bounty ? (
                 <>
                   <FieldDescription>
-                    {t("Test logins <username>@wearehackerone.com and <username>@bugcrowdninja.com are seeded (sealed) into every task in this engagement.")}
+                    {t(
+                      "Test logins <username>@wearehackerone.com and <username>@bugcrowdninja.com are seeded (sealed) into every task in this engagement.",
+                    )}
                   </FieldDescription>
                   {editing && values.program_fetched_at ? (
                     <div className="grid gap-2">
@@ -332,13 +336,21 @@ export function EngagementFormSheet({
                         ) : null}
                       </FieldDescription>
                       <div>
-                        <Button type="button" variant="outline" size="sm" disabled={refetching} onClick={() => void refetchProgram()}>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={refetching}
+                          onClick={() => void refetchProgram()}
+                        >
                           {t("Refetch program")}
                         </Button>
                       </div>
                     </div>
                   ) : editing ? null : (
-                    <FieldDescription>{t("Guidelines and scope are fetched from the program page after save.")}</FieldDescription>
+                    <FieldDescription>
+                      {t("Guidelines and scope are fetched from the program page after save.")}
+                    </FieldDescription>
                   )}
                 </>
               ) : null}
@@ -419,10 +431,21 @@ export function EngagementFormSheet({
                     />
                   </Field>
                   <div className="flex justify-end gap-2">
-                    <Button type="button" variant="outline" size="sm" disabled={creatingCompany} onClick={() => setShowNewCompany(false)}>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={creatingCompany}
+                      onClick={() => setShowNewCompany(false)}
+                    >
                       {t("Cancel")}
                     </Button>
-                    <Button type="button" size="sm" disabled={creatingCompany} onClick={() => void createInlineCompany()}>
+                    <Button
+                      type="button"
+                      size="sm"
+                      disabled={creatingCompany}
+                      onClick={() => void createInlineCompany()}
+                    >
                       {creatingCompany ? t("Loading…") : t("Create")}
                     </Button>
                   </div>

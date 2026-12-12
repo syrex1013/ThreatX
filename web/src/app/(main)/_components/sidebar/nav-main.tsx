@@ -303,12 +303,7 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
           </SidebarMenuButton>
         </DropdownMenuTrigger>
 
-        <DropdownMenuContent
-          side="right"
-          align="start"
-          sideOffset={12}
-          className="w-48 max-w-[calc(100vw-2rem)]"
-        >
+        <DropdownMenuContent side="right" align="start" sideOffset={12} className="w-48 max-w-[calc(100vw-2rem)]">
           <DropdownMenuGroup>
             {item.subItems.map((subItem) => {
               const SubIcon = subItem.icon;

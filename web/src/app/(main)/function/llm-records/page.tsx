@@ -142,13 +142,10 @@ export default function LLMRecordsPage() {
   // Pretty-print once per selected body (not every render). Raw response stays SSE text as-is.
   const reqBody = showRaw ? detail?.raw_request : detail?.request_body;
   const respBody = showRaw ? detail?.raw_response : detail?.response_body;
-  const reqText = React.useMemo(
-    () => (reqBody ? tryFormatJSON(reqBody) : undefined),
-    [selected?.id, reqBody],
-  );
+  const reqText = React.useMemo(() => (reqBody ? tryFormatJSON(reqBody) : undefined), [reqBody]);
   const respText = React.useMemo(
     () => (showRaw ? respBody || undefined : respBody ? tryFormatJSON(respBody) : undefined),
-    [selected?.id, showRaw, respBody],
+    [showRaw, respBody],
   );
 
   // Per-task delete (task picker + confirm dialog)

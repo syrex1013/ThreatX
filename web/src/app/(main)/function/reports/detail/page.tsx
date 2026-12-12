@@ -25,6 +25,7 @@ import { Button } from "@/components/ui/button";
 import { t } from "@/i18n";
 import { api, downloadText } from "@/lib/api";
 import type { Engagement, Finding, Report, Task } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 
 function ReportDetailInner() {
   const router = useRouter();
@@ -67,6 +68,11 @@ function ReportDetailInner() {
       })
       .catch(() => undefined);
   }, [refresh]);
+
+  React.useEffect(() => {
+    if (formOpen) return;
+    return refreshOnUIEvents(["reports", "findings"], refresh, 5000);
+  }, [formOpen, refresh]);
 
   async function confirmDelete() {
     if (!report) return;
@@ -166,7 +172,10 @@ function ReportDetailInner() {
 
       <ReportFormSheet
         open={formOpen}
-        onOpenChange={setFormOpen}
+        onOpenChange={(open) => {
+          setFormOpen(open);
+          if (!open) void refresh();
+        }}
         report={report}
         tasks={tasks}
         engagements={engagements}

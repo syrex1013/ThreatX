@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Spinner } from "@/components/ui/spinner";
@@ -71,14 +71,14 @@ export default function SetupPage() {
   }
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
+    <div className="auth-screen flex min-h-dvh items-center justify-center bg-background p-5 sm:p-8">
+      <Card className="auth-card w-full max-w-md">
+        <CardHeader className="gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mx-auto mb-2 size-12" />
-          <CardTitle className="text-2xl font-medium tracking-tight">
+          <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mb-1 size-11" />
+          <h1 className="text-3xl font-semibold tracking-tight">
             {unavailable ? t("Cannot confirm initialization state") : t("Set initial password")}
-          </CardTitle>
+          </h1>
           <CardDescription>
             {unavailable
               ? t(

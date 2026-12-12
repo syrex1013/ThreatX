@@ -13,10 +13,10 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger } from "@/components/ui/select";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
-import { setVisibleInterval } from "@/lib/polling";
 import { useStoredSortPreference } from "@/lib/sort-preference";
 import { statusMeta } from "@/lib/status";
 import type { Finding, FindingStatus } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 
 type FindingSortField = "time";
@@ -161,7 +161,7 @@ export function FindingsTab({ taskId }: { taskId: string }) {
         });
     };
     load();
-    const stopPolling = setVisibleInterval(load, 3000);
+    const stopPolling = refreshOnUIEvents(["findings"], load, 3000);
     return () => {
       active = false;
       stopPolling();

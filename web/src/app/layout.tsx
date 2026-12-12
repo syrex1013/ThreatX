@@ -22,6 +22,7 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
     PREFERENCE_DEFAULTS;
   return (
     <html
+      data-type="software"
       lang="en"
       data-theme-mode={theme_mode}
       data-theme-preset={theme_preset}
@@ -33,6 +34,8 @@ export default function RootLayout({ children }: Readonly<{ children: ReactNode 
       suppressHydrationWarning
     >
       <head>
+        <meta name="page-type" content="software" />
+        <meta name="site-kind" content="software" />
         {/* Applies theme and layout preferences on load to avoid flicker and unnecessary server rerenders. */}
         <ThemeBootScript />
       </head>

@@ -96,37 +96,37 @@ These serve as the fallback; there is no separate default.css file. */
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
+  --background: #0a0a0a;
+  --foreground: #fafafa;
+  --card: #141414;
+  --card-foreground: #fafafa;
+  --popover: #1a1a1a;
+  --popover-foreground: #fafafa;
+  --primary: #fafafa;
+  --primary-foreground: #0a0a0a;
+  --secondary: #1a1a1a;
+  --secondary-foreground: #fafafa;
+  --muted: #1a1a1a;
+  --muted-foreground: #b0b0b0;
+  --accent: #242424;
+  --accent-foreground: #fafafa;
   --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --border: #292929;
+  --input: #505050;
+  --ring: #e5e5e5;
+  --chart-1: #d7e5ef;
+  --chart-2: #82aace;
+  --chart-3: #89ac9e;
+  --chart-4: #c6aa81;
+  --chart-5: #b3a5a0;
+  --sidebar: #101010;
+  --sidebar-foreground: #e5e5e5;
+  --sidebar-primary: #fafafa;
+  --sidebar-primary-foreground: #0a0a0a;
+  --sidebar-accent: #212121;
+  --sidebar-accent-foreground: #fafafa;
+  --sidebar-border: #262626;
+  --sidebar-ring: #e5e5e5;
 }
 
 @layer base {
@@ -282,5 +282,105 @@ html {
   [data-print-root] [data-print-paper] * {
     print-color-adjust: exact;
     -webkit-print-color-adjust: exact;
+  }
+}
+
+@layer components {
+  .workspace-skip {
+    @apply sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[100] focus:rounded-lg focus:bg-primary focus:px-4 focus:py-3 focus:text-primary-foreground;
+  }
+
+  .workspace-view {
+    @apply flex min-h-0 min-w-0 flex-1 flex-col;
+  }
+
+  .workspace-view h1 {
+    @apply text-balance text-2xl font-semibold tracking-tight sm:text-3xl;
+  }
+
+  .workspace-view [data-slot="card"] {
+    @apply min-w-0 rounded-lg ring-border;
+  }
+
+  .workspace-view [data-slot="card-title"] {
+    @apply font-semibold tracking-tight;
+  }
+
+  [data-slot="table-container"] {
+    @apply min-w-0 overscroll-x-contain;
+  }
+
+  [data-slot="table-head"] {
+    @apply h-11 bg-muted/55 text-xs font-semibold tracking-wide text-muted-foreground;
+  }
+
+  [data-slot="table-cell"] {
+    @apply px-3 py-2.5;
+  }
+
+  [data-slot="table-row"]:hover {
+    @apply bg-muted/45;
+  }
+
+  [data-slot="dialog-content"],
+  [data-slot="alert-dialog-content"] {
+    @apply max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-xl border bg-popover shadow-none;
+  }
+
+  [data-slot="sheet-content"] {
+    @apply max-h-dvh bg-popover shadow-none;
+  }
+
+  [data-slot="badge"] {
+    @apply rounded-full;
+  }
+
+  [data-slot="chart"] {
+    @apply min-w-0;
+  }
+
+  [data-slot="chart"] .recharts-cartesian-axis-tick text {
+    @apply fill-muted-foreground font-mono;
+  }
+
+  [data-slot="button"]:active:not(:disabled) {
+    translate: 0 1px;
+  }
+
+  .auth-screen {
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--border) 38%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--border) 38%, transparent) 1px, transparent 1px);
+    background-size: 4rem 4rem;
+  }
+
+  .auth-card {
+    @apply gap-6 p-3 sm:p-5;
+  }
+
+  :where([data-workspace], .auth-screen) :is(button, a, input, select, textarea):focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+
+  @media (max-width: 767px), (pointer: coarse) {
+    [data-slot="sidebar-trigger"],
+    [data-slot="button"],
+    [data-slot="input"],
+    [data-slot="tabs-trigger"],
+    [data-slot="select-trigger"] {
+      min-height: 44px;
+    }
+
+    [data-slot="table-cell"] a {
+      align-content: center;
+      min-height: 44px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot="button"]:active {
+      translate: none;
+    }
   }
 }

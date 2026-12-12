@@ -65,6 +65,7 @@ import { parseCompanyScopeText } from "@/lib/company-scope";
 import { httpHref } from "@/lib/http-href";
 import { httpStatusTone } from "@/lib/status";
 import type { Asset, Company, CompanyScopeRule } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 import { useActiveCompanyID } from "@/stores/company/company-store";
 
@@ -222,6 +223,8 @@ export default function AssetsPage() {
   // inside the reducer. The company switcher lives outside it, so its page reset stays here.
   // biome-ignore lint/correctness/useExhaustiveDependencies: a company change intentionally resets server pagination.
   React.useEffect(() => dispatch({ type: "pagination/pageChanged", page: 0 }), [companyId]);
+
+  React.useEffect(() => refreshOnUIEvents(["assets"], refresh, 10000), [refresh]);
 
   const dslMode = query.trim() !== "";
 

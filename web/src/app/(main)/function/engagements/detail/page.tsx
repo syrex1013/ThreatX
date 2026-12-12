@@ -31,8 +31,8 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import { setVisibleInterval } from "@/lib/polling";
 import type { Company, Engagement, Finding, Task } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 
 const ENGAGEMENT_TABS = ["overview", "tasks", "findings", "companies", "program"] as const;
 
@@ -63,23 +63,20 @@ function EngagementDetailInner() {
 
   const engagementsByID = React.useMemo(() => new Map(engagements.map((e) => [e.id, e])), [engagements]);
 
-  const loadFindings = React.useCallback(
-    (memberTaskIds: Set<string>) => {
-      api
-        .findings()
-        .then((rows) => {
-          setFindings(rows.filter((f) => f.task_id != null && memberTaskIds.has(String(f.task_id))));
-        })
-        .catch(() => {
-          setFindings([]);
-          if (!findingsToastShown.current) {
-            findingsToastShown.current = true;
-            toast.error(t("Failed to load findings: {error}", { error: "findings" }));
-          }
-        });
-    },
-    [],
-  );
+  const loadFindings = React.useCallback((memberTaskIds: Set<string>) => {
+    api
+      .findings()
+      .then((rows) => {
+        setFindings(rows.filter((f) => f.task_id != null && memberTaskIds.has(String(f.task_id))));
+      })
+      .catch(() => {
+        setFindings([]);
+        if (!findingsToastShown.current) {
+          findingsToastShown.current = true;
+          toast.error(t("Failed to load findings: {error}", { error: "findings" }));
+        }
+      });
+  }, []);
 
   const refresh = React.useCallback(() => {
     if (!Number.isFinite(id) || id <= 0) {
@@ -109,7 +106,7 @@ function EngagementDetailInner() {
 
   React.useEffect(() => {
     refresh();
-    const stopPolling = setVisibleInterval(refresh, 5000);
+    const stopPolling = refreshOnUIEvents(["tasks", "findings", "engagements", "assets"], refresh, 5000, true);
     return stopPolling;
   }, [refresh]);
 
@@ -268,12 +265,7 @@ function EngagementDetailInner() {
         </TabsList>
 
         <TabsContent value="overview" className="mt-0">
-          <OverviewTab
-            engagement={engagement}
-            memberTasks={memberTasks}
-            findings={findings}
-            companies={companies}
-          />
+          <OverviewTab engagement={engagement} memberTasks={memberTasks} findings={findings} companies={companies} />
         </TabsContent>
         <TabsContent value="tasks" className="mt-0">
           <TasksTab

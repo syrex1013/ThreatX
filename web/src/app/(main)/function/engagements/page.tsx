@@ -28,6 +28,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { Company, Engagement } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 
 function dateRangeText(engagement: Engagement): string {
   if (!engagement.starts_on && !engagement.ends_on) return "—";
@@ -46,7 +47,7 @@ export default function EngagementsPage() {
   const companiesByID = React.useMemo(() => new Map(companies.map((c) => [c.id, c])), [companies]);
 
   const refresh = React.useCallback(() => {
-    Promise.all([api.engagements(), api.companies()])
+    return Promise.all([api.engagements(), api.companies()])
       .then(([nextEngagements, nextCompanies]) => {
         setEngagements(nextEngagements);
         setCompanies(nextCompanies);
@@ -59,8 +60,10 @@ export default function EngagementsPage() {
   }, []);
 
   React.useEffect(() => {
-    refresh();
+    void refresh();
   }, [refresh]);
+
+  React.useEffect(() => refreshOnUIEvents(["engagements", "assets"], refresh, 5000), [refresh]);
 
   const filtered = React.useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -74,7 +77,7 @@ export default function EngagementsPage() {
       await api.deleteEngagement(deleting.id);
       toast.success(t("Delete"));
       setDeleting(null);
-      refresh();
+      void refresh();
     } catch (error) {
       toast.error(t("Delete failed: {error}", { error: (error as Error).message }));
     }

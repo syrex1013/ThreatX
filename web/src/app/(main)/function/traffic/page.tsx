@@ -623,7 +623,7 @@ export default function TrafficPage() {
             <Button
               variant="destructive"
               size="sm"
-            className="h-11 md:h-8"
+              className="h-11 md:h-8"
               disabled={!applied.host || deleting}
               title={applied.host ? undefined : t("Select a target on the left or enter a host first")}
               onClick={() => dispatch({ type: "deleteRequested", mode: "filter" })}

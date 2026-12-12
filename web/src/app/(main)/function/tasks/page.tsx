@@ -144,6 +144,7 @@ import type {
   TaskCredentialInput,
   TaskStatus,
 } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 import { useActiveCompanyID } from "@/stores/company/company-store";
 
@@ -560,7 +561,7 @@ export default function TasksPage() {
   React.useEffect(() => {
     load();
     loadCategories();
-    const stopPolling = setVisibleInterval(load, POLL_MS);
+    const stopPolling = refreshOnUIEvents(["tasks"], load, POLL_MS);
     return stopPolling;
   }, [load, loadCategories]);
 
@@ -916,6 +917,7 @@ export default function TasksPage() {
                 <div className="relative w-full sm:max-w-xs">
                   <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
                   <Input
+                    aria-label={t("Search description / goal / ID")}
                     placeholder={t("Search description / goal / ID")}
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
@@ -1106,7 +1108,7 @@ export default function TasksPage() {
                         onSort={sortTasksBy}
                       />
                       <TableHead className="text-right">{t("Token")}</TableHead>
-                      <TableHead className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))]">
+                      <TableHead className="bg-card text-right 2xl:sticky 2xl:right-0 2xl:z-10 shadow-[-1px_0_0_0_hsl(var(--border))]">
                         {t("Actions")}
                       </TableHead>
                     </TableRow>
@@ -1434,7 +1436,7 @@ const TaskRow = React.memo(function TaskRow({
           "—"
         )}
       </TableCell>
-      <TableCell className="sticky right-0 z-10 bg-card text-right shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
+      <TableCell className="bg-card text-right 2xl:sticky 2xl:right-0 2xl:z-10 shadow-[-1px_0_0_0_hsl(var(--border))] group-hover:bg-muted/50">
         <div className="flex items-center justify-end gap-0.5">
           <Button
             size="icon"

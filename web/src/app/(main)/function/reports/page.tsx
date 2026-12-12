@@ -27,6 +27,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import type { Engagement, Report, Task } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 
 export default function ReportsPage() {
   const router = useRouter();
@@ -95,6 +96,8 @@ export default function ReportsPage() {
     }
     return "—";
   }
+
+  React.useEffect(() => refreshOnUIEvents(["reports", "tasks", "engagements"], refresh, 5000), [refresh]);
 
   async function confirmDelete() {
     if (!deleting) return;

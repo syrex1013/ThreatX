@@ -8,7 +8,7 @@ import { AlertTriangle, ShieldCheck } from "lucide-react";
 
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -98,12 +98,12 @@ export default function LoginPage() {
   const [agreeBefore, agreeAfter = ""] = t("I have read and agree to {terms}").split("{terms}");
 
   return (
-    <div className="flex min-h-dvh items-center justify-center bg-background p-6">
-      <Card className="w-full max-w-md">
-        <CardHeader className="text-center">
+    <div className="auth-screen flex min-h-dvh items-center justify-center bg-background p-5 sm:p-8">
+      <Card className="auth-card w-full max-w-md">
+        <CardHeader className="gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mx-auto mb-2 size-12" />
-          <CardTitle className="text-2xl font-medium tracking-tight">{t("Sign in")}</CardTitle>
+          <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mb-1 size-11" />
+          <h1 className="text-3xl font-semibold tracking-tight">{t("Sign in")}</h1>
           <CardDescription>{t("Welcome back — enter your password to continue using ThreatX")}</CardDescription>
         </CardHeader>
         <CardContent>

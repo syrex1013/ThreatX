@@ -1,0 +1,23 @@
+CREATE OR REPLACE FUNCTION notify_ui_changes() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    PERFORM pg_notify('artex_ui_changes', TG_ARGV[0]);
+    RETURN NULL;
+END;
+$$;
+
+CREATE OR REPLACE TRIGGER ui_tasks AFTER INSERT OR UPDATE OR DELETE ON tasks
+    FOR EACH STATEMENT EXECUTE FUNCTION notify_ui_changes('tasks');
+CREATE OR REPLACE TRIGGER ui_findings AFTER INSERT OR UPDATE OR DELETE ON findings
+    FOR EACH STATEMENT EXECUTE FUNCTION notify_ui_changes('findings');
+CREATE OR REPLACE TRIGGER ui_engagements AFTER INSERT OR UPDATE OR DELETE ON engagements
+    FOR EACH STATEMENT EXECUTE FUNCTION notify_ui_changes('engagements');
+CREATE OR REPLACE TRIGGER ui_engagement_companies AFTER INSERT OR UPDATE OR DELETE ON engagement_companies
+    FOR EACH STATEMENT EXECUTE FUNCTION notify_ui_changes('engagements');
+CREATE OR REPLACE TRIGGER ui_assets AFTER INSERT OR UPDATE OR DELETE ON assets
+    FOR EACH STATEMENT EXECUTE FUNCTION notify_ui_changes('assets');
+CREATE OR REPLACE TRIGGER ui_companies AFTER INSERT OR UPDATE OR DELETE ON companies
+    FOR EACH STATEMENT EXECUTE FUNCTION notify_ui_changes('assets');
+CREATE OR REPLACE TRIGGER ui_reports AFTER INSERT OR UPDATE OR DELETE ON reports
+    FOR EACH STATEMENT EXECUTE FUNCTION notify_ui_changes('reports');
+CREATE OR REPLACE TRIGGER ui_conversations AFTER INSERT OR UPDATE OR DELETE ON conversations
+    FOR EACH STATEMENT EXECUTE FUNCTION notify_ui_changes('conversations');
