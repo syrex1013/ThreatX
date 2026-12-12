@@ -123,7 +123,6 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={t("Enter your password")}
-                autoFocus
                 autoComplete="current-password"
               />
             </div>
