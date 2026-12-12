@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="320" viewBox="0 0 1200 320" role="img" aria-labelledby="title">
+  <title id="title">ThreatX</title>
+  <defs>
+    <linearGradient id="background" x2="1" y2="1">
+      <stop stop-color="#0a0a0a"/>
+      <stop offset="1" stop-color="#1c1715"/>
+    </linearGradient>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0v32" fill="none" stroke="#403632" stroke-opacity=".52"/>
+    </pattern>
+    <clipPath id="frame">
+      <rect x="1" y="1" width="1198" height="318" rx="22"/>
+    </clipPath>
+  </defs>
+  <g clip-path="url(#frame)">
+    <path d="M0 0h1200v320H0z" fill="url(#background)"/>
+    <path d="M640 0h560v320H640z" fill="url(#grid)"/>
+    <path d="M672 224h96l80-64 96 48 112-96h80M848 160l64-64h80m-48 112 80 48h112" fill="none" stroke="#94baae" stroke-opacity=".35" stroke-width="2"/>
+    <path d="m768 224 80-64 96 48 112-96" fill="none" stroke="#f38365" stroke-width="2"/>
+    <g fill="#1c1715" stroke="#94baae" stroke-width="2">
+      <circle cx="672" cy="224" r="4"/>
+      <circle cx="992" cy="96" r="4"/>
+      <circle cx="1136" cy="112" r="4"/>
+      <circle cx="1136" cy="256" r="4"/>
+    </g>
+    <g fill="#1c1715" stroke="#f38365" stroke-width="2">
+      <circle cx="768" cy="224" r="5"/>
+      <circle cx="944" cy="208" r="5"/>
+      <circle cx="1056" cy="112" r="6"/>
+      <circle cx="848" cy="160" r="9"/>
+    </g>
+    <circle cx="848" cy="160" r="3" fill="#f38365"/>
+    <path d="M80 0h108" stroke="#f38365" stroke-width="6"/>
+  </g>
+  <rect x="1" y="1" width="1198" height="318" rx="22" fill="none" stroke="#48403c" stroke-width="2"/>
+  <!-- The app mark uses the same geometry in web/public/logo.svg. -->
+  <g transform="translate(80 104) scale(1.75)">
+    <rect x="1" y="1" width="62" height="62" rx="14" fill="#141414" stroke="#48403c" stroke-width="2"/>
+    <path d="M17 17h9l21 30h-9z" fill="#f38365"/>
+    <path d="M38 17h9L26 47h-9z" fill="#fafafa"/>
+  </g>
+  <text x="220" y="190" fill="#fafafa" font-family="Arial, Helvetica, sans-serif" font-size="86" font-weight="700" letter-spacing="-4">Threat<tspan fill="#f38365">X</tspan></text>
+</svg>

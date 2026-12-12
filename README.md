@@ -1,8 +1,6 @@
 <div align="center">
 
-<img src="web/public/logo.svg" width="84" alt="ThreatX logo" />
-
-# ThreatX
+<h1><img src="docs/branding/readme-banner.svg" width="100%" alt="ThreatX" /></h1>
 
 **Autonomous penetration testing that keeps its receipts.**
 
@@ -10,10 +8,10 @@
 Self-hosted multi-agent offensive security. A planner explores, workers run real tools,
 and every finding stays bound to the assets and HTTP traffic that prove it.
 
-[![Release](https://img.shields.io/github/v/release/syrex1013/ThreatX?label=release&color=6b34db)](https://github.com/syrex1013/ThreatX/releases)
-[![License](https://img.shields.io/github/license/syrex1013/ThreatX?color=6b34db)](LICENSE)
+[![Release](https://img.shields.io/github/v/release/syrex1013/ThreatX?label=release&color=bb472b)](https://github.com/syrex1013/ThreatX/releases)
+[![License](https://img.shields.io/github/license/syrex1013/ThreatX?color=bb472b)](LICENSE)
 [![CI](https://github.com/syrex1013/ThreatX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/syrex1013/ThreatX/actions/workflows/ci.yml)
-[![Go](https://img.shields.io/github/go-mod/go-version/syrex1013/ThreatX?color=6b34db)](go.mod)
+[![Go](https://img.shields.io/github/go-mod/go-version/syrex1013/ThreatX?color=bb472b)](go.mod)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh)
 
 [Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)

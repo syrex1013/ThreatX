@@ -1,1 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1080" height="1080" viewBox="0 0 1080 1080"><title>ThreatX logo</title><rect width="1080" height="1080" rx="180" fill="#14171a"/><circle cx="540" cy="460" r="250" fill="none" stroke="#ff1a1a" stroke-width="22"/><path d="M330 640h70M680 280v70M680 570v70M330 280h70" stroke="#edeff1" stroke-width="22" stroke-linecap="round"/><path d="M398 318 682 602M682 318 398 602" stroke="#edeff1" stroke-width="72" stroke-linecap="round"/><path d="M398 318 682 602" stroke="#ff1a1a" stroke-width="26" stroke-linecap="round"/><text x="540" y="880" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="118" font-weight="800" letter-spacing="16" fill="#edeff1">THREATX</text></svg>
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+  <title>ThreatX</title>
+  <rect x="1" y="1" width="62" height="62" rx="14" fill="#141414" stroke="#48403c" stroke-width="2"/>
+  <path d="M17 17h9l21 30h-9z" fill="#f38365"/>
+  <path d="M38 17h9L26 47h-9z" fill="#fafafa"/>
+</svg>
