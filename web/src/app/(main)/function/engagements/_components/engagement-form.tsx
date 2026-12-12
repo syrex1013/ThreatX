@@ -234,7 +234,7 @@ export function EngagementFormSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         ref={sheetContentRef}
-        className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[32rem]! sm:max-w-[32rem]!"
+        className="grid h-full w-full! max-w-[32rem]! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0"
       >
         <SheetHeader className="border-b p-6">
           <SheetTitle>{editing ? t("Edit engagement") : t("New engagement")}</SheetTitle>

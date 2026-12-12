@@ -3144,7 +3144,7 @@ function CategoryManagementSheet({
             {t("Category management")}
           </Button>
         </SheetTrigger>
-        <SheetContent className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
+        <SheetContent className="grid h-full w-full! max-w-[48rem]! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0">
           <SheetHeader className="border-b px-6 py-5">
             <SheetTitle>{t("Task category management")}</SheetTitle>
             <SheetDescription>
@@ -3478,11 +3478,7 @@ function CreateTaskSheet({
       </SheetTrigger>
       {/* A 45vw-wide right drawer: full-height and scrollable, so long forms are no longer bound by dialog height. Narrow screens fall back to full width.
             The content is a flex column: header/footer fixed, the middle field area flex-1 scrolling independently. */}
-      <SheetContent
-        ref={sheetContentRef}
-        side="right"
-        className="w-full! max-w-none! gap-0 p-0 sm:w-[45vw]! sm:max-w-[45vw]!"
-      >
+      <SheetContent ref={sheetContentRef} side="right" className="w-full! max-w-[45vw]! gap-0 p-0">
         <SheetHeader className="border-b p-6">
           <SheetTitle>{t("New task")}</SheetTitle>
           <SheetDescription>

@@ -1020,7 +1020,7 @@ function CompanyDialog({ onSaved }: { onSaved: () => void }) {
           <BuildingIcon data-icon="inline-start" /> {t("Add company")}
         </Button>
       </SheetTrigger>
-      <SheetContent className="w-full! max-w-none! gap-0 p-0 sm:w-[520px]! sm:max-w-[520px]!">
+      <SheetContent className="w-full! max-w-[520px]! gap-0 p-0">
         <SheetHeader className="border-b p-6">
           <SheetTitle>{t("Add company")}</SheetTitle>
           <SheetDescription>

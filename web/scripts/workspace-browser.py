@@ -10,9 +10,57 @@ routes.update({'/function/tasks/detail/':'?id=t-acme-web','/function/findings/de
                '/function/engagements/detail/':'?id=1','/system/agents/detail/':'?key=auto','/chat/':'?c=1'})
 base=os.environ.get('ARTEX_TEST_URL','http://127.0.0.1:18791')
 failures=[]
+def expect_sheet_within_viewport(page, sheet):
+    expect(sheet).to_be_visible()
+    page.wait_for_function(
+        """element => {
+            const bounds = element.getBoundingClientRect();
+            return bounds.left >= -1 && bounds.right <= innerWidth + 1;
+        }""",
+        arg=sheet.element_handle(),
+    )
+
+
+def check_inspectors(page, base):
+    for route in ("traffic", "commands"):
+        page.goto(f"{base}/function/{route}/", wait_until="domcontentloaded")
+        page.locator("tbody tr.cursor-pointer").first.click()
+        sheet = page.get_by_role("dialog")
+        expect_sheet_within_viewport(page, sheet)
+        if route == "traffic":
+            for label in ("Response", "Request"):
+                tab = sheet.get_by_role("tab", name=label, exact=True)
+                tab.click()
+                expect(tab).to_have_attribute("aria-selected", "true")
+                expect(sheet.get_by_role("tabpanel")).to_be_visible()
+        page.keyboard.press("Escape")
+        expect(sheet).to_be_hidden()
+
+    page.goto(f"{base}/function/tasks/", wait_until="domcontentloaded")
+    page.get_by_role("button", name="Category management", exact=True).click()
+    expect_sheet_within_viewport(page, page.get_by_role("dialog"))
+    page.keyboard.press("Escape")
+    expect(page.get_by_role("dialog")).to_be_hidden()
+
+
+def check_mcp_draft(page, base):
+    page.goto(f"{base}/system/mcp/", wait_until="domcontentloaded")
+    page.locator('[data-slot="card"].cursor-pointer').first.locator('[data-slot="card-title"]').click()
+    sheet = page.get_by_role("dialog")
+    expect_sheet_within_viewport(page, sheet)
+    name = sheet.get_by_label("Name", exact=True)
+    name.fill("Unsaved browser test draft")
+    sheet.get_by_role("tab", name="Tools").click()
+    expect(sheet.get_by_role("tab", name="Tools")).to_have_attribute("aria-selected", "true")
+    sheet.get_by_role("tab", name="Config").click()
+    expect(name).to_have_value("Unsaved browser test draft")
+    page.keyboard.press("Escape")
+    expect(sheet).to_be_hidden()
+
+
 with sync_playwright() as p:
     browser=p.chromium.launch(headless=True)
-    for width in (320,390,768,1024,1440):
+    for width in (320,390,640,768,1024,1440):
         wanted=routes if width in (390,1440) else {k:routes[k] for k in ('/dashboard/','/function/tasks/','/function/tasks/detail/','/function/findings/','/function/traffic/','/chat/','/system/llm/')}
         context=browser.new_context(viewport={'width':width,'height':920},reduced_motion='reduce')
         page=context.new_page()
@@ -69,6 +117,10 @@ with sync_playwright() as p:
             expect(critical).to_have_attribute('aria-pressed','true')
             critical.click()
             expect(critical).to_have_attribute('aria-pressed','false')
+        if width in (390, 640, 1440):
+            check_inspectors(page, base)
+            check_mcp_draft(page, base)
+            print(f"{width}px: inspector bounds, nested Traffic tabs, MCP draft", flush=True)
         context.close()
         print(f'{width}px: {len(wanted)} routes, {tabs_checked} tab activations',flush=True)
     browser.close()

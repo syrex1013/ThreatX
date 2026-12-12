@@ -2,7 +2,7 @@
 
 ## Starting point
 
-- Worktree `/Users/adrian/artex-webui-revamp` on `feat/webui-revamp`. Baseline `d3663c4` contains the revised dashboard and is the current local release as of this plan. Keep the original checkout at `/Users/adrian/artex` intact.
+- Worktree `/Users/adrian/artex-webui-revamp` on `feat/webui-revamp`. Baseline `d3663c4` contained the first dashboard redesign before the workspace pass. Keep the original checkout at `/Users/adrian/artex` intact.
 - Use the dashboard's hierarchy as the reference. Use the existing Next.js App Router, shadcn/ui source components under `web/src/components/ui`, Framer Motion, Recharts, and the Graphite-inspired tokens. The supplied brief is `/Users/adrian/Downloads/DESIGN (1).md`.
 - Treat ThreatX as an application workspace. Use clear page titles, task-specific primary actions, compact status and counts, collapsible secondary details, and one consistent brand accent. Use current records for metrics and charts.
 
@@ -29,8 +29,20 @@
 
 - Local checks passed for TypeScript, Biome, translations, all 17 frontend suites, and both static exports. Chromium covered all 33 route entry points at 390 and 1440 px, 39 visible tab activations per width, and seven representative routes at 320, 768, and 1024 px. All 16 navigation-history regressions passed. Focused checks covered the icon sidebar, mobile sidebar, mobile Chat and Skills, and Findings filters.
 - Fixture mode redirects the root and auth routes into the workspace. It does not cover every data-dependent panel state. A fresh isolated backend verified setup, login keyboard focus, Reports create/read/update/delete and Markdown export, persisted reload, and SSE in two viewports.
-- Integration destination is `myrepo/main` in `syrex1013/ThreatX`. Build from the tested head, capture a backup of port 8787's current data, deploy with current mounts and database preserved, then push and merge via GitHub. Verify the merge and running image independently.
+- Deployed the tested workspace build, then pushed and merged it in [PR #1](https://github.com/syrex1013/ThreatX/pull/1).
 
+## Inspector follow-up
+
+- At 640 px, the old Traffic and Tool Execution sheets could extend past the left edge. Traffic, Tool Execution, task, asset, engagement, and report sheets now use the viewport width up to their desktop cap.
+- The browser suite opens Traffic, Tool Execution, and task category sheets at 390, 640, and 1440 px. It verifies viewport bounds, switches the nested Traffic tabs, and confirms an unsaved MCP name survives switching between Config and Tools. All 17 frontend suites passed after the change.
+
+## Workspace release record
+
+- **Status:** Workspace release verified. Local URL is [127.0.0.1:8787](http://127.0.0.1:8787).
+- **Revision:** Container `artex-v071-artex-1` runs image `artex:webui-c4cb1ff`. Its application source matches the tree merged to `myrepo/main` at `9425976`.
+- **Cutover:** Checked the backup archives before replacing the container. The cutover retained the existing database and mounts. Counts matched before and after deployment for 104 tasks, 54 findings, 15 conversations, and 1,415 assets. The previous image is the rollback point.
+- **Backup:** `/Users/adrian/.local/share/artex-backups/pre-workspace.fLwS50` holds the PostgreSQL dump, app archive, and `SHA256SUMS`.
+- **Live checks:** Readiness, initialized account state, the redesigned workspace bundle, and the isolation self-test passed. GitHub Actions reported a startup failure before running jobs. The local test results above provide the release evidence.
 
 ## Repeat the browser checks
 
