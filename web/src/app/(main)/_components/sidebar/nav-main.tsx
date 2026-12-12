@@ -246,6 +246,7 @@ function RunningTasksBadge() {
 }
 
 function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
+  const { setOpenMobile } = useSidebar();
   return (
     <SidebarMenuItem>
       <SidebarMenuButton
@@ -257,6 +258,7 @@ function NavLinkItem({ item, isActive, showIconFallback }: NavLinkItemProps) {
       >
         <Link
           prefetch={false}
+          onNavigate={() => setOpenMobile(false)}
           href={item.url}
           target={item.newTab ? "_blank" : undefined}
           rel={item.newTab ? "noreferrer" : undefined}
@@ -332,6 +334,7 @@ function NavDropdownItem({ item, isActive, isSubItemActive }: NavDropdownItemPro
 }
 
 function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: NavCollapsibleItemProps) {
+  const { setOpenMobile } = useSidebar();
   const Icon = item.icon;
 
   return (
@@ -360,6 +363,7 @@ function NavCollapsibleItem({ item, isActive, defaultOpen, isSubItemActive }: Na
                   >
                     <Link
                       prefetch={false}
+                      onNavigate={() => setOpenMobile(false)}
                       href={subItem.url}
                       target={subItem.newTab ? "_blank" : undefined}
                       rel={subItem.newTab ? "noreferrer" : undefined}
