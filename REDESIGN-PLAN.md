@@ -12,7 +12,7 @@
 - [x] **Tasks, engagements, findings, and reports.** Review each list, detail, and tab body. Keep the primary list or evidence area prominent. Put filters together, group status information by relevance, truncate long row previews accessibly, and keep full details available. Use compact tables, labelled status badges, and standard dialogs for existing actions.
 - [x] **Chat and evidence tools.** Review chat, assets, browser, commands, LLM records, asset sync, traffic, and workspace. Adapt split layouts to one-pane mobile presentation, keep action areas reachable, preserve monospaced technical content, and constrain horizontal scrolling to the relevant panel.
 - [x] **Administration.** Review agents and agent details, chat bridge, interception rules, approval records, asset interception, LLM, logs, MCP, notifications, settings, skills, and tools. Put operational status and primary actions first, group related settings, and use consistent tab lists, forms, and destructive confirmations.
-- [ ] **Auth and route checks.** Review sign-in and setup with the shared visual system, accessible field labels, and keyboard focus. Verify the root redirect and review the dashboard alongside the new shell.
+- [x] **Auth and route checks.** Review sign-in and setup with the shared visual system, accessible field labels, and keyboard focus. Verify the root redirect and review the dashboard alongside the new shell.
 
 ## Acceptance
 
@@ -28,5 +28,12 @@
 - Applied the new treatments to the list and detail routes listed above. Task, finding, and engagement tabs use an evidence rail. Workspace file navigation now has a distinct path bar. Browser and traffic toolbars wrap. Findings prioritize actionable counts and expose the remaining breakdown on demand. Chat and Skills retain their desktop split panes and show one pane at a time on mobile.
 
 - Local checks passed for TypeScript, Biome, translations, all 17 frontend suites, and both static exports. Chromium covered all 33 route entry points at 390 and 1440 px, 39 visible tab activations per width, and seven representative routes at 320, 768, and 1024 px. All 16 navigation-history regressions passed. Focused checks covered the icon sidebar, mobile sidebar, mobile Chat and Skills, and Findings filters.
-- Fixture mode redirects the root and auth routes into the workspace. It does not cover every data-dependent panel state. Check real Reports and sign-in on an isolated local backend before updating the primary instance.
+- Fixture mode redirects the root and auth routes into the workspace. It does not cover every data-dependent panel state. A fresh isolated backend verified setup, login keyboard focus, Reports create/read/update/delete and Markdown export, persisted reload, and SSE in two viewports.
 - Integration destination is `myrepo/main` in `syrex1013/ThreatX`. Build from the tested head, capture a backup of port 8787's current data, deploy with current mounts and database preserved, then push and merge via GitHub. Verify the merge and running image independently.
+
+
+## Repeat the browser checks
+
+- From `web/`, run `NEXT_PUBLIC_MOCK=1 npm run build:static`. Serve `out/` on localhost with a static HTTP server. The checks use Python Playwright and its installed Chromium browser.
+- Run `ARTEX_TEST_URL=http://127.0.0.1:18791 python web/scripts/workspace-browser.py` from the repository root. The companion `web/scripts/navigation-browser.py` exercises query-state navigation and history.
+- Use `npm run build:static` without fixture mode for the Go-embedded release. Verify setup, sign-in, and live Reports with an isolated database before the local cutover.

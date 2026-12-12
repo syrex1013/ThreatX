@@ -118,12 +118,24 @@ export function NavMain({ items }: NavMainProps) {
 
   const leafUrls = React.useMemo(() => collectLeafUrls(items), [items]);
   const activeHref = leafUrls.filter((url) => pathMatchesUrl(path, url)).sort((a, b) => b.length - a.length)[0];
+  const nav = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    if (!activeHref) return;
+    const active =
+      nav.current?.querySelector('[aria-current="page"]') ?? nav.current?.querySelector('[data-active="true"]');
+    const scroll = nav.current?.closest<HTMLElement>('[data-slot="sidebar-content"]');
+    if (!active || !scroll) return;
+    const item = active.getBoundingClientRect();
+    const viewport = scroll.getBoundingClientRect();
+    if (item.top < viewport.top) scroll.scrollTop += item.top - viewport.top;
+    else if (item.bottom > viewport.bottom) scroll.scrollTop += item.bottom - viewport.bottom;
+  }, [activeHref]);
   const isSubItemActive = (url: string) => url === activeHref;
   const isSubmenuOpen = (item: NavMainParentItem) => item.subItems.some((sub) => isSubItemActive(sub.url));
   const isItemActive = (item: NavMainItem) => (hasSubItems(item) ? isSubmenuOpen(item) : isSubItemActive(item.url));
 
   return (
-    <nav aria-label={t("ThreatX navigation")}>
+    <nav ref={nav} aria-label={t("ThreatX navigation")}>
       {items.map((group) => (
         <SidebarGroup key={group.id} className="threatx-nav-group">
           {group.label && (
