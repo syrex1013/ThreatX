@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/Autumn-27/artex/db"
@@ -147,4 +148,72 @@ func renderCoverageLedger(l *db.CoverageLedger, wrapup bool, env dataEnvelope) s
 		s += "\n…"
 	}
 	return s
+}
+
+// gapFollowUpIntents deterministically converts coverage gaps into dispatchable
+// exploration directions, needs_follow_up first, then unrecorded mandatory
+// classes, then bookkeeping gaps (missing evidence/reason). Pure: the caller
+// dispatches through addOneIntent, whose churn/hypothesis/capability checks
+// still apply, so a repeated identical gap summary is rejected as a duplicate.
+func gapFollowUpIntents(l *db.CoverageLedger, limit int) []intentItem {
+	if l == nil || limit <= 0 {
+		return nil
+	}
+	rank := func(kind string) int {
+		switch kind {
+		case db.GapNeedsFollowUp:
+			return 0
+		case db.GapUnrecordedRiskClass:
+			return 1
+		default:
+			return 2
+		}
+	}
+	gaps := append([]db.CoverageGap(nil), l.Gaps...)
+	sort.SliceStable(gaps, func(i, j int) bool { return rank(gaps[i].Kind) < rank(gaps[j].Kind) })
+	pri := map[string]int{db.GapNeedsFollowUp: 8, db.GapUnrecordedRiskClass: 6}
+	var out []intentItem
+	for _, g := range gaps {
+		if len(out) >= limit {
+			break
+		}
+		var summary string
+		switch g.Kind {
+		case db.GapNeedsFollowUp:
+			summary = fmt.Sprintf("Follow up open coverage gap: test %s on %s and record evidence (previous worker marked needs_follow_up)", g.RiskArea, g.Surface)
+		case db.GapUnrecordedRiskClass:
+			summary = fmt.Sprintf("Examine unrecorded mandatory risk class %s on in-scope surfaces and record coverage", g.RiskArea)
+		case db.GapMissingEvidence:
+			summary = fmt.Sprintf("Re-run %s on %s recording evidence (previous no_issue_found lacked evidence)", g.RiskArea, g.Surface)
+		case db.GapMissingReason:
+			summary = fmt.Sprintf("Re-examine %s on %s recording the ruled-out reason (previous entry lacked a reason)", g.RiskArea, g.Surface)
+		default:
+			continue
+		}
+		p := pri[g.Kind]
+		if p == 0 {
+			p = 5
+		}
+		out = append(out, intentItem{Summary: summary, Priority: p})
+	}
+	return out
+}
+
+// emitCoverageGapIntents dispatches up to limit gap intents for this task.
+// Best-effort: churn/hypothesis rejections are skipped, not surfaced.
+func (t *ToolSet) emitCoverageGapIntents(limit int) int {
+	if t.coverageDisabled || t.as == nil || t.taskID <= 0 || t.ts == nil {
+		return 0
+	}
+	l, err := t.as.CoverageLedger(t.taskID)
+	if err != nil || l == nil {
+		return 0
+	}
+	n := 0
+	for _, it := range gapFollowUpIntents(l, limit) {
+		if _, err := t.addOneIntent(it); err == nil {
+			n++
+		}
+	}
+	return n
 }

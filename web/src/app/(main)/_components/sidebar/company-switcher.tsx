@@ -91,7 +91,7 @@ export function CompanySwitcher() {
                   <LayersIcon className="size-4" />
                 </div>
               )}
-              <div className="grid flex-1 text-left leading-tight">
+              <div className="grid min-w-0 flex-1 text-left leading-tight">
                 <span className="truncate font-medium text-sm">{companyName || t("All companies")}</span>
                 <span className="truncate text-muted-foreground text-xs">
                   {companyId === null
@@ -104,7 +104,7 @@ export function CompanySwitcher() {
               <ChevronsUpDown className="ml-auto size-4 shrink-0 opacity-60" />
             </SidebarMenuButton>
           </PopoverTrigger>
-          <PopoverContent className="w-64 p-0" align="start">
+          <PopoverContent className="w-64 max-w-[calc(100vw-2rem)] p-0" align="start">
             <Command>
               <CommandInput placeholder={t("Search company…")} />
               <CommandList>
@@ -112,8 +112,13 @@ export function CompanySwitcher() {
                 <CommandGroup>
                   <CommandItem value="__all__ all companies" onSelect={() => select(null)}>
                     <LayersIcon className="size-4" />
-                    <span className="flex-1 truncate">{t("All companies")}</span>
-                    <CheckIcon className={cn("size-4", companyId === null ? "opacity-100" : "opacity-0")} />
+                    <span className="min-w-0 flex-1 truncate">{t("All companies")}</span>
+                    <CheckIcon
+                      className={cn(
+                        "size-4 shrink-0 transition-opacity",
+                        companyId === null ? "opacity-100" : "opacity-0",
+                      )}
+                    />
                   </CommandItem>
                 </CommandGroup>
                 {companies.length > 0 ? (
@@ -127,9 +132,16 @@ export function CompanySwitcher() {
                           onSelect={() => select(company.id, company.name)}
                         >
                           <BuildingIcon className="size-4 shrink-0" />
-                          <span className="flex-1 truncate">{company.name}</span>
-                          <span className="text-muted-foreground text-xs tabular-nums">{company.asset_count}</span>
-                          <CheckIcon className={cn("size-4", companyId === company.id ? "opacity-100" : "opacity-0")} />
+                          <span className="min-w-0 flex-1 truncate">{company.name}</span>
+                          <span className="shrink-0 text-muted-foreground text-xs tabular-nums">
+                            {company.asset_count}
+                          </span>
+                          <CheckIcon
+                            className={cn(
+                              "size-4 shrink-0 transition-opacity",
+                              companyId === company.id ? "opacity-100" : "opacity-0",
+                            )}
+                          />
                         </CommandItem>
                       ))}
                     </CommandGroup>

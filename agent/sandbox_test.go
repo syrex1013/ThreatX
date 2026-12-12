@@ -83,6 +83,15 @@ func TestRewriteSandboxCAEnv(t *testing.T) {
 	if err := os.WriteFile(src, pem, 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// Deterministic system bundle fixture (no trailing newline on purpose).
+	sysBundle := []byte("-----BEGIN CERTIFICATE-----\nsystem-root\n-----END CERTIFICATE-----")
+	sysPath := filepath.Join(t.TempDir(), "ca-certificates.crt")
+	if err := os.WriteFile(sysPath, sysBundle, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	savedPaths := systemCABundlePaths
+	systemCABundlePaths = []string{sysPath}
+	t.Cleanup(func() { systemCABundlePaths = savedPaths })
 	taskDir := t.TempDir()
 	env := []string{
 		"CURL_CA_BUNDLE=" + src,
@@ -107,9 +116,13 @@ func TestRewriteSandboxCAEnv(t *testing.T) {
 			t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
 		}
 	}
-	copied, err := os.ReadFile(filepath.Join(taskDir, ".artex", "mitm-ca.pem"))
-	if err != nil || !bytes.Equal(copied, pem) {
-		t.Fatalf("copied CA = %q err=%v, want panel cert bytes", copied, err)
+	copied, err := os.ReadFile(filepath.Join(taskDir, ".artex", "ca-bundle.pem"))
+	wantBundle := append(append(bytes.Clone(sysBundle), '\n'), pem...)
+	if err != nil || !bytes.Equal(copied, wantBundle) {
+		t.Fatalf("copied CA bundle = %q err=%v, want system roots + MITM cert %q", copied, err, wantBundle)
+	}
+	if got := combineCABundle(nil, pem); !bytes.Equal(got, pem) {
+		t.Fatalf("combineCABundle(nil, pem) = %q, want pem unchanged", got)
 	}
 	// Missing source file: env unchanged.
 	didNotChange := rewriteSandboxCAEnv(taskDir, []string{"CURL_CA_BUNDLE=/nope/missing.pem"})

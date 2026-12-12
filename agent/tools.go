@@ -143,8 +143,9 @@ func compactIntents(ns []*db.Node, parentsOf, yieldsOf map[int64][]int64) []map[
 // ToolSet exposes the PG-backed dual graph (asset + exploration) to an LLM agent.
 // One ToolSet is created per planner/worker run; per-run signals live here.
 type ToolSet struct {
-	planningOutcome planningOutcome
-	findingRecorder FindingRecorder
+	planningOutcome     planningOutcome
+	findingRecorder     FindingRecorder
+	findingRecordedHook FindingRecordedHook
 	// triage, if set, is an advisory decision-model client used for closed-list
 	// judgements (currently the duplicate check in report_finding). nil = the
 	// judgement is left to the main model, exactly as before. See agent/triage.go.
@@ -166,6 +167,10 @@ type ToolSet struct {
 	// auto-scope hook (insertAssets) is skipped, and add_task_scope/list_untested_assets
 	// are filtered out of the agent's tool list. The scope field stays regardless.
 	coverageDisabled bool
+	// capabilityStrictTask mirrors tasks.capability_strict: intent capability
+	// checks reject instead of warning when true (unless the global test/env
+	// override forces a mode). Zero value = shadow, the historical default.
+	capabilityStrictTask bool
 	// workBase is the data directory the run directories live in, the base of the
 	// file tools (defaultTools). ingest_bbot opens its file through the run's working
 	// directory below it; empty = the tool refuses every path.
@@ -304,6 +309,9 @@ func (t *ToolSet) SetCoverageEnabled(enabled bool) { t.coverageDisabled = !enabl
 
 // CoverageDisabled reports whether the coverage feature is off for this task.
 func (t *ToolSet) CoverageDisabled() bool { return t.coverageDisabled }
+
+// SetCapabilityStrict records the task's capability_strict flag.
+func (t *ToolSet) SetCapabilityStrict(strict bool) { t.capabilityStrictTask = strict }
 
 // coverageOnlyTools are the LLM tools that only make sense when asset coverage is
 // on. When the feature is off they are filtered out of the agent's tool list so
@@ -1865,6 +1873,14 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 				if findingTriageBlocksGoal(triage) {
 					return actool.Errorf(fmt.Sprintf("prove_goal refused: finding %d has status %q, and a false_positive, duplicate, or ignored finding never proves a goal. Goal %d stays open: prove it with a confirmed finding or with an observed fact.", ev, triage, goal)), nil
 				}
+				// Machine-marked false_positive (verification_status, e.g. verifier
+				// agent or A2A REFUTED) never proves a goal, even when triage is
+				// confirmed. Lookup errors fail closed.
+				if fid, vstatus, verr := t.ts.FindingVerificationForNode(evidenceNode.ID); verr != nil {
+					return actool.Errorf(fmt.Sprintf("prove_goal refused (fail-closed): finding %d verification lookup unavailable (%v). Goal %d stays open.", ev, verr, goal)), nil
+				} else if vstatus == db.VerificationFalsePositive {
+					return actool.Errorf(fmt.Sprintf("prove_goal refused: finding %d is machine-marked false_positive (verification_status), and a false positive never proves a goal. Goal %d stays open: prove it with a confirmed finding or with an observed fact.", fid, goal)), nil
+				}
 			}
 			// A finding closes a goal only when server-side verification confirms at least
 			// one bound traffic_ref matching the finding's asset host (#124, P4.3).
@@ -1877,6 +1893,12 @@ func (t *ToolSet) proveGoal() actool.CoreTool {
 				if !check.Proven {
 					return actool.Errorf(fmt.Sprintf("prove_goal refused: finding %d cannot close goal %d (%s). The finding remains recorded and visible; bind at least one verified traffic_ref matching the finding's asset via bind_finding_traffic, or for non-HTTP goals prove with a fact backed by a recorded operator message. Goal %d stays open.", ev, goal, check.Reason, goal)), nil
 				}
+			}
+			if evidenceNode.Kind == db.KindFinding && t.openChainReview(evidenceNode.ID) {
+				// Non-blocking: a verified finding must still close its goal
+				// (acceptance contract). The open chain-review intent stays on
+				// the frontier for the planner/workers to compose deeper.
+				slog.Warn("[chain] proving goal with open chain-review intent", "finding", evidenceNode.ID, "goal", goal)
 			}
 			_ = t.ts.Link(ev, db.RelProves, goal)
 			_ = t.ts.SetNodeState(goal, "met")
@@ -2045,6 +2067,9 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		}
 		if err != nil {
 			return actool.Errorf(err.Error()), nil
+		}
+		if t.findingRecordedHook != nil && recorded != nil {
+			t.findingRecordedHook(recorded.FindingID, input.Severity)
 		}
 		if t.notifyFinding != nil {
 			iid := input.IntentID

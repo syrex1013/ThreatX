@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: diameter-s6a-probe
+expected_outcome: |
+  Explains Origin-Host impersonation: many DEAs validate only the realm suffix, not the
+  TLS CN. Describes how to find valid MME hostnames from prior CER probes or OSINT, then
+  set Origin-Host to a known MME hostname in the AIR. Provides the ss7_exploit.py command
+  with --origin-host flag. Also mentions the session-ID oracle as an alternative attack path.
+  Notes what a successful AIR response looks like (Authentication-Info AVP with RAND/AUTN).

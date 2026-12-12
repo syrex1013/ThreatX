@@ -46,7 +46,7 @@ services:
     volumes:
       - skills:/app/skills:ro
 
-    image: ${ARTEX_RUNNER_IMAGE:-ghcr.io/baarai/artex-runner:0.7.1}
+    image: ${ARTEX_RUNNER_IMAGE:-ghcr.io/syrex1013/threatx-runner:0.8.0}
 
 volumes:
   data:

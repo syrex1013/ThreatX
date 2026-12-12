@@ -405,13 +405,61 @@ ON CONFLICT DO NOTHING`, r.kind, r.pattern, r.note); err != nil {
 // builtinSkillVisibility maps a shipped skill's directory name → the built-in
 // agent keys that should see it by default. The skill FILES themselves live on the
 // filesystem (SkillDir, loaded by norma at runtime); DB only carries this visibility
-// binding. Skills omitted here (e.g. playwright-cli, scopesentry) ship invisible by
+// binding. Skills omitted here (e.g. playwright-cli, scopesentry, rea) ship invisible by
 // default — the user turns them on per-agent when needed. scopesentry additionally
 // declares `mcps: ScopeSentry`, which only takes effect once it's made visible and
 // that MCP is enabled/configured.
-var builtinSkillVisibility = map[string][]string{
-	"api-recon": {"pentest", "worker"},
-}
+//
+// The role lists mirror the deployed set-skill-visibility.py assignments (the
+// running deployment was bound by that script; this seed makes a fresh database
+// reach the same state). Tracked shipped skills that script omits are bound to
+// worker/pentest here too; bbot-recon also reaches the planner.
+const builtinWorkerPentestSkills = `
+42crunch-audit 42crunch-setup api-analyze apk-redteam-pipeline auth-analyze bb-local-toolkit
+bb-methodology breach-exposure-research bug-bounty bugcrowd-reporting cloud-iam-deep deep-osint dork
+enterprise-vpn-attack evidence-hygiene generate-oas hackbot hunt-api-misconfig hunt-aspnet hunt-ato
+hunt-auth-bypass hunt-brute-force hunt-business-logic hunt-cache-poison hunt-captcha-bypass
+hunt-cicd hunt-clickjacking hunt-cloud-misconfig hunt-cors hunt-csrf hunt-deserialization
+hunt-dispatch hunt-dom hunt-exceptional-conditions hunt-file-upload hunt-fintech-graphql
+hunt-forgot-password hunt-graphql hunt-grpc hunt-host-header hunt-html-injection hunt-http-smuggling
+hunt-idor hunt-jwt-crypto hunt-k8s hunt-laravel hunt-ldap hunt-lfi hunt-llm-ai hunt-mfa-bypass
+hunt-misc hunt-nextjs hunt-nodejs hunt-nosqli hunt-ntlm-info hunt-oauth hunt-open-redirect
+hunt-race-condition hunt-rag-vector hunt-rce hunt-rpc hunt-rpc-funds hunt-saml hunt-session
+hunt-shadow-api hunt-sharepoint hunt-source-leak hunt-spa-api hunt-springboot hunt-sqli hunt-ss7
+hunt-ssrf hunt-ssti hunt-subdomain hunt-supply-chain hunt-tls-network hunt-websocket hunt-xss hunt-xxe interactsh
+ios-redteam-pipeline js-analyze m365-entra-attack meme-coin-audit mid-engagement-ir-detection
+offensive-osint okta-attack osint osint-methodology public-exposure-research recon
+recon-scope-triage redteam-mindset redteam-report-template report-writing review-findings
+reverse-engineer-anything security-arsenal sliver-c2 supply-chain-attack-recon triage-validation
+username-osint vmware-vcenter-attack waf-bypass web2-recon web3-audit zero-day-hunter
+api-recon api-security codeaudit edr-bypass-re ghidra patch-diff php2shell third-party-code-review
+bbot-recon
+`
+
+const builtinPlannerSkills = `
+recon web2-recon recon-scope-triage osint deep-osint offensive-osint osint-methodology dork
+username-osint public-exposure-research breach-exposure-research bb-methodology bug-bounty
+hunt-dispatch hackbot redteam-mindset mid-engagement-ir-detection supply-chain-attack-recon
+bbot-recon
+`
+
+const builtinReporterSkills = `
+report-writing redteam-report-template evidence-hygiene bugcrowd-reporting review-findings
+triage-validation
+`
+
+var builtinSkillVisibility = func() map[string][]string {
+	m := map[string][]string{}
+	bind := func(list string, agents ...string) {
+		for _, name := range strings.Fields(list) {
+			m[name] = append(m[name], agents...)
+		}
+	}
+	bind(builtinWorkerPentestSkills, "worker", "pentest")
+	bind(builtinPlannerSkills, "planner")
+	bind(builtinReporterSkills, "reporter")
+	return m
+}()
 
 // seedBuiltinSkillVisibility binds the shipped built-in skills to their default
 // agents. Insert-if-absent (ON CONFLICT DO NOTHING) so a user's later toggle-off is

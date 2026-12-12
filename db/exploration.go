@@ -440,7 +440,7 @@ func (s *ExplorationStore) SetIntentState(id int64, state string) error {
 	// terminal states stamp completed_at; reopening (back to open/running) clears it.
 	terminal := state == "done" || state == "blocked" || state == "exhausted" || state == "stopped"
 	_, err := s.db.Exec(`UPDATE exploration_nodes
-SET state=$1, blocked_reason=NULL, content_version=content_version+1, completed_at = CASE WHEN $4 THEN now() ELSE NULL END
+SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $4 THEN now() ELSE NULL END
 WHERE id=$2 AND exploration_id=$3 AND kind='intent'`, state, id, s.expID, terminal)
 	return err
 }
@@ -451,7 +451,7 @@ WHERE id=$2 AND exploration_id=$3 AND kind='intent'`, state, id, s.expID, termin
 func (s *ExplorationStore) CompareAndSetIntentState(id int64, expected, state string) (bool, error) {
 	terminal := state == "done" || state == "blocked" || state == "exhausted" || state == "stopped"
 	res, err := s.db.Exec(`UPDATE exploration_nodes
-SET state=$1, blocked_reason=NULL, content_version=content_version+1, completed_at = CASE WHEN $5 THEN now() ELSE NULL END
+SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $5 THEN now() ELSE NULL END
 WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state=$4`, state, id, s.expID, expected, terminal)
 	if err != nil {
 		return false, err
@@ -1429,8 +1429,12 @@ WHERE id=$1 AND exploration_id=$2 AND kind='intent' AND state='running' AND uncl
 // the claim is still the caller's but the intent left 'running' concurrently.
 func (s *ExplorationStore) SettleIntentClaim(id int64, token, state string) error {
 	terminal := state == "done" || state == "blocked" || state == "exhausted" || state == "stopped"
+	// A blocked settlement must keep a non-empty blocked_reason: the planner's
+	// wait validation only accepts blocked intents that carry one, so clearing it
+	// here would make every subsequently blocked intent uncitable. Preserve any
+	// existing reason; callers needing a specific reason use SettleIntentClaimBlocked.
 	res, err := s.db.Exec(`UPDATE exploration_nodes
-SET state=$1, blocked_reason=NULL, content_version=content_version+1, completed_at = CASE WHEN $5 THEN now() ELSE NULL END, unclaim_token=NULL
+SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $5 THEN now() ELSE NULL END, unclaim_token=NULL
 WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state='running' AND unclaim_token=$4`, state, id, s.expID, token, terminal)
 	return s.settleIntentClaimResult(id, token, res, err)
 }

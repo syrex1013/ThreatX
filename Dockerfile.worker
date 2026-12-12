@@ -10,6 +10,35 @@ ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} go build -trimpath -ldflags="-s -w" -o /out/artex-exec-wrap ./cmd/artex-exec-wrap
 
+# Pinned trivy 0.77.0: Linux-64bit sha256 c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6,
+# Linux-ARM64 sha256 fd74c0251b136a68532f1cdbe38c3a52c2da1b4f11b0b81f643babfbc36ca595 (verified against the
+# release checksums.txt in the same RUN; build fails closed on mismatch).
+# The vulnerability DB is baked in so confined per-task network never needs egress:
+# config/secret scans need no DB, vuln scans use the baked DB, and staleness is bounded
+# by the existing image rebuild cadence. No runtime DB download: sandbox egress is
+# operator-gated via the existing intercept/egress proxy, not image defaults.
+FROM debian:bookworm-slim AS trivy-build
+ARG TRIVY_VERSION=0.77.0
+ARG TARGETARCH
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends ca-certificates curl; \
+    rm -rf /var/lib/apt/lists/*; \
+    arch=${TARGETARCH:-$(uname -m)}; \
+    case "$arch" in arm64|aarch64) asset=ARM64 ;; amd64|x86_64) asset=64bit ;; *) echo "unsupported TARGETARCH $arch"; exit 1 ;; esac; \
+    base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"; \
+    file="trivy_${TRIVY_VERSION}_Linux-${asset}.tar.gz"; \
+    curl -fsSL -o "/tmp/${file}" "${base}/${file}"; \
+    curl -fsSL -o /tmp/checksums.txt "${base}/trivy_${TRIVY_VERSION}_checksums.txt"; \
+    grep " ${file}\$" /tmp/checksums.txt > /tmp/one.sum; \
+    (cd /tmp && sha256sum -c one.sum); \
+    mkdir -p /tmp/trivy-bin; \
+    tar -xzf "/tmp/${file}" -C /tmp/trivy-bin; \
+    install -m 0755 /tmp/trivy-bin/trivy /usr/local/bin/trivy; \
+    mkdir -p /opt/trivy-cache; \
+    trivy fs --cache-dir /opt/trivy-cache --download-db-only; \
+    test -s /opt/trivy-cache/db/trivy.db
+
 FROM debian:bookworm-slim
 RUN set -eux; \
     apt-get update; \
@@ -25,10 +54,17 @@ RUN set -eux; \
 
 COPY --from=wrap-build /out/artex-exec-wrap /usr/local/bin/artex-exec-wrap
 RUN chmod 0755 /usr/local/bin/artex-exec-wrap
+COPY --from=trivy-build /usr/local/bin/trivy /usr/local/bin/trivy
+COPY --from=trivy-build /opt/trivy-cache /opt/trivy-cache
+RUN chmod 0755 /usr/local/bin/trivy && chmod -R a+rX /opt/trivy-cache
 
 USER 10001:10001
 WORKDIR /workspace
 ENV HOME=/home/exec \
     LANG=C.UTF-8 \
-    TERM=xterm
+    TERM=xterm \
+    TRIVY_CACHE_DIR=/opt/trivy-cache \
+    TRIVY_OFFLINE=true \
+    TRIVY_SKIP_DB_UPDATE=true \
+    TRIVY_SKIP_CHECK_UPDATE=true
 CMD ["sleep", "infinity"]

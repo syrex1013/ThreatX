@@ -4,6 +4,34 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
+### Added
+
+- **Agent2Agent (A2A) interoperability.** The server exposes a JSON-RPC A2A endpoint (`POST /api/a2a`) and a discovery card at `/.well-known/agent-card.json` (legacy `/.well-known/agent.json` alias). It accepts the v1.0 method names and their 0.3 aliases: `message/send`, `message/stream`, `tasks/get`, `tasks/cancel`, `tasks/list`, `tasks/resubscribe` and `agent/getAuthenticatedExtendedCard`. A2A task ids are mapped to artex tasks in the new `a2a_tasks` table (migration 0027). The companion `a2a_send` tool calls another A2A agent, optionally waits for a terminal state, and ingests the returned capabilities and facts; an empty URL targets this deployment in process. Outbound peers go through the same dial guard as the MCP clients: loopback, link-local (including `169.254.169.254`) and other internal addresses are refused before a connection is made, with `ARTEX_A2A_ALLOW_LOCAL=1` exempting loopback only.
+- **Independent finding verification with a server-side receipt check.** A seeded "finding verifier" agent re-checks one finding per session and records `verified`, `false_positive`, `inconclusive` or `blocked` in `finding_verify_runs` (migration 0030). The agent's judgment alone never verifies: the server re-observes every evidence quote in the bound proof traffic or scanner evidence, applies the CORS proof validator and the POE L3 floor, and refuses a verdict whose quotes are too short or not found. `false_positive` requires counterevidence and `blocked` requires a reason. Results are shown on the finding detail page.
+- **Nuclei and Trivy scan ingest.** High and critical nuclei and trivy hits are deterministically raised into open hypothesis facts plus one verification intent each, with directions restricted to `template@host` and `kind:id@target`; titles, matched paths and secret values never enter the hypothesis or intent summary, and existing directions are not re-raised. Trivy targets are validated before use, and scanner evidence stays bound to the fact it produced.
+- **Trivy 0.77.0 in the worker image, with a baked vulnerability DB.** The worker downloads the pinned release, verifies the published checksum, and pre-fetches the vulnerability DB into the image, so a confined task never needs runtime egress for a scan and the build fails closed on a checksum mismatch. Configuration and secret scans need no DB at all.
+- **Verified-finding yield metrics.** `GET /api/metrics/yield` reports the verification funnel and the verified-finding yield per LLM profile, agent lane and vulnerability class, with task-level attribution.
+- **Reports.** A report can be scoped to a task or an engagement, edited in the console and exported as Markdown; findings are selected from candidates and carry CVSS, ASVS, exploitation conditions, exploitation results, references and remediation (migration 0029). The print layout renders the report on A4 with the rest of the shell hidden.
+- **A shipped penetration-testing skill pack with role-scoped defaults.** 116 skills ship in the image and are bound on a fresh database to `worker`/`pentest`, to the planner (recon and methodology) and to the reporter (reporting and triage). Intent keywords only reorder the skills a role can already see, so role visibility stays the hard boundary.
+- **Engagements and a rebuilt ThreatX console.** Companies group into engagements, the dashboard, findings, assets, traffic and tasks follow the selected company, the sidebar is regrouped, and reports have their own pages. Navigation, mobile layout and inspector placement were reworked across the console.
+- **Task retry and durable pause.** Failed and timed-out tasks can be retried from the console, and a pause now persists the lifecycle status instead of stopping only the engine, so a paused task can be resumed.
+- **Knowledge technique overlay.** The embedded knowledge pack now carries hand-authored CWE technique chains (`requires`, `produces`, `chain_next`, `vectors`, `fp_guards`). A key that does not match a taxonomy entry fails the pack load, so a typo cannot silently drop guidance.
+
+### Changed
+
+- **Provider failover treats streamed account and plan notices as quota errors.** Some gateways answer HTTP 200 and stream an account-state sentence ("your account is on hold", a plan window reached) as the assistant text. These notices are matched on a normalised form and drive the same profile failover as an explicit quota error, while an ordinary rate limit keeps the normal retry path. Repeated circuit-breaker trip lines are logged at most once per five minutes per profile.
+- **The sandbox trusts the system roots and the recording CA at once.** The task directory now holds a combined `ca-bundle.pem` and the worker points certificate-consuming tools at it, so a tool that trusts only the recording CA no longer loses public roots (and vice versa).
+- **Sandbox housekeeping drops empty per-task networks**, so a crashed or paused task does not leave a network behind.
+- **Release images publish under the repository's own GHCR namespace.** The release workflow lowercases `GITHUB_REPOSITORY` for the panel, runner, worker and egress-proxy images, so a fork or rename publishes to its own packages instead of the upstream owner. `docker-compose.ghcr.yml` takes `ARTEX_IMAGE_REPO` and defaults to `syrex1013/threatx:0.8.0`; README and INSTALL now document those names.
+- **Pausing or deleting a task tears down its idle worker containers**, and container creation is serialized per task to stop create races under a burst of intents.
+
+### Fixed
+
+- **The server test suite is green on macOS again.** The escaped-daemon kill-switch test asserts a `/proc` walk and `PR_SET_CHILD_SUBREAPER`, which exist only on Linux; it now skips on the other unix targets instead of failing, matching the implementation's documented no-op there.
+- **A merged report tab no longer imports `next/link` twice**, which broke `tsc --noEmit`.
+
 ## [0.7.1] - 2026-12-01
 
 ### Security
@@ -124,7 +152,8 @@ The advisory batch also thanks @xfscott, @msegoviag, @Coff0xc, @dhanunjayavuppal
 - **Task scope reads require operator approval** (GHSA-53wc): the asset, company and lesson read paths still honoured agent-written `task_scope` rows, so the planner could widen what it reads. Those reads now require `approved_by_operator`, like the sandbox egress; the coverage ledger still counts every row.
 - **Asset block rules match canonical addresses** (GHSA-3vq4, GHSA-v6j2): `exact_ip`, `exact_domain` and `fuzzy_ip` compared raw strings, so an expanded IPv6, a trailing dot or an uppercase domain silently failed open. Both sides are canonicalized for matching and at save.
 
-- **The installer and the updater normalize a CRLF `.env`**: a Windows checkout writes the file with CRLF, so every value carried a trailing ``; compose then reported the required `ARTEX_RUNNER_TOKEN` as empty and the image build failed before anything started. Both scripts convert `.env` to LF first, and the token check ignores whitespace.
+- **The installer and the updater normalize a CRLF `.env`**: a Windows checkout writes the file with CRLF, so every value carried a trailing `
+`; compose then reported the required `ARTEX_RUNNER_TOKEN` as empty and the image build failed before anything started. Both scripts convert `.env` to LF first, and the token check ignores whitespace.
 - **Workspace reads, listings, downloads and deletes are anchored on the data directory** (hardening follow-up to GHSA-3p3q): the handlers resolved a path and then used it, so a parent swapped for a symlink after the check could redirect a read, a download or a delete. They now use `os.OpenRoot`, require every parent component to be a real directory, refuse a final symlink for reads and allow only the link itself for delete; `wsRead` opens once, rejects non-regular files (a planted FIFO blocked the handler) and reads through the size limit, and archive staging renames go through `os.Root` as well.
 
 ### Other changes since 0.6.0
@@ -1337,7 +1366,8 @@ First release of this fork. The engine underneath is still upstream's, but this 
 - [@Autumn-27](https://github.com/Autumn-27)
 - [@neouks](https://github.com/neouks)
 
-[Unreleased]: https://github.com/BaaRai/ARTEX/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/syrex1013/ThreatX/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/syrex1013/ThreatX/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/BaaRai/ARTEX/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/BaaRai/ARTEX/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/BaaRai/ARTEX/compare/v0.5.1...v0.6.0

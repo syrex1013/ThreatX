@@ -19,11 +19,13 @@ func TestCreateGoalsNilTask(t *testing.T) {
 	}
 }
 
-// TestStartTaskEngineFailsTaskOnPlainTextDecomposer verifies end-to-end that
+// TestStartTaskEngineRecoversPlainTextDecomposer verifies end-to-end that
 // when the Goal Decomposer returns set_goals as plain text instead of a
-// structured tool call, startTaskEngine retries once, never materializes empty
-// or fallback goals, never starts the planner, and explicitly fails the task.
-func TestStartTaskEngineFailsTaskOnPlainTextDecomposer(t *testing.T) {
+// structured tool call, startTaskEngine retries once, then recovers the goals
+// from the plain-text answer (parsePlainTextGoals): the task is not failed
+// and the recovered goal is materialized. Empty/unparseable text still fails
+// the task via the contract error path.
+func TestStartTaskEngineRecoversPlainTextDecomposer(t *testing.T) {
 	skipWithoutDSN(t)
 	var (
 		mu    sync.Mutex
@@ -96,38 +98,46 @@ func TestStartTaskEngineFailsTaskOnPlainTextDecomposer(t *testing.T) {
 		t.Fatalf("expected exactly 2 decomposer calls (initial + 1 retry), got %d", gotCalls)
 	}
 
-	if st := task.lifecycleSnapshot().Status; st != "failed" {
-		t.Fatalf("expected in-memory task status failed, got %q", st)
+	if st := task.lifecycleSnapshot().Status; st == "failed" {
+		t.Fatalf("plain-text decomposer must be recovered, task status failed")
 	}
 	stored, err := m.pg.GetTask(mustTaskID(t, task.ID))
 	if err != nil || stored == nil {
 		t.Fatalf("GetTask: %v %v", stored, err)
 	}
-	if stored.Status != "failed" {
-		t.Fatalf("expected persisted task status failed, got %q", stored.Status)
+	if stored.Status == "failed" {
+		t.Fatalf("persisted task status must not be failed after recovery, got %q", stored.Status)
 	}
 
 	goals, err := task.Store.ListByKind(db.KindGoal, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(goals) != 0 {
-		t.Fatalf("expected 0 goal nodes materialized after contract failure, got %d", len(goals))
+	if len(goals) == 0 {
+		t.Fatalf("expected the plain-text goal to be recovered and materialized, got 0 goals")
+	}
+	found := false
+	for _, g := range goals {
+		var p struct {
+			Text string `json:"text"`
+		}
+		_ = json.Unmarshal(g.Payload, &p)
+		if strings.Contains(p.Text, "Audit lab target") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("recovered goals do not contain the plain-text goal: %+v", goals)
 	}
 
 	acts, _, err := task.Store.ActivityList(nil, 0, 200)
 	if err != nil {
 		t.Fatal(err)
 	}
-	foundErrAct := false
 	for _, a := range acts {
 		if a.Kind == "result" && a.IsError && strings.Contains(a.Summary, "Goal decomposition failed") {
-			foundErrAct = true
-			break
+			t.Fatalf("recovery must not record a decomposition failure activity: %+v", a)
 		}
-	}
-	if !foundErrAct {
-		t.Fatalf("expected error activity describing goal decomposition failure, got %+v", acts)
 	}
 }
 

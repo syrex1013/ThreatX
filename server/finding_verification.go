@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -150,7 +151,11 @@ func (s *Server) assessFindingVerification(ctx context.Context, findingID int64,
 		return db.VerificationNotAssessed, "binding read error: " + err.Error()
 	}
 	var proofs []db.FindingTrafficBinding
+	hasBaseline := false
 	for _, b := range tr.Bindings {
+		if b.Role == "baseline" {
+			hasBaseline = true
+		}
 		if b.Role == "proof" || b.Role == "verification" {
 			proofs = append(proofs, b)
 		}
@@ -207,9 +212,118 @@ func (s *Server) assessFindingVerification(ctx context.Context, findingID int64,
 		}
 		return db.VerificationUnverified, "quote not found in bound evidence: " + shortQuote(q)
 	}
+	// Baseline-required: a proof without a bound baseline showing normal
+	// behaviour cannot distinguish the vulnerability from ordinary responses.
+	if !hasBaseline {
+		return db.VerificationUnverified, "no baseline traffic bound"
+	}
 	return db.VerificationVerified, ""
 }
 
+// assessScannerFindingVerification is the S1 receipt for non-HTTP findings
+// (trivy cloud/K8s/IaC/dependency/secret): verified only when the finding
+// declares POE L3+, at least one usable quote is supplied, and every checked
+// quote appears verbatim (whitespace-normalized) in a trivy fact detail from
+// the finding's task exploration graph. Facts are listed with the 1000-node
+// ListByKind cap and pre-filtered by the "trivy:" summary prefix during
+// listing; no new index/table backs this check.
+func (s *Server) assessScannerFindingVerification(ctx context.Context, findingID int64, quotes []string) (status, note string) {
+	finding, err := s.m.pg.GetFinding(findingID)
+	if err != nil {
+		return db.VerificationNotAssessed, "finding read error: " + err.Error()
+	}
+	if finding == nil {
+		return db.VerificationNotAssessed, "finding not found"
+	}
+	var checked []string
+	for _, q := range quotes {
+		if utf8.RuneCountInString(normalizeEvidenceText(q)) >= verificationMinQuoteRunes {
+			checked = append(checked, q)
+		}
+	}
+	if len(checked) == 0 {
+		return db.VerificationUnverified, "no usable evidence quotes"
+	}
+	if finding.PoELevel < verificationMinPOE {
+		return db.VerificationUnverified, fmt.Sprintf("POE L%d below L3", finding.PoELevel)
+	}
+	bodies, err := s.scannerFactBodies(finding)
+	if err != nil {
+		return db.VerificationNotAssessed, "scanner evidence read error: " + err.Error()
+	}
+	if len(bodies) == 0 {
+		return db.VerificationUnverified, "no scanner evidence bound"
+	}
+	for _, q := range checked {
+		nq := normalizeEvidenceText(q)
+		if nq != "" && quoteInBodies(nq, bodies) {
+			continue
+		}
+		return db.VerificationUnverified, "quote not found in scanner evidence: " + shortQuote(q)
+	}
+	return db.VerificationVerified, ""
+}
+
+// scannerFactBodies returns the normalized details of the trivy facts in the
+// finding's task exploration graph. Fact details are Go-quoted JSON strings;
+// they are unquoted when possible so JSON snippets quote verbatim.
+func (s *Server) scannerFactBodies(finding *db.DBFinding) ([]boundBody, error) {
+	if finding == nil || finding.TaskID == nil {
+		return nil, nil
+	}
+	task, err := s.m.pg.GetTask(*finding.TaskID)
+	if err != nil || task == nil || task.ExplorationID <= 0 {
+		return nil, err
+	}
+	nodes, err := s.m.pg.Exploration(task.ExplorationID).ListByKind(db.KindFact, 1000)
+	if err != nil {
+		return nil, err
+	}
+	var bodies []boundBody
+	for _, n := range nodes {
+		var p struct {
+			Summary string `json:"summary"`
+			Detail  string `json:"detail"`
+		}
+		if json.Unmarshal(n.Payload, &p) != nil || !strings.HasPrefix(p.Summary, "trivy:") {
+			continue
+		}
+		detail := p.Detail
+		if unq, uerr := strconv.Unquote(detail); uerr == nil {
+			detail = unq
+		}
+		bodies = append(bodies, boundBody{text: normalizeEvidenceText(detail)})
+	}
+	return bodies, nil
+}
+
+// scannerFactsForFinding returns the trivy fact summaries+details bound to a
+// finding's task, for the verifier agent's context tool.
+func (s *Server) scannerFactsForFinding(finding *db.DBFinding) []map[string]any {
+	if finding == nil || finding.TaskID == nil {
+		return nil
+	}
+	task, err := s.m.pg.GetTask(*finding.TaskID)
+	if err != nil || task == nil || task.ExplorationID <= 0 {
+		return nil
+	}
+	nodes, err := s.m.pg.Exploration(task.ExplorationID).ListByKind(db.KindFact, 1000)
+	if err != nil {
+		return nil
+	}
+	out := []map[string]any{}
+	for _, n := range nodes {
+		var p struct {
+			Summary string `json:"summary"`
+			Detail  string `json:"detail"`
+		}
+		if json.Unmarshal(n.Payload, &p) != nil || !strings.HasPrefix(p.Summary, "trivy:") {
+			continue
+		}
+		out = append(out, map[string]any{"summary": p.Summary, "detail": p.Detail})
+	}
+	return out
+}
 func quoteInBodies(nq string, bodies []boundBody) bool {
 	for _, bb := range bodies {
 		if !bb.nonText && strings.Contains(bb.text, nq) {

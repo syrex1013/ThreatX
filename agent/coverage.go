@@ -20,3 +20,18 @@ func coverageOn(as *db.AssetStore, taskID int64) bool {
 	}
 	return enabled
 }
+
+// capabilityStrictFor reports whether the task opted into capability-ledger
+// strict mode. Fail-open (shadow) on any read problem: a database blip must
+// never start rejecting intents mid-run.
+func capabilityStrictFor(as *db.AssetStore, taskID int64) bool {
+	if as == nil {
+		return false
+	}
+	strict, err := as.CapabilityStrict(taskID)
+	if err != nil {
+		slog.Warn("[capability] reading capability_strict failed; staying in shadow mode", "task_id", taskID, "err", err)
+		return false
+	}
+	return strict
+}

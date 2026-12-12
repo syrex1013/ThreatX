@@ -789,3 +789,111 @@ func TestProfileDeleteRestoresQuotaBlockedIntentWhenFallbackAvailable(t *testing
 		t.Fatalf("task did not return to fallback state: %+v", state)
 	}
 }
+
+func TestTaskLLMStreamFailsOverOnProviderBlockNoticeText(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		events []llm.StreamEvent
+	}{
+		{
+			name: "account hold split across deltas",
+			events: []llm.StreamEvent{
+				{Type: llm.SEMessageStart},
+				{Type: llm.SETextDelta, Text: "Your account is "},
+				{Type: llm.SETextDelta, Text: "on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted"},
+			},
+		},
+		{
+			name: "commandcode window split across deltas",
+			events: []llm.StreamEvent{
+				{Type: llm.SEMessageStart},
+				{Type: llm.SETextDelta, Text: "\n\n⚠️ **CommandCode Rate Limit (5-Hour"},
+				{Type: llm.SETextDelta, Text: " Window Reached)**: DeepSeek usage limit reached for your plan. Resets at 15:25 UTC (~2 hours). Free fallback also unavailable.\n\n"},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			first := &scriptedLLMProvider{events: tt.events}
+			second := &scriptedLLMProvider{events: []llm.StreamEvent{
+				{Type: llm.SEMessageStart},
+				{Type: llm.SETextDelta, Text: "fallback"},
+			}}
+			active := int64(14)
+			transitions := 0
+			hooks := taskLLMStreamHooks{
+				current: func(context.Context) (taskLLMSelection, error) {
+					if active == 14 {
+						return taskLLMSelection{profileID: 14, provider: first}, nil
+					}
+					return taskLLMSelection{profileID: 3, provider: second}, nil
+				},
+				exhaust: func(selection taskLLMSelection, cause error) (db.TaskLLMTransition, error) {
+					if selection.profileID != 14 {
+						t.Fatalf("unexpected exhausted profile %d", selection.profileID)
+					}
+					if !agent.IsQuotaExhaustedMessage(cause.Error()) {
+						t.Fatalf("provider notice was not classified as quota exhaust: %v", cause)
+					}
+					active = 3
+					next := active
+					return db.TaskLLMTransition{PreviousProfileID: 14, NextProfileID: &next, Advanced: true}, nil
+				},
+				transition: func(taskLLMSelection, db.TaskLLMTransition, error) { transitions++ },
+			}
+
+			events, err := collectTaskLLMStream(streamTaskLLM(context.Background(), "7", llm.CompletionRequest{}, hooks))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(events) != 2 || events[0].Type != llm.SEMessageStart || events[1].Text != "fallback" {
+				t.Fatalf("notice text leaked or fallback missing: %+v", events)
+			}
+			if first.calls != 1 || second.calls != 1 || transitions != 1 {
+				t.Fatalf("calls first=%d second=%d transitions=%d", first.calls, second.calls, transitions)
+			}
+		})
+	}
+}
+
+func TestCompleteTaskLLMFailsOverOnProviderBlockNotice(t *testing.T) {
+	t.Parallel()
+	notice := "Your account is on hold and can't use Claude Code. View details or appeal: https://claude.ai/restricted"
+	first := &scriptedLLMProvider{events: []llm.StreamEvent{
+		{Type: llm.SEMessageStart},
+		{Type: llm.SETextDelta, Text: notice},
+	}}
+	second := &scriptedLLMProvider{events: []llm.StreamEvent{
+		{Type: llm.SEMessageStart},
+		{Type: llm.SETextDelta, Text: "fallback"},
+	}}
+	active := int64(14)
+	transitions := 0
+	hooks := taskLLMStreamHooks{
+		current: func(context.Context) (taskLLMSelection, error) {
+			if active == 14 {
+				return taskLLMSelection{profileID: 14, provider: first}, nil
+			}
+			return taskLLMSelection{profileID: 3, provider: second}, nil
+		},
+		exhaust: func(taskLLMSelection, error) (db.TaskLLMTransition, error) {
+			active = 3
+			next := active
+			return db.TaskLLMTransition{PreviousProfileID: 14, NextProfileID: &next, Advanced: true}, nil
+		},
+		transition: func(taskLLMSelection, db.TaskLLMTransition, error) { transitions++ },
+	}
+
+	msg, _, _, err := completeTaskLLM(context.Background(), "7", llm.CompletionRequest{}, hooks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := messageText(msg); got != "fallback" {
+		t.Fatalf("notice was returned as the model answer: %q", got)
+	}
+	if first.calls != 1 || second.calls != 1 || transitions != 1 {
+		t.Fatalf("calls first=%d second=%d transitions=%d", first.calls, second.calls, transitions)
+	}
+}

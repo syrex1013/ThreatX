@@ -258,8 +258,25 @@ html {
     overflow: hidden !important;
   }
 
-  body > *:not([data-print-root]) {
+  body > *:not([data-print-root]):not(:has(.report-print)) {
     display: none !important;
+  }
+
+  body:has(.report-print) {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  @page {
+    size: A4;
+    margin: 18mm;
+  }
+
+  .report-print,
+  .report-print * {
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
   }
 
   [data-print-root] {

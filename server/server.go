@@ -94,6 +94,7 @@ type Server struct {
 	loginLimit     *loginLimiter  // per-IP attempt limit on POST /api/auth/login
 	pwdLimit       *loginLimiter  // attempt limit on POST /api/auth/change-password (IP + session token)
 	trustedProxies []netip.Prefix // ARTEX_TRUSTED_PROXIES; see clientIP
+	a2aBE          a2aBackend     // A2A task backend; nil = production backend over Manager/tasks
 
 	// concMu serializes concurrency-cap decisions (admission + reconcile) so a
 	// scheduler tick and an HTTP settings change / task creation can't both count
@@ -230,7 +231,17 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			Runner: s.sandboxClient,
 			OnUnavailable: func(taskID string, err error) {
 				log.Printf("[sandbox] runner unavailable for task %s (%v): pausing task (no local fallback)", taskID, err)
-				s.engine.Pause(taskID, agent.AbortPausedByOrchestrator)
+				// Persist the pause (lifecycle + engine) so the task shows as
+				// paused and the resume path accepts it; an engine-only pause
+				// left status=running with no agents and no way back.
+				if t, ok := s.m.Task(taskID); ok {
+					if _, perr := s.applyTaskControlWithCause(t, "pause", agent.AbortPausedByOrchestrator); perr != nil {
+						log.Printf("[sandbox] persist pause for task %s failed: %v (engine pause only)", taskID, perr)
+						s.engine.Pause(taskID, agent.AbortPausedByOrchestrator)
+					}
+				} else {
+					s.engine.Pause(taskID, agent.AbortPausedByOrchestrator)
+				}
 			},
 		})
 	}
@@ -310,6 +321,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			})
 		}
 		wireAgentAugment(m.pg, s.skillDir, s.hostTools, s.execPriv, s.browser) // wire visible skills/MCP + traffic/orchestration host tools into the agent toolset
+		agent.SetA2ASendHook(s.a2aSendHook)                                    // worker a2a_send tool → in-process backend or external A2A client
 		domainReg := s.buildDomainReg()
 		wireTools(m.pg, domainReg)   // built-in tools table: filter per agent + override description/schema + inject defaults
 		seedPrompts(m.pg)            // seed built-in agent default prompt bodies into agent_prompts (only when empty)
@@ -317,6 +329,9 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		s.seedOrchestrationTools()   // seed P2 cross-task orchestration tools into the tools table (bindable per agent)
 		if err := s.seedFindingRetester(); err != nil {
 			log.Printf("[retester] seed: %v", err)
+		}
+		if err := s.seedFindingVerifier(); err != nil {
+			log.Printf("[verifier] seed: %v", err)
 		}
 		go s.evidenceStore().RunGC(s.ctx)
 		s.seedPythonInterpreter()     // custom script tool: detect the python interpreter at boot and store it (only when empty)
@@ -821,6 +836,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
 
 	mux.HandleFunc("GET /api/health", s.health)
+	mux.HandleFunc("POST /api/a2a", s.a2aRPC) // A2A JSON-RPC endpoint (JWT via /api/ mux)
 	mux.HandleFunc("GET /api/ready", s.ready)
 	mux.HandleFunc("GET /api/stats", s.stats)
 	mux.HandleFunc("GET /api/logs", s.getLogs)
@@ -1154,6 +1170,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/intercept/judge", s.interceptGetJudgeConfig)
 	mux.HandleFunc("PUT /api/intercept/judge", s.interceptSetJudgeConfig)
 	mux.HandleFunc("GET /api/intercept/judge/usage", s.interceptJudgeUsage) // cumulative token usage of fallback approval
+	mux.HandleFunc("GET /api/metrics/yield", s.yieldMetrics)                // verified-finding yield per profile/role/vulnclass
 
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the
@@ -1161,6 +1178,8 @@ func (s *Server) Handler() http.Handler {
 	api := cors(s.requireAuth(mux))
 	root := http.NewServeMux()
 	root.Handle("/api/", api)
+	root.HandleFunc("GET /.well-known/agent-card.json", s.a2aAgentCard) // A2A discovery (public, v1.0)
+	root.HandleFunc("GET /.well-known/agent.json", s.a2aAgentCard)      // A2A discovery legacy alias
 	webui := s.webuiHandler()
 	root.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		// Document-only headers; the shared ones come from securityHeaders.
@@ -1184,7 +1203,25 @@ const providerDegradeEventCap = 20
 var (
 	providerDegradeMu     sync.Mutex
 	providerDegradeEvents []providerDegradeEvent
+	breakerTripLastSeen   = map[int64]time.Time{}
+	breakerTripLastMsg    = map[int64]string{}
 )
+
+// breakerTripSuppressWindow matches mcpFailureSuppressWindow: identical trip
+// lines repeat at most once per window per profile.
+const breakerTripSuppressWindow = 5 * time.Minute
+
+func breakerTripSuppressed(profileID int64, msg string) bool {
+	now := time.Now()
+	providerDegradeMu.Lock()
+	defer providerDegradeMu.Unlock()
+	if last, ok := breakerTripLastSeen[profileID]; ok && breakerTripLastMsg[profileID] == msg && now.Sub(last) < breakerTripSuppressWindow {
+		return true
+	}
+	breakerTripLastSeen[profileID] = now
+	breakerTripLastMsg[profileID] = msg
+	return false
+}
 
 // recordProviderDegradeEvent appends one in-memory health event (cap 20, no DB).
 func recordProviderDegradeEvent(profileID int64, kind string) {

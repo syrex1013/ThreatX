@@ -322,6 +322,10 @@ func TestJitterBounded(t *testing.T) {
 }
 
 func TestUserAgentAndEnv(t *testing.T) {
+	// Ambient ARTEX_* variables in a developer shell must not change what the
+	// defaults look like: this test asserts the unset-env profile and UA.
+	t.Setenv("ARTEX_NOISE_PROFILE", "")
+	t.Setenv("ARTEX_TARGET_USER_AGENT", "")
 	var got atomic.Value
 	s := newServer(t, 0, func(_ int64, _ http.ResponseWriter, r *http.Request) { got.Store(r.UserAgent()) })
 	p := open

@@ -74,7 +74,10 @@ func toolCallTurn(id, name, inputJSON string) []llm.StreamEvent {
 	}
 }
 
-func TestDecomposeGoalsPlainTextToolCallFailsAfterSingleRetry(t *testing.T) {
+func TestDecomposeGoalsPlainTextToolCallRecoveredAfterRetry(t *testing.T) {
+	// Endpoints that cannot force a tool call answer with plain-text
+	// set_goals(...) even after the strict retry; the decomposer recovers
+	// the goals from that text instead of failing the task.
 	ts := guardTaskStore(t)
 	prov := &scriptedDecomposerProvider{
 		turns: [][]llm.StreamEvent{
@@ -85,11 +88,11 @@ func TestDecomposeGoalsPlainTextToolCallFailsAfterSingleRetry(t *testing.T) {
 	}
 
 	got, err := DecomposeGoals(t.Context(), prov, t.TempDir(), "Audit auth on lab.local", "planning only", nil, ts, 0, nil)
-	if !errors.Is(err, ErrGoalDecompositionContract) {
-		t.Fatalf("expected ErrGoalDecompositionContract, got goals=%+v err=%v", got, err)
+	if err != nil {
+		t.Fatalf("expected plain-text recovery, got err=%v", err)
 	}
-	if len(got) != 0 {
-		t.Fatalf("expected no returned goals, got %+v", got)
+	if len(got) != 1 || got[0].Text != "Audit auth on lab.local" {
+		t.Fatalf("expected recovered goal, got %+v", got)
 	}
 	if prov.calls() != 2 {
 		t.Fatalf("expected exactly 2 LLM calls (initial + 1 retry), got %d", prov.calls())
@@ -111,8 +114,8 @@ func TestDecomposeGoalsPlainTextToolCallFailsAfterSingleRetry(t *testing.T) {
 	if lerr != nil {
 		t.Fatal(lerr)
 	}
-	if len(nodes) != 0 {
-		t.Fatalf("expected 0 materialized goal nodes in DB, got %d", len(nodes))
+	if len(nodes) != 1 {
+		t.Fatalf("expected 1 materialized goal node in DB, got %d", len(nodes))
 	}
 }
 

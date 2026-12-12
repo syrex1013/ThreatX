@@ -26,7 +26,7 @@ add it later in the UI.
 ## Option 1: one-click script, recommended
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
+git clone https://github.com/syrex1013/ThreatX.git
 cd ARTEX
 ./install.sh
 ```
@@ -44,7 +44,7 @@ docker compose logs artex | grep "Setup token"
 ## Option 2: Docker Compose manual
 
 ```bash
-git clone https://github.com/BaaRai/ARTEX.git
+git clone https://github.com/syrex1013/ThreatX.git
 cd ARTEX
 cp .env.example .env            # set POSTGRES_PASSWORD, optionally an LLM key
 docker compose up -d --build
@@ -106,9 +106,9 @@ not the console afterwards.
 
 - Prebuilt binaries and release archives: see [Installation](README.md#installation) options 3 and 5.
 - Build the binary from source: see option 4 in the same section.
-- Prebuilt GHCR images: the image is published from the next tagged release. Until then,
-  `docker-compose.ghcr.yml` and `docker pull ghcr.io/baarai/artex` return `denied`; use the checkout
-  build above.
+- Prebuilt GHCR images: every tagged release publishes `ghcr.io/syrex1013/threatx` and its
+  `-runner`, `-worker` and `-egress-proxy` siblings. Use `docker-compose.ghcr.yml` plus
+  `docker pull ghcr.io/syrex1013/threatx:<tag>`; no checkout or local build is needed.
 
 ## Troubleshooting
 

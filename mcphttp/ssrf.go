@@ -20,11 +20,6 @@ import (
 // opt-out covers loopback only: metadata and link-local addresses stay refused.
 const AllowLocalTargetsEnv = "ARTEX_MCP_ALLOW_LOCAL"
 
-func allowLocalTargets() bool {
-	v := strings.TrimSpace(os.Getenv(AllowLocalTargetsEnv))
-	return v == "1" || strings.EqualFold(v, "true")
-}
-
 // isBlockedDialIP mirrors notify's isBlockedDialIP. RFC1918 ranges are
 // intentionally allowed: LAN MCP servers are a normal deployment, while
 // loopback, link-local (including 169.254.169.254), unspecified and multicast
@@ -79,19 +74,32 @@ func dialAllowed(ip net.IP, allowLocal bool) bool {
 
 // blockInternalDial is a Dialer.Control hook: it sees the address actually
 // dialled, so it also covers DNS rebinding and same-origin redirects.
-func blockInternalDial(_, address string, _ syscall.RawConn) error {
-	host, _, err := net.SplitHostPort(address)
-	if err != nil {
-		return err
+func blockInternalDial(network, address string, c syscall.RawConn) error {
+	return DialControl(AllowLocalTargetsEnv, "mcp")(network, address, c)
+}
+
+// DialControl returns a Dialer.Control hook with the same policy as the MCP
+// client: loopback, link-local (including the cloud metadata endpoints),
+// unspecified and multicast addresses are refused. allowLocalEnv names the
+// environment variable that exempts loopback only; label prefixes the refusal.
+// RFC1918 ranges stay allowed, because LAN peers are a normal deployment.
+func DialControl(allowLocalEnv, label string) func(_, address string, _ syscall.RawConn) error {
+	return func(_, address string, _ syscall.RawConn) error {
+		host, _, err := net.SplitHostPort(address)
+		if err != nil {
+			return err
+		}
+		ip := net.ParseIP(host)
+		if ip == nil {
+			return fmt.Errorf("cannot parse %s target address %q", label, host)
+		}
+		v := strings.TrimSpace(os.Getenv(allowLocalEnv))
+		allowLocal := v == "1" || strings.EqualFold(v, "true")
+		if !dialAllowed(ip, allowLocal) {
+			return fmt.Errorf("%s: refusing to dial loopback/link-local address %s (set %s=1 to allow a local peer)", label, ip, allowLocalEnv)
+		}
+		return nil
 	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return fmt.Errorf("cannot parse mcp target address %q", host)
-	}
-	if !dialAllowed(ip, allowLocalTargets()) {
-		return fmt.Errorf("mcp: refusing to dial loopback/link-local address %s (set %s=1 for a local MCP server)", ip, AllowLocalTargetsEnv)
-	}
-	return nil
 }
 
 // mcpTransport is shared by the Streamable HTTP and legacy SSE clients. The

@@ -45,12 +45,17 @@ export function AccountSwitcher({
     <>
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
-          <Avatar className="size-8 min-h-11 min-w-11 md:min-h-8 md:min-w-8 rounded-lg">
+          <Avatar className="size-8 min-h-11 min-w-11 cursor-pointer rounded-lg outline-none transition-opacity hover:opacity-90 focus-visible:ring-2 focus-visible:ring-ring md:min-h-8 md:min-w-8">
             <AvatarImage src={activeUser.avatar || undefined} alt={activeUser.name} />
             <AvatarFallback>{getInitials(activeUser.name)}</AvatarFallback>
           </Avatar>
         </DropdownMenuTrigger>
-        <DropdownMenuContent className="min-w-56 space-y-1 rounded-lg" side="bottom" align="end" sideOffset={4}>
+        <DropdownMenuContent
+          className="min-w-56 max-w-[calc(100vw-2rem)] space-y-1 rounded-lg"
+          side="bottom"
+          align="end"
+          sideOffset={4}
+        >
           {users.map((user) => (
             <DropdownMenuItem
               key={user.email}
@@ -69,7 +74,7 @@ export function AccountSwitcher({
                 </div>
                 <span
                   className={cn(
-                    "mr-1 flex size-5 items-center justify-center rounded-full text-primary opacity-0",
+                    "mr-1 flex size-5 shrink-0 items-center justify-center rounded-full text-primary opacity-0 transition-opacity",
                     user.id === activeUser.id && "opacity-100",
                   )}
                 >

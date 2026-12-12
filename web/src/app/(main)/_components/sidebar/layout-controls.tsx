@@ -104,11 +104,13 @@ export function LayoutControls() {
           <Settings />
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end">
+      <PopoverContent align="end" className="w-72 max-w-[calc(100vw-1.5rem)]">
         <div className="flex flex-col gap-5">
           <div className="space-y-1.5">
             <h4 className="font-medium text-sm leading-none">{t("Preferences")}</h4>
-            <p className="text-muted-foreground text-xs">{t("Customize your dashboard layout preferences.")}</p>
+            <p className="text-muted-foreground text-xs text-pretty">
+              {t("Customize your dashboard layout preferences.")}
+            </p>
           </div>
           <div className="space-y-3 **:data-[slot=toggle-group]:w-full **:data-[slot=toggle-group-item]:flex-1 **:data-[slot=toggle-group-item]:text-xs">
             <div className="space-y-1">

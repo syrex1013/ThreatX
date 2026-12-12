@@ -330,3 +330,14 @@ func TestRetestValidationSeedingAndScope(t *testing.T) {
 	}
 	_, _ = s.m.pg.SavePrompt(a.ID, agent.RetesterDefaultPrompt, "restore", "test")
 }
+
+func TestAutoRetestRecordedFindingSeverityGate(t *testing.T) {
+	s := &Server{m: &Manager{}}
+	// Below high: pure gate, never touches the DB.
+	s.autoRetestRecordedFinding(1, "low")
+	s.autoRetestRecordedFinding(1, "medium")
+	s.autoRetestRecordedFinding(1, "")
+	// Critical/high with no DB wired: logged skip, no panic.
+	s.autoRetestRecordedFinding(1, "critical")
+	s.autoRetestRecordedFinding(1, "High")
+}

@@ -107,11 +107,51 @@ func rewriteSandboxWorkdirCmd(cmd, taskDir, workDir string) string {
 // "error setting certificate file" (curl 77).
 var sandboxCAEnvVars = []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}
 
-const sandboxCAContainerPath = "/workspace/.artex/mitm-ca.pem"
+const sandboxCAContainerPath = "/workspace/.artex/ca-bundle.pem"
 
-// rewriteSandboxCAEnv copies the panel-side CA cert named by the CA env vars
-// into <taskDir>/.artex/mitm-ca.pem (visible in the worker at /workspace/.artex/)
-// and rewrites those vars to the container path. Any failure leaves env unchanged.
+// systemCABundlePaths are the panel's system root bundles, in preference
+// order. A var for tests; production reads the first that exists.
+var systemCABundlePaths = []string{
+	"/etc/ssl/certs/ca-certificates.crt",
+	"/etc/ssl/cert.pem",
+}
+
+func systemBundleFile() (string, []byte) {
+	for _, p := range systemCABundlePaths {
+		if b, err := os.ReadFile(p); err == nil && len(b) > 0 {
+			return p, b
+		}
+	}
+	return "", nil
+}
+
+func readSystemCABundle() []byte {
+	_, b := systemBundleFile()
+	return b
+}
+
+// combineCABundle returns a trust bundle holding the system roots plus the
+// MITM CA. Sandbox egress is a raw CONNECT tunnel via the per-task egress
+// proxy — it never traverses the panel MITM — so workers verify REAL server
+// certificates. Pointing their CA vars at the MITM cert alone (an earlier
+// behaviour) made every real chain fail verification ("unable to get local
+// issuer certificate") in python requests/urllib while `curl -k` scripts
+// masked it. The union verifies both real and MITM-resigned certificates.
+func combineCABundle(system, mitm []byte) []byte {
+	if len(system) == 0 {
+		return mitm
+	}
+	out := bytes.Clone(system)
+	if !bytes.HasSuffix(out, []byte("\n")) {
+		out = append(out, '\n')
+	}
+	return append(out, mitm...)
+}
+
+// rewriteSandboxCAEnv copies a trust bundle (system roots + the panel-side
+// MITM CA cert named by the CA env vars) into <taskDir>/.artex/ca-bundle.pem
+// (visible in the worker at /workspace/.artex/) and rewrites those vars to
+// the container path. Any failure leaves env unchanged.
 func rewriteSandboxCAEnv(taskDir string, env []string) []string {
 	if strings.TrimSpace(taskDir) == "" {
 		return env
@@ -137,9 +177,10 @@ func rewriteSandboxCAEnv(taskDir string, env []string) []string {
 	if err := os.MkdirAll(destDir, 0o775); err != nil {
 		return env
 	}
-	dest := filepath.Join(destDir, "mitm-ca.pem")
-	if cur, err := os.ReadFile(dest); err != nil || !bytes.Equal(cur, pem) {
-		if err := os.WriteFile(dest, pem, 0o644); err != nil {
+	bundle := combineCABundle(readSystemCABundle(), pem)
+	dest := filepath.Join(destDir, "ca-bundle.pem")
+	if cur, err := os.ReadFile(dest); err != nil || !bytes.Equal(cur, bundle) {
+		if err := os.WriteFile(dest, bundle, 0o644); err != nil {
 			return env
 		}
 	}

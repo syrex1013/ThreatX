@@ -352,7 +352,11 @@ func (r *taskLLMRuntime) streamHooks() taskLLMStreamHooks {
 				return
 			}
 			if tripped, msg := r.s.llmHealth.RecordCall(ctx, profileID, stream, committed, err); tripped {
-				log.Printf("[task-llm] profile #%d breaker tripped: %s", profileID, msg)
+				// Same suppression rationale as MCP failures: a billing-dead
+				// profile retrips on every call and would fill server_logs.
+				if !breakerTripSuppressed(profileID, msg) {
+					log.Printf("[task-llm] profile #%d breaker tripped: %s", profileID, msg)
+				}
 				recordProviderDegradeEvent(profileID, "breaker")
 			}
 		},
@@ -424,6 +428,13 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 				continue
 			}
 			break
+		}
+		if callErr == nil && agent.IsProviderBlockNotice(messageText(msg)) {
+			// Some gateways deliver an account restriction or plan-window notice as
+			// ordinary assistant text with HTTP 200. It is provider state, not a
+			// model answer, so classify it as quota exhaust and fail over instead of
+			// handing it back to the planner/worker as output.
+			callErr = fmt.Errorf("provider notice (account/plan blocked): %s", strings.TrimSpace(messageText(msg)))
 		}
 		if callErr == nil {
 			resetLLMFailStreak(taskID, selection.profileID)
@@ -507,6 +518,30 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				return yield(event, nil)
 			}
 			retries, backoffOf := sameProviderRetryPolicy(selection.retry)
+			// Provider account/plan notices arrive as ordinary assistant text on a
+			// 200 stream ("Your account is on hold…", "CommandCode Rate Limit
+			// (5-Hour Window Reached)…"). Hold the leading text only while it can
+			// still be one of those notices, so a blocked profile fails over before
+			// any text commits, while normal output flushes on the first word that
+			// rules the notices out.
+			var noticeBuf strings.Builder
+			flushBuffered := func() bool {
+				for _, buffered := range pending {
+					if !forward(buffered) {
+						return false
+					}
+				}
+				pending = nil
+				if noticeBuf.Len() > 0 {
+					text := noticeBuf.String()
+					noticeBuf.Reset()
+					if !forward(llm.StreamEvent{Type: llm.SETextDelta, Text: text}) {
+						return false
+					}
+				}
+				committed = true
+				return true
+			}
 			// Same-provider safe-window retry: a transient failure before committed
 			// (nothing delivered to the caller yet) can be replayed verbatim without
 			// duplicating model output or tool executions. After committed, on ctx cancellation, or on deterministic/quota errors it breaks out to the original pass-through/failover logic below.
@@ -515,23 +550,42 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				pending = nil
 				streamErr = nil
 				attemptUsage = llm.Usage{}
+				noticeBuf.Reset()
 				for event, err := range selection.provider.Stream(ctx, req) {
 					if err != nil {
 						streamErr = err
 						break
 					}
-					if !committed && !streamEventCommitsOutput(event) {
-						pending = append(pending, event)
-						continue
-					}
 					if !committed {
-						for _, buffered := range pending {
-							if !forward(buffered) {
+						if event.Type == llm.SETextDelta && event.Text != "" {
+							noticeBuf.WriteString(event.Text)
+							if agent.IsProviderBlockNotice(noticeBuf.String()) {
+								streamErr = fmt.Errorf("provider notice (account/plan blocked): %s", strings.TrimSpace(noticeBuf.String()))
+								break
+							}
+							if agent.CouldBeProviderBlockNotice(noticeBuf.String()) {
+								continue
+							}
+							if !flushBuffered() {
 								return
 							}
+							continue
 						}
-						pending = nil
-						committed = true
+						if !streamEventCommitsOutput(event) {
+							pending = append(pending, event)
+							continue
+						}
+						if len(pending) > 0 || noticeBuf.Len() > 0 {
+							if !flushBuffered() {
+								return
+							}
+						} else {
+							committed = true
+						}
+						if !forward(event) {
+							return
+						}
+						continue
 					}
 					if !forward(event) {
 						return
@@ -564,8 +618,8 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 			}
 			if streamErr == nil {
 				resetLLMFailStreak(taskID, selection.profileID)
-				for _, buffered := range pending {
-					if !forward(buffered) {
+				if len(pending) > 0 || noticeBuf.Len() > 0 {
+					if !flushBuffered() {
 						return
 					}
 				}
@@ -636,6 +690,21 @@ func pendingUsage(pending []llm.StreamEvent) llm.Usage {
 		}
 	}
 	return u
+}
+
+// messageText joins the text blocks of a completed assistant message.
+func messageText(msg llm.Message) string {
+	var b strings.Builder
+	for _, block := range msg.Content {
+		if block.Type != llm.BlockText || block.Text == "" {
+			continue
+		}
+		if b.Len() > 0 {
+			b.WriteByte('\n')
+		}
+		b.WriteString(block.Text)
+	}
+	return b.String()
 }
 
 // streamEventCommitsOutput reports whether delivering event makes the attempt
@@ -837,6 +906,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	window := workerRuntime.CompactionWindow()
 	wk := agent.NewWorker(workerRuntime, "task-router", s.m.dir, tx, window, s.agentMaxTurns("worker"))
 	wk.SetFindingRecorder(s.evidenceStore())
+	wk.SetFindingRecordedHook(s.onFindingRecorded)
 	wk.SetTriageClient(s.triageClient()) // advisory dedup on report_finding (nil = off)
 	s.applyTriageThreshold()             // stored suppression threshold (cheap, idempotent)
 	wk.SetCompactionWindowResolver(workerRuntime.CompactionWindow)
@@ -853,6 +923,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl := agent.NewPlanner(plannerRuntime, "task-router", s.m.dir, tx, plannerRuntime.CompactionWindow(), s.agentMaxTurns("planner"))
 	pl.SetFindingRecorder(s.evidenceStore())
 	pl.SetTriageClient(s.triageClient()) // the planner registers findings too (wrap-up paths)
+	pl.SetFindingRecordedHook(s.onFindingRecorded)
 	pl.SetCompactionWindowResolver(plannerRuntime.CompactionWindow)
 	pl.SetNonStreaming(plannerRuntime.nonStreaming)
 	pl.SetMaxTokens(plannerRuntime.maxTokens)
@@ -873,6 +944,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	main.SetFindingRecorder(s.evidenceStore())
 	main.SetCompactionWindowResolver(mainRuntime.CompactionWindow)
 	main.SetNonStreaming(mainRuntime.nonStreaming)
+	main.SetFindingRecordedHook(s.onFindingRecorded)
 	main.SetMaxTokens(mainRuntime.maxTokens)
 	main.SetNoaEnabled(s.m.NoaCompactionEnabled) // experimental: noa context compaction (platform-level switch, read every run)
 	main.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())

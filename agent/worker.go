@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Autumn-27/artex/db"
@@ -61,7 +63,8 @@ type WebSearchOpts struct {
 }
 
 type Worker struct {
-	findingRecorder FindingRecorder
+	findingRecorder     FindingRecorder
+	findingRecordedHook FindingRecordedHook
 	// triage is the advisory decision-model client for closed-list judgements,
 	// handed to the per-run ToolSet (see agent/triage.go). nil = off.
 	triage      TriageClient
@@ -230,7 +233,10 @@ func (w *Worker) SetWebSearch(o WebSearchOpts) { w.webSearch = o }
 // proxyEnv builds the Bash-subprocess env that routes child-command HTTP through
 // the egress proxy (the recording MITM when capture is on, or the global proxy
 // directly when it is off) and, only when a MITM CA is present, makes the common
-// toolchain trust it — so tools need no manual -x/--proxy/-k. Each ecosystem reads
+// toolchain trust it — so tools need no manual -x/--proxy/-k. The CA pointed
+// at is a union bundle (system roots + MITM CA, unionCABundlePath): the MITM
+// cert alone would fail hosts the proxy tunnels through with real certs
+// (passthrough fallback) and any direct connection. Each ecosystem reads
 // a different CA var (verified empirically): SSL_CERT_FILE→curl/urllib/Go/openssl,
 // REQUESTS_CA_BUNDLE→python requests (it ignores SSL_CERT_FILE), CURL_CA_BUNDLE→curl,
 // GIT_SSL_CAINFO→git, NODE_EXTRA_CA_CERTS→node; NODE_USE_ENV_PROXY makes Node 24+
@@ -243,12 +249,71 @@ func (w *Worker) SetWebSearch(o WebSearchOpts) { w.webSearch = o }
 // requests by the noise profile. Only Bash gets the marker; WebFetch, the http
 // custom tools and enrich keep the plain URL, since egress paces them already.
 // The global proxy (capture off) is left as configured.
+// unionCABundlePath returns a trust bundle (system roots + the MITM CA at
+// caCert) beside caCert, building or refreshing it when its inputs change.
+// The MITM cert file alone holds no system roots: tools trusting only it
+// fail on hosts the recording proxy tunnels through with real certificates
+// (the passthrough fallback after a proxy-caused MITM failure) and on any
+// direct connection bypassing the proxy. Any failure returns caCert
+// unchanged. Memoised on input size+mtime; the bundle content is the cache
+// key, so a stale memo still rewrites the file when bytes differ.
+func unionCABundlePath(caCert string) string {
+	sysPath, sys := systemBundleFile()
+	if sysPath == "" {
+		return caCert
+	}
+	mitm, err := os.ReadFile(caCert)
+	if err != nil || len(mitm) == 0 {
+		return caCert
+	}
+	dest := filepath.Join(filepath.Dir(caCert), "ca-bundle.pem")
+	key := sysPath + "|" + caCert
+	statOf := func(p string) (int64, time.Time) {
+		st, err := os.Stat(p)
+		if err != nil {
+			return -1, time.Time{}
+		}
+		return st.Size(), st.ModTime()
+	}
+	sysSize, sysMod := statOf(sysPath)
+	mitmSize, mitmMod := statOf(caCert)
+	unionBundleMemoMu.Lock()
+	if e, ok := unionBundleMemo[key]; ok && e.sysSize == sysSize && e.mitmSize == mitmSize && e.sysMod.Equal(sysMod) && e.mitmMod.Equal(mitmMod) {
+		if _, err := os.Stat(dest); err == nil {
+			unionBundleMemoMu.Unlock()
+			return dest
+		}
+	}
+	unionBundleMemoMu.Unlock()
+	bundle := combineCABundle(sys, mitm)
+	if cur, err := os.ReadFile(dest); err != nil || !bytes.Equal(cur, bundle) {
+		if err := os.WriteFile(dest, bundle, 0o644); err != nil {
+			return caCert
+		}
+	}
+	unionBundleMemoMu.Lock()
+	unionBundleMemo[key] = unionMemoEntry{sysSize: sysSize, sysMod: sysMod, mitmSize: mitmSize, mitmMod: mitmMod}
+	unionBundleMemoMu.Unlock()
+	return dest
+}
+
+type unionMemoEntry struct {
+	sysSize, mitmSize int64
+	sysMod, mitmMod   time.Time
+}
+
+var (
+	unionBundleMemoMu sync.Mutex
+	unionBundleMemo   = map[string]unionMemoEntry{}
+)
+
 func proxyEnv(proxyAddr, caCert string) []string {
 	if proxyAddr == "" {
 		return nil
 	}
 	if caCert != "" {
 		proxyAddr = egress.MarkProxyURL(proxyAddr)
+		caCert = unionCABundlePath(caCert)
 	}
 	env := []string{
 		"HTTP_PROXY=" + proxyAddr, "HTTPS_PROXY=" + proxyAddr,
@@ -569,11 +634,13 @@ func (w *Worker) ExecuteWithMessage(ctx context.Context, name string, taskID int
 func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, error) {
 	tsx := NewToolSet(ts, name)
 	tsx.SetFindingRecorder(w.findingRecorder)
+	tsx.SetFindingRecordedHook(w.findingRecordedHook)
 	tsx.SetTriageClient(w.triage)
 	tsx.SetTaskID(taskID)
 	tsx.SetStatefulGuard(intercept.StatefulGuardFromContext(ctx))
 	coverageEnabled := coverageOn(as, taskID)
 	tsx.SetCoverageEnabled(coverageEnabled)
+	tsx.SetCapabilityStrict(capabilityStrictFor(as, taskID))
 	if as != nil {
 		tsx.SetAssetStore(as, as.Companies())
 	}
@@ -642,6 +709,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// carry target-influenced fields (PageTitle, Description, etc.) and go into
 	// the launch user message inside workerEnv's data envelope (#124).
 	dynamicTail += renderIntentTask(intent)
+	dynamicTail += skillRoutingBlockForWorker(def.SkillEntries, intent, ts)
 	if as != nil {
 		if ids := intentAssetIDs(intent); len(ids) > 0 {
 			if assets, err := as.GetByIDs(ids); err == nil && len(assets) > 0 {
