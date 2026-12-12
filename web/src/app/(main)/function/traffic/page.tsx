@@ -926,7 +926,7 @@ export default function TrafficPage() {
             />
           ) : null}
           <Sheet open={selected !== null} onOpenChange={(open) => !open && selectExchange(null)}>
-            <SheetContent className="w-full! max-w-none! gap-0 p-0 sm:w-[48rem]! sm:max-w-[48rem]!">
+            <SheetContent className="w-full! max-w-[48rem]! gap-0 p-0">
               {selected && (
                 <>
                   <SheetHeader className="border-b px-5 py-4">
@@ -958,11 +958,18 @@ export default function TrafficPage() {
                     onValueChange={(tab) => dispatch({ type: "inspectorChanged", patch: { tab } })}
                     className="min-h-0 flex-1 gap-0"
                   >
-                    <TabsList className={cn("mx-5 mt-4 grid w-auto", hasStream ? "grid-cols-4" : "grid-cols-3")}>
-                      <TabsTrigger value="request">{t("Request")}</TabsTrigger>
-                      <TabsTrigger value="response">{t("Response")}</TabsTrigger>
+                    <TabsList
+                      aria-label={t("Traffic")}
+                      className={cn("mx-5 mt-4 grid w-auto", hasStream ? "grid-cols-4" : "grid-cols-3")}
+                    >
+                      <TabsTrigger className="px-1.5 sm:px-2" value="request">
+                        {t("Request")}
+                      </TabsTrigger>
+                      <TabsTrigger className="px-1.5 sm:px-2" value="response">
+                        {t("Response")}
+                      </TabsTrigger>
                       {hasStream && (
-                        <TabsTrigger value="stream">
+                        <TabsTrigger className="px-1.5 sm:px-2" value="stream">
                           {t("Stream")}
                           {(detail?.stream_count ?? 0) > 0 && (
                             <span className="text-muted-foreground text-xs tabular-nums">{detail?.stream_count}</span>
@@ -971,12 +978,14 @@ export default function TrafficPage() {
                       )}
                       {hasStream ? (
                         <span title={t("stream replay is not supported")} className="flex">
-                          <TabsTrigger value="replay" disabled>
+                          <TabsTrigger className="px-1.5 sm:px-2" value="replay" disabled>
                             {t("Replay")}
                           </TabsTrigger>
                         </span>
                       ) : (
-                        <TabsTrigger value="replay">{t("Replay")}</TabsTrigger>
+                        <TabsTrigger className="px-1.5 sm:px-2" value="replay">
+                          {t("Replay")}
+                        </TabsTrigger>
                       )}
                     </TabsList>
                     <TabsContent value="request" className="min-h-0 overflow-auto">

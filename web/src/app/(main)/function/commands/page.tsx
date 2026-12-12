@@ -336,7 +336,7 @@ export default function CommandsPage() {
       </Dialog>
 
       <Sheet open={selected !== null} onOpenChange={(open) => !open && selectCommand(null)}>
-        <SheetContent className="w-full! max-w-none! gap-0 p-0 sm:w-[46rem]! sm:max-w-[46rem]!">
+        <SheetContent className="w-full! max-w-[46rem]! gap-0 p-0">
           {selected && (
             <>
               <SheetHeader className="border-b px-5 py-4">

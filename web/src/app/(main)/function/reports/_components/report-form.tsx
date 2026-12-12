@@ -246,7 +246,7 @@ export function ReportFormSheet({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         ref={sheetContentRef}
-        className="grid h-full w-full! max-w-none! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0 sm:w-[36rem]! sm:max-w-[36rem]!"
+        className="grid h-full w-full! max-w-[36rem]! grid-rows-[auto_minmax(0,1fr)_auto] gap-0 overflow-hidden p-0"
       >
         <SheetHeader className="border-b p-6">
           <SheetTitle>{editing ? t("Edit report") : t("New report")}</SheetTitle>
