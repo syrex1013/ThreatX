@@ -925,6 +925,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/engagements/{id}/tasks", s.assignEngagementTasks)
 	mux.HandleFunc("DELETE /api/engagements/{id}/tasks/{taskId}", s.unassignEngagementTask)
 	mux.HandleFunc("POST /api/engagements/{id}/program/refetch", s.refetchEngagementProgram)
+	mux.HandleFunc("GET /api/reports", s.listReports)
+	mux.HandleFunc("POST /api/reports", s.createReport)
+	mux.HandleFunc("GET /api/reports/candidates", s.reportCandidates)
+	mux.HandleFunc("GET /api/reports/{id}", s.getReportDetail)
+	mux.HandleFunc("PATCH /api/reports/{id}", s.updateReport)
+	mux.HandleFunc("DELETE /api/reports/{id}", s.deleteReport)
+	mux.HandleFunc("GET /api/reports/{id}/markdown", s.reportMarkdown)
 
 	mux.HandleFunc("GET /api/exploration/frontier", s.frontier)
 	mux.HandleFunc("GET /api/exploration/findings", s.findings)
@@ -2859,18 +2866,24 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Status      *string `json:"status"`
-		ReportState *string `json:"report_state"`
-		Severity    *string `json:"severity"`
-		Name        *string `json:"name"`
-		VulnClass   *string `json:"vulnclass"`
+		Status                 *string  `json:"status"`
+		ReportState            *string  `json:"report_state"`
+		Severity               *string  `json:"severity"`
+		Name                   *string  `json:"name"`
+		VulnClass              *string  `json:"vulnclass"`
+		CvssScore              *float64 `json:"cvss_score"`
+		Asvs                   *string  `json:"asvs"`
+		ExploitationConditions *string  `json:"exploitation_conditions"`
+		ExploitationResults    *string  `json:"exploitation_results"`
+		Refs                   *string  `json:"refs"`
+		Remediation            *string  `json:"remediation"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeErr(w, 400, "bad json: "+err.Error())
 		return
 	}
-	if body.Status == nil && body.ReportState == nil && body.Severity == nil && body.Name == nil && body.VulnClass == nil {
-		writeErr(w, 400, "nothing to update: provide status/severity/name/vulnclass/report_state")
+	if body.Status == nil && body.ReportState == nil && body.Severity == nil && body.Name == nil && body.VulnClass == nil && body.CvssScore == nil && body.Asvs == nil && body.ExploitationConditions == nil && body.ExploitationResults == nil && body.Refs == nil && body.Remediation == nil {
+		writeErr(w, 400, "nothing to update: provide status/severity/name/vulnclass/report_state/cvss_score/asvs/exploitation_conditions/exploitation_results/refs/remediation")
 		return
 	}
 	if body.Status != nil {
@@ -2937,6 +2950,46 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	if body.VulnClass != nil {
 		n, err := s.m.pg.SetFindingVulnClass(id, strings.TrimSpace(*body.VulnClass))
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if n == 0 {
+			writeErr(w, 404, "finding not found")
+			return
+		}
+	}
+	if body.CvssScore != nil || body.Asvs != nil || body.ExploitationConditions != nil || body.ExploitationResults != nil || body.Refs != nil || body.Remediation != nil {
+		if body.CvssScore != nil && (*body.CvssScore < 0 || *body.CvssScore > 10) {
+			writeErr(w, 400, "bad cvss_score")
+			return
+		}
+		for _, sp := range []*string{body.Asvs, body.ExploitationConditions, body.ExploitationResults, body.Refs, body.Remediation} {
+			if sp != nil && len([]rune(*sp)) > 20000 {
+				writeErr(w, 400, "field too long")
+				return
+			}
+		}
+		cur, err := s.m.pg.GetFinding(id)
+		if err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+		if cur == nil {
+			writeErr(w, 404, "finding not found")
+			return
+		}
+		cvss := cur.CvssScore
+		if body.CvssScore != nil {
+			cvss = body.CvssScore
+		}
+		pick := func(curVal string, p *string) string {
+			if p != nil {
+				return *p
+			}
+			return curVal
+		}
+		n, err := s.m.pg.SetFindingTemplateFields(id, cvss, pick(cur.Asvs, body.Asvs), pick(cur.ExploitationConditions, body.ExploitationConditions), pick(cur.ExploitationResults, body.ExploitationResults), pick(cur.Refs, body.Refs), pick(cur.Remediation, body.Remediation))
 		if err != nil {
 			writeErr(w, 500, err.Error())
 			return

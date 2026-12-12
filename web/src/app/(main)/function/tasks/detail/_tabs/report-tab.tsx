@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import Link from "next/link";
+
 import { CheckIcon, CopyIcon, FileTextIcon } from "lucide-react";
 import { toast } from "sonner";
 
@@ -78,6 +80,9 @@ export function ReportTab({ taskId }: { taskId: string }) {
           <FileTextIcon className="size-4" /> {t("Penetration test report (Markdown)")}
         </CardTitle>
         <div className="flex gap-2">
+          <Button size="sm" variant="outline" asChild>
+            <Link href={`/function/reports?task=${encodeURIComponent(taskId)}`}>{t("Open in Reports")}</Link>
+          </Button>
           {report && (
             <Button size="sm" variant="outline" onClick={copy}>
               {copied ? <CheckIcon /> : <CopyIcon />} {t("Copy")}
