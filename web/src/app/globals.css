@@ -358,11 +358,6 @@ html {
     @apply gap-6 p-3 sm:p-5;
   }
 
-  :where([data-workspace], .auth-screen) :is(button, a, input, select, textarea):focus-visible {
-    outline: 2px solid var(--ring);
-    outline-offset: 2px;
-  }
-
   @media (max-width: 767px), (pointer: coarse) {
     [data-slot="sidebar-trigger"],
     [data-slot="button"],
@@ -383,4 +378,10 @@ html {
       translate: none;
     }
   }
+}
+
+:where([data-workspace], .auth-screen, [role="dialog"], [role="alertdialog"])
+  :is(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
 }

@@ -99,6 +99,9 @@ export default function LoginPage() {
 
   return (
     <div className="auth-screen flex min-h-dvh items-center justify-center bg-background p-5 sm:p-8">
+      <a className="workspace-skip" href="#auth-content">
+        {t("Skip to content")}
+      </a>
       <Card className="auth-card w-full max-w-md">
         <CardHeader className="gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -107,7 +110,7 @@ export default function LoginPage() {
           <CardDescription>{t("Welcome back — enter your password to continue using ThreatX")}</CardDescription>
         </CardHeader>
         <CardContent>
-          <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+          <form id="auth-content" tabIndex={-1} onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="username">{t("Username")}</Label>
               <Input id="username" value="administrator" readOnly className="bg-muted text-muted-foreground" />
@@ -127,11 +130,16 @@ export default function LoginPage() {
             <div className="flex items-start gap-2">
               <Checkbox
                 id="agree-terms"
+                aria-labelledby="agree-terms-label"
                 checked={agreed}
                 onCheckedChange={(v) => setAgreed(v === true)}
                 className="mt-0.5"
               />
-              <Label htmlFor="agree-terms" className="text-sm font-normal leading-relaxed text-muted-foreground">
+              <Label
+                id="agree-terms-label"
+                htmlFor="agree-terms"
+                className="text-sm font-normal leading-relaxed text-muted-foreground"
+              >
                 {agreeBefore}
                 <button
                   type="button"
