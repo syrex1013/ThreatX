@@ -184,6 +184,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 # Python packages needed by agent-generated scripts
 RUN --mount=type=cache,target=/root/.cache/pip pip install --break-system-packages \
       requests==2.32.3 \
+      curl_cffi==0.17.1 \
       beautifulsoup4==4.12.3 \
       lxml==5.3.0 \
       urllib3==2.2.3 \

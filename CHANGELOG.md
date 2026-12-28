@@ -2,6 +2,14 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- **Advanced offensive suite.** Exploit-chain synthesis/verification (`chain_plan`), Nuclei-compatible safe template engine (`nuclei_scan`), signed Ed25519 evidence bundles with HAR/curl replay and response diffing (`diff_finding`), GraphQL/WebSocket/HTTP2+3/gRPC-Web probes, AI/LLM + MCP red-team suite, cloud metadata + SigV4 S3/IAM + Kubernetes + JWT/OAuth/OIDC/SAML identity probes, Web3 Foundry/EIP-1967/ABI invariant engine, adaptive WAF evasion loop, swarm worker/schedule/drift/webhook coordinator, mobile/desktop Frida/Android/iOS/Electron helpers, report assistant (CVSS/EPSS/KEV/duplicates/templates/redaction), and traffic-derived OpenAPI inference/diff.
+- **UI + API integration.** Task Offense tab cards for exploit chains, traffic schema, advanced probes and swarm monitoring; finding-detail signed evidence bundle download and report-assistant submission preview; REST endpoints for all advanced features and swarm operations.
+- **Container tooling.** Docker image now includes `curl_cffi==0.17.1` for browser-fingerprint impersonation.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added (offensive capability release)

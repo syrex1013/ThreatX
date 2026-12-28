@@ -244,6 +244,49 @@ A quick tour of the console. Click any panel to open the full-size image.
 > are availability-checked and report install hints; ThreatX ships the compiled helpers, 57 SAST
 > rules and the offline KEV catalog itself.
 
+#### Advanced offensive suite
+
+- **Exploit-chain synthesis + verification** — `chain_plan` turns confirmed findings into executable
+  chains (SQLi→creds→auth, IDOR→bulk exfil, SSRF→cloud metadata→lateral, upload/RCE→lateral,
+  XSS→ATO, auth/token→admin) with generated next-step probes and scope-gated verification.
+- **Nuclei-compatible n-day engine** — `nuclei_scan` parses safe Nuclei YAML templates
+  (status/word/regex/size matchers, regex/JSON/header extractors, raw requests), generates templates
+  from captured exchanges, matches CVE templates, and ships read-only Apache traversal built-ins.
+- **Signed evidence bundles + diffing** — one-click finding export ZIP with finding Markdown/JSON,
+  HAR, raw captures, curl replay script, screenshots, retest diff, SHA-256 manifest and Ed25519
+  signature; `diff_finding` compares vulnerable vs fixed responses with body similarity and unified diff.
+- **GraphQL, WebSocket, HTTP/2+3 and gRPC-Web coverage** — schema-aware `graphql_scan`, message-level
+  `ws_probe`, `http2_probe` (ALPN HTTP/2, h2c upgrade/preface, header anomalies, Alt-Svc HTTP/3),
+  and `grpc_web_probe` (ServerReflection frame + service extraction).
+- **AI/LLM & MCP red-team suite** — `ai_redteam` probes prompt injection, system-prompt leakage,
+  RAG context exfiltration, model fingerprinting, tool invocation and scope escape; `mcp_scan`
+  initializes HTTP MCP servers and flags poisoned tool descriptions and high-impact tools.
+- **Cloud + identity kill chain** — AWS IMDSv2/GCP/Azure metadata credential harvesting, SigV4 S3
+  and IAM enumeration, Kubernetes API enumeration, JWT/alg-none acceptance, OAuth `redirect_uri`
+  testing, OIDC discovery audit and SAML metadata audit.
+- **Web3 invariant engine** — Foundry fork-test and ERC-2612 permit-replay test generation,
+  EIP-1967/custom storage-slot diffing over JSON-RPC, and ABI auditing for initializer, upgrade,
+  permit, privileged and arbitrary-call surfaces.
+- **Adaptive WAF evasion loop** — `adaptive_fetch` rotates curl_cffi browser profiles, classifies
+  WAF/rate-limit challenges, applies bounded backoff/Retry-After pacing, caches the winning profile per
+  host and exposes per-profile telemetry.
+- **Distributed swarm + continuous monitoring** — worker-node registry and capacity-aware task
+  leases, periodic re-scan schedules, endpoint drift detection, and HMAC-verified new-asset webhook
+  triggers (FOFA/recon payloads).
+- **Mobile/desktop attack helpers** — Frida TLS-pinning bypass scripts (Android/iOS), Android
+  exported-component/deep-link `adb` intent generation, iOS URL-scheme/ATS audit and Electron
+  renderer/IPC hardening checks.
+- **Report assistant** — CVSS 3.1 scoring, EPSS/KEV-adjusted priority, duplicate-finding similarity,
+  HackerOne/Bugcrowd/Immunefi report templates and secret/PII redaction.
+- **Traffic-derived surface schema** — infers OpenAPI 3.0-style paths, parameters, request/response
+  schemas and statuses from recorded traffic; diffs against a published spec and generates tests for
+  undocumented endpoints and shadowed parameters.
+
+All of the above are also exposed through the task **Offense** tab (exploit chains, traffic schema,
+advanced probes, swarm status) and finding detail page (signed evidence bundle + report assistant).
+External binaries used by some wrappers are availability-checked; ThreatX ships the compiled helpers,
+57 SAST rules and the offline KEV catalog itself.
+
 ### Evidence, not chat logs
 
 - **Recording MITM proxy** (`:8788`) with a generated CA: every Bash/HTTP tool call is traced, and
