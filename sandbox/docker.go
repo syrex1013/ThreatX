@@ -682,6 +682,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 				fmt.Sprintf("ARTEX_PROXY_PORT=%d", DefaultProxyPort),
 				fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
 				"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
+				"ARTEX_UPSTREAM_PROXY=" + strings.TrimSpace(os.Getenv("ARTEX_UPSTREAM_PROXY")),
 			},
 			"Labels": map[string]string{
 				LabelTask:      taskID,
