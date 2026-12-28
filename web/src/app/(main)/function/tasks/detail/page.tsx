@@ -310,7 +310,7 @@ function TaskDetailInner() {
           // Polling is best-effort; the next interval retries automatically.
         });
     void load();
-    const stopPolling = setVisibleInterval(load, 5000);
+    const stopPolling = setVisibleInterval(load, 2000);
     return () => {
       alive = false;
       stopPolling();
@@ -348,7 +348,7 @@ function TaskDetailInner() {
   }, [id]);
   React.useEffect(() => {
     load();
-    const stopPolling = setVisibleInterval(load, 5000);
+    const stopPolling = setVisibleInterval(load, 2000);
     return stopPolling;
   }, [load]);
 

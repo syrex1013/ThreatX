@@ -10,11 +10,12 @@
 //
 // To translate the UI into another language, add locales/<code>.json and register it below.
 
+import pl from "./locales/pl.json";
 import tr from "./locales/tr.json";
 import vi from "./locales/vi.json";
 import zhCN from "./locales/zh-CN.json";
 
-export type Locale = "tr" | "en" | "zh-CN" | "vi";
+export type Locale = "tr" | "en" | "pl" | "zh-CN" | "vi";
 
 // Used when nothing is saved and the browser language is not one of LOCALES,
 // and for the static prerender, which has no browser.
@@ -23,6 +24,7 @@ export const DEFAULT_LOCALE: Locale = "en";
 export const LOCALES: { code: Locale; label: string }[] = [
   { code: "tr", label: "Türkçe" },
   { code: "en", label: "English" },
+  { code: "pl", label: "Polski" },
   { code: "zh-CN", label: "简体中文" },
   { code: "vi", label: "Tiếng Việt" },
 ];
@@ -32,6 +34,7 @@ const STORAGE_KEY = "artex.locale";
 const DICTIONARIES: Record<Locale, Record<string, string>> = {
   tr: tr as Record<string, string>,
   en: {},
+  pl: pl as Record<string, string>,
   "zh-CN": zhCN as Record<string, string>,
   vi: vi as Record<string, string>,
 };
@@ -39,6 +42,7 @@ const DICTIONARIES: Record<Locale, Record<string, string>> = {
 const INTL_LOCALES: Record<Locale, string> = {
   tr: "tr-TR",
   en: "en-US",
+  pl: "pl-PL",
   "zh-CN": "zh-CN",
   vi: "vi-VN",
 };

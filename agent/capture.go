@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -47,7 +48,10 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	// one (terminalText) and is not answered with an idle-turn rerun (steerHooks).
 	ctx = WithStopTracker(ctx)
 	var reason harness.TerminalReason
+	var recMu sync.Mutex
 	rec := func(r db.Activity) {
+		recMu.Lock()
+		defer recMu.Unlock()
 		if r.Kind == "text" || r.Kind == "tool_result" {
 			auditTrace.Append(db.InterceptContextEntry{Kind: r.Kind, Tool: r.Tool, ToolUseID: r.ToolUseID, Text: r.Detail, IsError: r.IsError})
 		}
@@ -59,28 +63,50 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 
 	var tbuf strings.Builder
 	var tkind string
+	var bufMu sync.Mutex
 	flush := func() {
+		bufMu.Lock()
 		if tbuf.Len() == 0 {
+			bufMu.Unlock()
 			return
 		}
-		s := strings.TrimSpace(tbuf.String())
-		k := tkind
+		text := strings.TrimSpace(tbuf.String())
+		kind := tkind
 		tbuf.Reset()
 		tkind = ""
-		if s != "" {
-			rec(db.Activity{Kind: k, Summary: firstLine(s, 200), Detail: s})
+		bufMu.Unlock()
+		if text != "" {
+			rec(db.Activity{Kind: kind, Summary: firstLine(text, 200), Detail: text})
 		}
 	}
 	addDelta := func(kind, text string) {
 		if text == "" {
 			return
 		}
+		bufMu.Lock()
 		if tkind != "" && tkind != kind {
+			bufMu.Unlock()
 			flush()
+			bufMu.Lock()
 		}
 		tkind = kind
 		tbuf.WriteString(text)
+		bufMu.Unlock()
 	}
+	flushDone := make(chan struct{})
+	go func() {
+		t := time.NewTicker(900 * time.Millisecond)
+		defer t.Stop()
+		for {
+			select {
+			case <-t.C:
+				flush()
+			case <-flushDone:
+				return
+			}
+		}
+	}()
+	defer close(flushDone)
 	lastTool := &runTrace{startedAt: time.Now()}
 	var lastUsage *llm.Usage
 

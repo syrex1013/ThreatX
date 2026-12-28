@@ -343,6 +343,24 @@ ON CONFLICT (name) DO NOTHING`,
 	if err := d.migrateStockBrowserMCP(); err != nil {
 		return fmt.Errorf("migrate browser mcp: %w", err)
 	}
+	// One-time upgrade: enable the built-in browser MCP and bind it to every
+	// agent so planner/worker/main-agent can use the shared browser out of the
+	// box. Later user edits are preserved via the setting guard.
+	if v, _, _ := d.GetSetting("browser_mcp_agents_enabled_v1"); v != "true" {
+		if _, err := d.Exec(`UPDATE mcp_servers SET enabled=true WHERE name='browser'`); err != nil {
+			return fmt.Errorf("enable browser mcp: %w", err)
+		}
+		var browserID int64
+		if err := d.QueryRow(`SELECT id FROM mcp_servers WHERE name='browser'`).Scan(&browserID); err != nil {
+			return fmt.Errorf("lookup browser mcp: %w", err)
+		}
+		if _, err := d.Exec(`INSERT INTO agent_visibility(agent_id, resource_kind, resource_id, enabled)
+SELECT id, 'mcp', $1, true FROM agents
+ON CONFLICT (agent_id, resource_kind, resource_id, mcp_tool_name) DO NOTHING`, browserID); err != nil {
+			return fmt.Errorf("bind browser mcp to agents: %w", err)
+		}
+		_ = d.SetSetting("browser_mcp_agents_enabled_v1", "true")
+	}
 	// NOTE: the placeholder ScopeSentry data-source MCP (empty URL + empty X-API-Key,
 	// disabled) is seeded directly in schema.sql §F so a raw `psql < schema.sql` init
 	// also gets it. schema.sql is Exec'd on every startup, so it stays idempotent.

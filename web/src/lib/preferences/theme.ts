@@ -14,11 +14,11 @@ export type ResolvedThemeMode = "light" | "dark";
 
 export const THEME_PRESET_OPTIONS = [
   {
-    label: t("Default"),
+    label: "Default",
     value: "default",
     primary: {
       light: "oklch(0.205 0 0)",
-      dark: "oklch(0.922 0 0)",
+      dark: "#fafafa",
     },
   },
   {
@@ -51,6 +51,14 @@ export const THEME_PRESET_OPTIONS = [
     primary: {
       light: "oklch(0.64 0.17 36.44)",
       dark: "oklch(0.64 0.17 36.44)",
+    },
+  },
+  {
+    label: "ThreatSoft",
+    value: "threatsoft",
+    primary: {
+      light: "#c8202f",
+      dark: "#dc7484",
     },
   },
   {

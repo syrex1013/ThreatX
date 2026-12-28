@@ -1,0 +1,97 @@
+/*
+label: ThreatSoft
+value: threatsoft
+*/
+
+/*
+Source: threatsoft.org-DESIGN.md. Light values are the spec tokens verbatim:
+primary #c8202f, secondary/on-surface #26262b, tertiary #dc7484, neutral #ffffff,
+surface #f7f5f2, border #e8e7e5, muted #6f6f77, error #c8202f. Flat borders,
+small radii, minimal shadows. Dark block is derived from the spec graphite because
+the spec defines light only.
+*/
+
+:root[data-theme-preset="threatsoft"] {
+  --radius: 0.4375rem;
+  --background: #f7f5f2;
+  --foreground: #26262b;
+  --card: #ffffff;
+  --card-foreground: #26262b;
+  --popover: #ffffff;
+  --popover-foreground: #26262b;
+  --primary: #c8202f;
+  --primary-foreground: #ffffff;
+  --secondary: #ffffff;
+  --secondary-foreground: #c8202f;
+  --muted: #f1efec;
+  --muted-foreground: #6f6f77;
+  --accent: #f7f5f2;
+  --accent-foreground: #26262b;
+  --destructive: #c8202f;
+  --border: #e8e7e5;
+  --input: #e8e7e5;
+  --ring: #c8202f;
+  --chart-1: #c8202f;
+  --chart-2: #26262b;
+  --chart-3: #dc7484;
+  --chart-4: #6f6f77;
+  --chart-5: #e8e7e5;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #26262b;
+  --sidebar-primary: #c8202f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f7f5f2;
+  --sidebar-accent-foreground: #26262b;
+  --sidebar-border: #e8e7e5;
+  --sidebar-ring: #c8202f;
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 1px 2px 0 rgb(38 38 43 / 0.04);
+  --shadow-sm: 0 1px 2px 0 rgb(38 38 43 / 0.06);
+  --shadow: 0 1px 3px 0 rgb(38 38 43 / 0.06);
+  --shadow-md: 0 2px 6px -1px rgb(38 38 43 / 0.08);
+  --shadow-lg: 0 4px 12px -2px rgb(38 38 43 / 0.1);
+  --shadow-xl: 0 8px 20px -4px rgb(38 38 43 / 0.12);
+  --shadow-2xl: 0 12px 28px -6px rgb(38 38 43 / 0.16);
+}
+
+.dark:root[data-theme-preset="threatsoft"] {
+  --background: #17171a;
+  --foreground: #f3f1ef;
+  --card: #202024;
+  --card-foreground: #f3f1ef;
+  --popover: #202024;
+  --popover-foreground: #f3f1ef;
+  --primary: #dc7484;
+  --primary-foreground: #26262b;
+  --secondary: #2a2a30;
+  --secondary-foreground: #f3f1ef;
+  --muted: #2a2a30;
+  --muted-foreground: #a8a5ad;
+  --accent: #2e2e34;
+  --accent-foreground: #f3f1ef;
+  --destructive: #e05260;
+  --border: #34343b;
+  --input: #3d3d46;
+  --ring: #dc7484;
+  --chart-1: #dc7484;
+  --chart-2: #f3f1ef;
+  --chart-3: #c8202f;
+  --chart-4: #a8a5ad;
+  --chart-5: #34343b;
+  --sidebar: #1b1b1f;
+  --sidebar-foreground: #f3f1ef;
+  --sidebar-primary: #dc7484;
+  --sidebar-primary-foreground: #26262b;
+  --sidebar-accent: #2a2a30;
+  --sidebar-accent-foreground: #f3f1ef;
+  --sidebar-border: #2e2e34;
+  --sidebar-ring: #dc7484;
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.2);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.25);
+  --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.3);
+  --shadow-md: 0 2px 6px -1px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 4px 12px -2px rgb(0 0 0 / 0.4);
+  --shadow-xl: 0 8px 20px -4px rgb(0 0 0 / 0.45);
+  --shadow-2xl: 0 12px 28px -6px rgb(0 0 0 / 0.5);
+}

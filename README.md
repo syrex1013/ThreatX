@@ -263,9 +263,9 @@ A quick tour of the console. Click any panel to open the full-size image.
   - Press **Stop** when done. Everything stays in your local traffic store.
 
   </details>
-- **Opt-in shared browser with live view and take-over** (Function → Browser): disabled by default
-  (each agent run launches its own private headless browser). Opt in with `-shared-browser` or
-  `ARTEX_SHARED_BROWSER=true` to view the browser live and intervene on CAPTCHAs, email/SMS codes, 2FA,
+- **Shared browser with live view and take-over** (Function → Browser): enabled by default
+  (disable with `-shared-browser=false` or `ARTEX_SHARED_BROWSER=false` to give each agent run its own
+  private headless browser). View the browser live and intervene on CAPTCHAs, email/SMS codes, 2FA,
   or logins. No anti-bot stealth flags (`AutomationControlled` or `HeadlessChrome` user-agent rewriting)
   are applied: when a human verification challenge appears, acting tools are refused and the agent hands
   off via `ask_operator`; press **Take over**, complete it in the view, and **Hand back** so the agent

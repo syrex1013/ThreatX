@@ -94,7 +94,7 @@ function resolutionLabel(r: TaskLLMResolution): string {
 const PAGE = 200; // history page size
 const SYSTEM_SCAN_PAGE = 500; // generic activity pages scanned to recover sparse system audit events
 const MAX_KEEP = 4000; // per-session in-memory cap; older pages re-fetched on scroll-up
-const STREAM_WINDOW_MS = 5000; // "live" = activity seen within this window
+const STREAM_WINDOW_MS = 15000; // "live" = activity seen within this window
 const MAX_WORKER_MESSAGE_CHARS = 4000;
 
 function newWorkerMessageRequestID(): string {
@@ -808,7 +808,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           // Polling is best-effort; the next interval retries automatically.
         });
     void load();
-    const stopPolling = setVisibleInterval(load, 5000);
+    const stopPolling = setVisibleInterval(load, 2000);
     return () => {
       alive = false;
       stopPolling();
@@ -869,7 +869,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           // Polling is best-effort; the next interval retries automatically.
         });
     void load();
-    const stopPolling = setVisibleInterval(load, 5000);
+    const stopPolling = setVisibleInterval(load, 2000);
     return () => {
       alive = false;
       stopPolling();
@@ -1060,6 +1060,39 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
     };
   }, [taskId, patchStore]);
 
+  // Preload the planner session history on open. The boot snapshot cursor may
+  // already include round-0 goal decomposition, so SSE alone would not surface
+  // the planner's live row/transcript until its next event.
+  React.useEffect(() => {
+    let alive = true;
+    const timer = setTimeout(() => {
+      void api
+        .activityHistory(taskId, "plan", 0, PAGE)
+        .then((r) => {
+          if (!alive || !r.items.length) return;
+          patchStore("plan", (s) => {
+            const items = s.loaded ? mergeBySeq(r.items, s.items) : r.items;
+            const latest = r.items[r.items.length - 1]?.ts ?? "";
+            const lastTs = s.lastTs && s.lastTs > latest ? s.lastTs : latest;
+            return {
+              ...s,
+              items,
+              lastTs,
+              loaded: true,
+              loading: false,
+              hasMore: s.hasMore || r.hasMore,
+              earliestSeq: s.earliestSeq || (items[0]?.seq ?? 0),
+            };
+          });
+        })
+        .catch(() => undefined);
+    }, 250);
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [taskId, patchStore]);
+
   React.useEffect(() => {
     let active = true;
     const load = () =>
@@ -1072,7 +1105,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           // The next poll retries; Worker controls and transcripts remain available.
         });
     void load();
-    const stopPolling = setVisibleInterval(load, 5000);
+    const stopPolling = setVisibleInterval(load, 2000);
     return () => {
       active = false;
       stopPolling();
@@ -1112,7 +1145,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           // Polling is best-effort; the next interval retries automatically.
         });
     void load();
-    const stopPolling = setVisibleInterval(load, 5000);
+    const stopPolling = setVisibleInterval(load, 2000);
     return () => {
       active = false;
       stopPolling();
