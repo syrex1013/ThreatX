@@ -2729,6 +2729,18 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (m === "PUT") return { ...b, configured: true };
     if (m === "DELETE") return { cleared: true };
   }
+  if (seg[0] === "tasks" && seg[2] === "advanced") {
+    if (seg[3] === "chains") return { task_id: Number(seg[1]) || 1, findings: 0, chains: [] };
+    if (seg[3] === "surface-schema")
+      return {
+        schema: { openapi: "3.0.3", info: { title: "Demo schema", version: "1.0.0" }, paths: {} },
+        records_used: 0,
+      };
+    if (seg[3] === "probe") return { demo: true, note: "mock probe result" };
+  }
+  if (path === "/swarm/status" && m === "GET") return { nodes: [], assignments: [], schedules: [], due: [] };
+  if (path === "/swarm/schedules" && m === "POST") return { id: "sched-demo", ...b, enabled: true, runs: 0 };
+  if (seg[0] === "swarm" && seg[1] === "schedules" && m === "DELETE") return { deleted: true };
   if (seg[0] === "tasks" && seg[2] === "browser-capture") {
     if (m === "POST")
       return seg[3] === "start"

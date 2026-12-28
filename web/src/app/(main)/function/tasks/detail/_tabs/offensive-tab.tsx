@@ -42,6 +42,21 @@ export function OffensiveTab({ taskId }: { taskId: string }) {
   const [egressJump, setEgressJump] = React.useState("");
   const [egressMode, setEgressMode] = React.useState("proxy");
   const [egressSaving, setEgressSaving] = React.useState(false);
+  const [chains, setChains] = React.useState<any[] | null>(null);
+  const [chainsBusy, setChainsBusy] = React.useState(false);
+  const [schema, setSchema] = React.useState<any>(null);
+  const [schemaHost, setSchemaHost] = React.useState("");
+  const [schemaBusy, setSchemaBusy] = React.useState(false);
+  const [probeKind, setProbeKind] = React.useState("graphql");
+  const [probeUrl, setProbeUrl] = React.useState("");
+  const [probeOptions, setProbeOptions] = React.useState("{}");
+  const [probeResult, setProbeResult] = React.useState<any>(null);
+  const [probeBusy, setProbeBusy] = React.useState(false);
+  const [swarm, setSwarm] = React.useState<any>(null);
+  const [swarmBusy, setSwarmBusy] = React.useState(false);
+  const [scheduleName, setScheduleName] = React.useState("");
+  const [scheduleTargets, setScheduleTargets] = React.useState("");
+  const [scheduleInterval, setScheduleInterval] = React.useState("3600");
   const [oob, setOob] = React.useState<unknown[] | null>(null);
   const [states, setStates] = React.useState<unknown[] | null>(null);
   const [domains, setDomains] = React.useState<unknown[] | null>(null);
@@ -144,6 +159,80 @@ export function OffensiveTab({ taskId }: { taskId: string }) {
     try {
       await api.stopBrowserCapture(taskId);
       setCaptureAddr("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function buildChains() {
+    setChainsBusy(true);
+    try {
+      const res = await api.advancedChains(taskId);
+      setChains(res.chains || []);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setChainsBusy(false);
+    }
+  }
+
+  async function inferSchema() {
+    setSchemaBusy(true);
+    try {
+      const res = await api.advancedSurfaceSchema(taskId, schemaHost);
+      setSchema(res);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSchemaBusy(false);
+    }
+  }
+
+  async function runAdvancedProbe() {
+    setProbeBusy(true);
+    try {
+      let opts: unknown = {};
+      if (probeOptions.trim()) opts = JSON.parse(probeOptions);
+      const res = await api.advancedProbe(taskId, { kind: probeKind, url: probeUrl, options: opts });
+      setProbeResult(res);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setProbeBusy(false);
+    }
+  }
+
+  async function loadSwarm() {
+    setSwarmBusy(true);
+    try {
+      setSwarm(await api.swarmStatus());
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setSwarmBusy(false);
+    }
+  }
+
+  async function addSchedule() {
+    const targets = scheduleTargets
+      .split(/[\n,]+/)
+      .map((x) => x.trim())
+      .filter(Boolean);
+    if (!scheduleName.trim() || targets.length === 0) return;
+    try {
+      await api.addSwarmSchedule({
+        name: scheduleName.trim(),
+        targets,
+        interval_seconds: Math.max(30, Number(scheduleInterval) || 3600),
+        enabled: true,
+      });
+      setScheduleName("");
+      setScheduleTargets("");
+      await loadSwarm();
     } catch (e) {
       setError((e as Error).message);
     }
@@ -253,6 +342,170 @@ export function OffensiveTab({ taskId }: { taskId: string }) {
               {t("Clear")}
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("Exploit chain plan")}</CardTitle>
+          <CardDescription>
+            {t("Build executable exploit chains from this task's confirmed findings and validate next-step probes.")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <Button size="sm" disabled={chainsBusy} onClick={() => void buildChains()}>
+              {chainsBusy ? t("Building…") : t("Build chain plan")}
+            </Button>
+            {chains ? <Badge variant="secondary">{t("{count} chains", { count: chains.length })}</Badge> : null}
+          </div>
+          {chains && chains.length > 0 ? <JsonList items={chains} empty={t("No chains synthesized")} /> : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("Traffic surface schema")}</CardTitle>
+          <CardDescription>
+            {t(
+              "Infer an OpenAPI-style schema from recorded traffic and spot undocumented endpoints and shadow parameters.",
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Input
+              className="max-w-xs"
+              placeholder={t("Host filter (optional)")}
+              value={schemaHost}
+              onChange={(e) => setSchemaHost(e.target.value)}
+            />
+            <Button size="sm" disabled={schemaBusy} onClick={() => void inferSchema()}>
+              {schemaBusy ? t("Inferring…") : t("Infer schema")}
+            </Button>
+            {schema ? (
+              <Badge variant="secondary">{t("{count} records", { count: schema.records_used ?? 0 })}</Badge>
+            ) : null}
+          </div>
+          {schema ? (
+            <pre className="max-h-64 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-[11px]">
+              {JSON.stringify(schema.schema ?? schema, null, 2)}
+            </pre>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("Advanced offensive probes")}</CardTitle>
+          <CardDescription>
+            {t(
+              "Run GraphQL, WebSocket, HTTP/2, gRPC-Web, AI/LLM red-team, MCP, cloud, identity and Web3 probes against a target.",
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              className="h-8 rounded-md border bg-background px-2 text-xs"
+              value={probeKind}
+              onChange={(e) => setProbeKind(e.target.value)}
+            >
+              {[
+                "graphql",
+                "ws",
+                "http2",
+                "grpc_web",
+                "ai_redteam",
+                "ai_mcp",
+                "cloud_metadata",
+                "cloud_s3",
+                "cloud_iam",
+                "k8s",
+                "identity_jwt",
+                "identity_jwt_accept",
+                "identity_oauth",
+                "identity_oidc",
+                "saml",
+                "web3_storage",
+                "web3_abi",
+              ].map((k) => (
+                <option key={k} value={k}>
+                  {k}
+                </option>
+              ))}
+            </select>
+            <Input
+              className="max-w-md"
+              placeholder={t("Target URL (http://, https://, ws://)")}
+              value={probeUrl}
+              onChange={(e) => setProbeUrl(e.target.value)}
+            />
+            <Button size="sm" disabled={probeBusy} onClick={() => void runAdvancedProbe()}>
+              {probeBusy ? t("Running…") : t("Run probe")}
+            </Button>
+          </div>
+          <textarea
+            className="min-h-16 w-full rounded-md border bg-background p-2 font-mono text-xs"
+            placeholder={t("Options JSON (headers, token, messages, credentials…)")}
+            value={probeOptions}
+            onChange={(e) => setProbeOptions(e.target.value)}
+          />
+          {probeResult ? (
+            <pre className="max-h-64 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-[11px]">
+              {JSON.stringify(probeResult, null, 2)}
+            </pre>
+          ) : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("Swarm & continuous monitoring")}</CardTitle>
+          <CardDescription>
+            {t("Worker-fleet nodes, task leases, scheduled re-scans and new-asset drift triggers.")}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button size="sm" variant="outline" disabled={swarmBusy} onClick={() => void loadSwarm()}>
+              {swarmBusy ? t("Loading…") : t("Refresh swarm status")}
+            </Button>
+            {swarm ? (
+              <>
+                <Badge variant="secondary">{t("{count} nodes", { count: swarm.nodes?.length ?? 0 })}</Badge>
+                <Badge variant="secondary">{t("{count} schedules", { count: swarm.schedules?.length ?? 0 })}</Badge>
+              </>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            <Input
+              className="max-w-xs"
+              placeholder={t("Schedule name")}
+              value={scheduleName}
+              onChange={(e) => setScheduleName(e.target.value)}
+            />
+            <Input
+              className="max-w-xs"
+              placeholder={t("Targets (comma separated)")}
+              value={scheduleTargets}
+              onChange={(e) => setScheduleTargets(e.target.value)}
+            />
+            <Input
+              className="max-w-28"
+              placeholder={t("Interval (s)")}
+              value={scheduleInterval}
+              onChange={(e) => setScheduleInterval(e.target.value)}
+            />
+            <Button size="sm" onClick={() => void addSchedule()}>
+              {t("Add schedule")}
+            </Button>
+          </div>
+          {swarm ? (
+            <pre className="max-h-48 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-[11px]">
+              {JSON.stringify(swarm, null, 2)}
+            </pre>
+          ) : null}
         </CardContent>
       </Card>
 

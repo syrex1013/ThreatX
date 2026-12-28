@@ -395,6 +395,51 @@ export const api = {
   setTaskEgress: (id: string, input: { clash?: string; jump?: string; mode?: string }) =>
     put<{ configured: boolean; mode?: string; proxies?: any[]; jump_hosts?: any[] }>(`/tasks/${id}/egress`, input),
   clearTaskEgress: (id: string) => del<{ cleared: boolean }>(`/tasks/${id}/egress`),
+  advancedChains: (id: string) =>
+    get<{ task_id: number; findings: number; chains: any[] }>(`/tasks/${id}/advanced/chains`),
+  advancedSurfaceSchema: (id: string, host = "") =>
+    get<{ schema: any; records_used: number; host?: string; note?: string }>(
+      `/tasks/${id}/advanced/surface-schema${host ? `?host=${encodeURIComponent(host)}` : ""}`,
+    ),
+  advancedProbe: (
+    id: string,
+    input: { kind: string; url?: string; headers?: Record<string, string>; options?: unknown },
+  ) => post<any>(`/tasks/${id}/advanced/probe`, input),
+  findingReportAssistant: (id: string, platform = "hackerone") =>
+    get<{ finding_id: number; platform: string; markdown: string; redacted_markdown: string; duplicates: any[] }>(
+      `/exploration/findings/${id}/report-assistant?platform=${encodeURIComponent(platform)}`,
+    ),
+  downloadFindingEvidenceBundle: async (id: string) => {
+    const path = `/exploration/findings/${id}/evidence-bundle`;
+    if (MOCK) {
+      const blob = new Blob(["(demo) signed evidence bundle"], { type: "application/zip" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `finding-${id}-evidence-bundle.zip`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      return;
+    }
+    const token = getToken();
+    const r = await fetch(`/api${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    if (!r.ok) throw new ApiError(`GET ${path}: ${r.status}`, r.status);
+    const blob = await r.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `finding-${id}-evidence-bundle.zip`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  },
+  swarmStatus: () => get<{ nodes: any[]; assignments: any[]; schedules: any[]; due: any[] }>("/swarm/status"),
+  addSwarmSchedule: (input: { name: string; targets: string[]; interval_seconds: number; enabled?: boolean }) =>
+    post<any>("/swarm/schedules", { ...input, enabled: input.enabled ?? true }),
+  deleteSwarmSchedule: (id: string) => del<{ deleted: boolean }>(`/swarm/schedules/${id}`),
   taskOOB: (id: string) => get<{ callbacks: any[] }>(`/tasks/${id}/oob`).then((r) => arr(r.callbacks)),
   taskAttackState: (id: string) => get<{ states: any[] }>(`/tasks/${id}/attack-state`).then((r) => arr(r.states)),
   taskCoverageDomains: (id: string) =>

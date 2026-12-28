@@ -48,8 +48,8 @@ const maxRawTotal = 256 << 10
 // against a baseline. Each case differs from the baseline only in framing, so a
 // differing response is a framing disagreement rather than new content.
 type desyncCase struct {
-	label   string
-	headers []string // replaces Content-Length/Transfer-Encoding in the baseline
+	label     string
+	headers   []string // replaces Content-Length/Transfer-Encoding in the baseline
 	ambiguous bool
 }
 
@@ -262,9 +262,9 @@ type Differential struct {
 	// to the baseline after normalization. A reflection of the payload with an
 	// unchanged status is listed as "reflected" instead, because echoed input is
 	// not a bypass.
-	Differing  []string `json:"differing"`
-	Reflected  []string `json:"reflected"`
-	Note       string   `json:"note"`
+	Differing []string `json:"differing"`
+	Reflected []string `json:"reflected"`
+	Note      string   `json:"note"`
 }
 
 // wafMutations are the payloads a WAF differential sends. Each is a classic

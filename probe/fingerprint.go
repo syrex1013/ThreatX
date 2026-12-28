@@ -29,7 +29,7 @@ type Observation struct {
 // Match is one positive detection with the concrete markers that produced it,
 // so a report can cite evidence instead of a bare label.
 type Match struct {
-	Kind       string   `json:"kind"`       // waf | honeypot
+	Kind       string   `json:"kind"` // waf | honeypot
 	Vendor     string   `json:"vendor"`
 	Confidence string   `json:"confidence"` // high | medium
 	Evidence   []string `json:"evidence"`

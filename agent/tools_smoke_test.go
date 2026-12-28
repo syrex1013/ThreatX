@@ -84,7 +84,7 @@ func TestEveryToolCatalogWiring(t *testing.T) {
 		"oob_probe", "fingerprint_response", "attack_state", "failed_angles",
 		"coverage_domains", "credential_matrix", "c2_lab", "postex_toolchain",
 		"fofa_query", "apk_analyze", "wechat_pipeline", "vulndb_lookup",
-		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate",
+		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema",
 	}
 	for _, key := range newTools {
 		for _, agentKey := range []string{"worker", "planner", "mainagent"} {
@@ -132,6 +132,16 @@ func TestSafeToolHandlers(t *testing.T) {
 		{"sast_audit", `{"action":"trace","content":"x := r.URL.Query().Get(\"id\")\ndb.Query(x)","source":"r\\.URL","sink":"db\\.Query"}`},
 		{"sast_audit", `{"action":"scan_local","path":"` + dir + `"}`},
 		{"browser_capture", `{"action":"status"}`},
+		{"chain_plan", `{"action":"plan","findings":[]}`},
+		{"nuclei_scan", `{"action":"list"}`},
+		{"diff_finding", `{"before":{"status":200,"body":"a"},"after":{"status":200,"body":"b"}}`},
+		{"identity_audit", `{"action":"jwt","token":"eyJhbGciOiJub25lIn0.eyJzdWIiOiIxIn0."}`},
+		{"web3_invariant", `{"action":"abi_audit","abi":"[{\"type\":\"function\",\"name\":\"initialize\"}]"}`},
+		{"adaptive_fetch", `{"action":"stats"}`},
+		{"swarm_control", `{"action":"nodes"}`},
+		{"mobile_deep_audit", `{"action":"frida"}`},
+		{"report_assistant", `{"action":"cvss","vector":"CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"}`},
+		{"surface_schema", `{"action":"infer","records":[]}`},
 		{"egress_plan", `{"clash":"proxies:\n  - name: p1\n    type: http\n    server: 127.0.0.1\n    port: 8080\n    username: u\n    password: s3cret"}`},
 		{"retest_record", `{"finding_id":1,"retest_id":2,"commands":[{"argv":["echo","proof-token"]}]}`},
 	}
