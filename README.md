@@ -1,22 +1,18 @@
 <div align="center">
 
-<h1><img src="docs/branding/readme-banner.svg" width="100%" alt="ThreatX" /></h1>
+<p><img src="docs/branding/readme-banner.svg" width="100%" alt="ThreatX — autonomous penetration testing that keeps its receipts" /></p>
 
 **Autonomous penetration testing that keeps its receipts.**
 
-
-Self-hosted multi-agent offensive security. A planner explores, workers run real tools,
+Self-hosted, multi-agent offensive security. A planner explores, workers run real tools,
 and every finding stays bound to the assets and HTTP traffic that prove it.
 
 [![Release](https://img.shields.io/github/v/release/syrex1013/ThreatX?label=release&color=bb472b)](https://github.com/syrex1013/ThreatX/releases)
 [![License](https://img.shields.io/github/license/syrex1013/ThreatX?color=bb472b)](LICENSE)
-[![CI](https://github.com/syrex1013/ThreatX/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/syrex1013/ThreatX/actions/workflows/ci.yml)
 [![Go](https://img.shields.io/github/go-mod/go-version/syrex1013/ThreatX?color=bb472b)](go.mod)
 [![Discord](https://img.shields.io/badge/Discord-join%20the%20server-5865F2?logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh)
 
-[Quick start](#quick-start) · [Install guide](INSTALL.md) · [Screenshots](#screenshots) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
-
-[![Join us on Discord](https://img.shields.io/badge/JOIN%20US%20ON-DISCORD-5865F2?style=for-the-badge&logo=discord&logoColor=white)](https://discord.gg/VKyvMTcgXh)
+[Quick start](#quick-start) · [Screenshots](#screenshots) · [Feature list](#feature-list) · [How it works](#how-it-works) · [Installation](#installation) · [Configuration](#configuration) · [Security](SECURITY.md)
 
 </div>
 
@@ -24,22 +20,38 @@ and every finding stays bound to the assets and HTTP traffic that prove it.
 
 ThreatX is a self-hosted, LLM-driven penetration testing platform. It is not a chat wrapper around
 a scanner: a planner splits a goal into intents, workers execute them with real tools, and the
-results are written back into **two linked graphs**: one for what you know about the target, one
+results are written back into **two linked graphs** — one for what you know about the target, one
 for how the test is progressing. Every finding can carry the captured request and response that
 justify it, and every autonomous action passes through scope rules, approval gates and budgets.
+
+<div align="center">
+
+<a href="docs/screenshots/dashboard-dark.png" title="Open full screenshot">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/dashboard-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="docs/screenshots/dashboard-light.png">
+    <img src="docs/screenshots/dashboard-dark.png" width="100%" alt="ThreatX operations dashboard showing live tasks, token usage and findings">
+  </picture>
+</a>
+<br>
+<sub><b>Operations overview</b> · task queue, findings, approvals and token usage in one view. The screenshot swaps with your GitHub theme.</sub>
+
+</div>
+
+## Why ThreatX
 
 - **It explores, it doesn't chat.** Goal decomposition, intent dispatch, worker execution and
   write-back form a closed loop that keeps advancing until the goal is proven.
 - **Two graphs, one audit trail.** The shared asset graph says *what exists*; the per-task
   exploration graph says *what was tried, what it produced, and why*. Anchors link the two.
-- **Findings with evidence.** A recording MITM proxy and a browser extension capture real traffic;
+- **Findings with receipts.** A recording MITM proxy and browser capture keep real HTTP exchanges;
   findings, evidence quotes and retests are tied to the exact request/response.
-- **Autonomy with brakes.** Human-in-the-loop approvals, argv-prefix rules, scope/deny gates,
-  token and turn budgets, a target noise governor, and prompt-injection framing on tool output.
+- **Offense that survives the edge.** Race, desync, SSRF, WAF-aware imports, curl_cffi browser
+  fingerprints, OOB correlation and per-task proxy/SSH egress are built in.
+- **Autonomy with brakes.** Human-in-the-loop approvals, argv-prefix rules, scope/deny gates, token
+  and turn budgets, a target noise governor, and prompt-injection framing on tool output.
 - **Self-hosted and model-agnostic.** One Go binary with the Next.js UI embedded, PostgreSQL,
   your own Anthropic/OpenAI-compatible endpoint, or a local Ollama.
-
----
 
 > **Installing ThreatX for the first time?** [INSTALL.md](INSTALL.md) has the three-command Docker
 > setup, the first login with the setup token, and fixes for the most common installation errors.
@@ -64,12 +76,232 @@ docker compose logs artex | grep "Setup token"
 > `docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d --build`. Without it the
 > `artex` container crash-loops on the isolation self-test. See
 > [Docker Desktop on Windows and macOS](#docker-desktop-on-windows-and-macos).
-
+>
 > Multi-arch release images (`linux/amd64`, `linux/arm64`) are published to GitHub Container
 > Registry at `ghcr.io/syrex1013/threatx`, together with the `-runner`, `-worker` and
 > `-egress-proxy` images every tagged release publishes. For pulling the prebuilt image and all
-> other installation paths (script, binaries, source, release archives), see
-> [Installation](#installation).
+> other installation paths, see [Installation](#installation).
+
+## Screenshots
+
+A quick tour of the console. Click any panel to open the full-size image.
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/tasks-dark.png"><img src="docs/screenshots/tasks-dark.png" alt="Tasks list" width="100%"></a>
+      <br><sub><b>Tasks</b> · goal progress, findings by severity, in-flight workers and task controls</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/offense-dark.png"><img src="docs/screenshots/offense-dark.png" alt="Task Offense tab" width="100%"></a>
+      <br><sub><b>Offense</b> · race/WAF/OOB probes, execution modes, egress proxy routes and capture controls</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/finding-detail-dark.png"><img src="docs/screenshots/finding-detail-dark.png" alt="Finding detail with evidence and retest" width="100%"></a>
+      <br><sub><b>Finding detail</b> · severity, proof, retest controls and linked evidence</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/traffic-dark.png"><img src="docs/screenshots/traffic-dark.png" alt="Traffic capture" width="100%"></a>
+      <br><sub><b>Traffic</b> · recorded HTTP exchanges with request/response evidence and replay</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/graph-dark.png"><img src="docs/screenshots/graph-dark.png" alt="Exploration graph" width="100%"></a>
+      <br><sub><b>Exploration graph</b> · goal → intent → fact → finding lineage with anchors to assets</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/coverage-dark.png"><img src="docs/screenshots/coverage-dark.png" alt="Asset coverage graph" width="100%"></a>
+      <br><sub><b>Asset coverage</b> · tested vs untested in-scope assets, linked to intents and findings</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/sessions-dark.png"><img src="docs/screenshots/sessions-dark.png" alt="Task sessions and tool calls" width="100%"></a>
+      <br><sub><b>Sessions</b> · every worker intent, tool call, stdout and spend per turn</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/chat-dark.png"><img src="docs/screenshots/chat-dark.png" alt="Human-in-the-loop chat" width="100%"></a>
+      <br><sub><b>Chat</b> · steer a run, answer questions and review findings without stopping the loop</sub>
+    </td>
+  </tr>
+</table>
+
+<details>
+<summary>More screenshots (findings, tools, assets, agents)</summary>
+
+<table>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/findings-dark.png"><img src="docs/screenshots/findings-dark.png" alt="Findings table" width="100%"></a>
+      <br><sub><b>Findings</b> · triage table with severity, status, task context and evidence</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/tools-dark.png"><img src="docs/screenshots/tools-dark.png" alt="Tools catalog" width="100%"></a>
+      <br><sub><b>Tools</b> · built-in offensive and platform tools available to agents</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/assets-dark.png"><img src="docs/screenshots/assets-dark.png" alt="Assets table" width="100%"></a>
+      <br><sub><b>Assets</b> · company-scoped domains, subdomains, services and endpoints</sub>
+    </td>
+    <td width="50%" align="center">
+      <a href="docs/screenshots/agents-dark.png"><img src="docs/screenshots/agents-dark.png" alt="Agent management" width="100%"></a>
+      <br><sub><b>Agents</b> · planner, worker, verifier and retester configuration</sub>
+    </td>
+  </tr>
+</table>
+
+</details>
+
+## Feature list
+
+### Offensive toolkit
+
+- **Race, raw-wire and bypass primitives.** Synchronized multi-round RaceHTTP, compiled
+  `cmd/artex-probes` helpers (`race`, `desync_probe`, `waf_differential`), bounded WAF/Cloudflare
+  bypass payload variants, HTTP login checks, 16-target SSRF probing, directory, CIDR and TCP
+  probes, OOB correlation and response fingerprinting.
+- **WAF-aware egress and impersonation.** `egress_plan` validates and persists a per-task
+  Clash/mihomo proxy pool or SSH jump chain; a loopback gate proxy preflights every target through
+  the scope gate and routes probe, raw-wire and browser traffic through it (fail-closed when the
+  pool is exhausted). `http_impersonate` uses curl_cffi with real browser TLS/HTTP2 fingerprints
+  (Chrome/Firefox/Safari/Edge/Tor profiles) through the same scope-gated egress path.
+- **Browser capture for agents.** `browser_capture` starts/stops the task browser capture proxy
+  and records its binding; captured exchanges land in the same traffic store as the extension and
+  recording proxy. The task Offense tab exposes egress route management and capture controls.
+- **Post-exploitation and recon labs.** C2 lab listeners/implants/tasks, post-exploitation
+  toolchain helpers, FOFA asset search, APK analysis, WeChat pipeline helpers, a CISA KEV-backed
+  vulnerability lookup, 15 protocol adapters and a surface-toolchain map.
+- **Static and recording checks.** A YAML-rule SAST audit engine (57 rules), retest evidence
+  recordings with isolated replay, and a pre-worker honeypot/deception gate that warns workers when
+  anchored assets look like decoys.
+
+### Evidence, not chat logs
+
+- **Recording MITM proxy** (`:8788`) with a generated CA: every Bash/HTTP tool call is traced, and
+  request/response evidence can be bound to a finding.
+- **Browser extension** (`extension/`) for authenticated targets: log in once (captcha, email OTP,
+  2FA included), capture the session, and the requests/responses land in the same traffic store.
+
+  <details>
+  <summary>Using the traffic capture extension</summary>
+
+  - Load the unpacked extension from `extension/` (Chrome/Edge: Developer Mode → Load unpacked);
+  - In the popup, set your ThreatX URL and token, then press **Start capture** on the tab you are
+    browsing;
+  - Use the site normally; text requests/responses are batched to `POST /api/traffic/ingest`
+    (authenticated). Binary bodies (images, fonts) are skipped, bodies are truncated at 256 KiB,
+    batches are capped at 50 entries;
+  - Press **Stop** when done. Everything stays in your local traffic store.
+
+  </details>
+- **Opt-in shared browser with live view and take-over** (Function → Browser): disabled by default
+  (each agent run launches its own private headless browser). Opt in with `-shared-browser` or
+  `ARTEX_SHARED_BROWSER=true` to view the browser live and intervene on CAPTCHAs, email/SMS codes, 2FA,
+  or logins. No anti-bot stealth flags (`AutomationControlled` or `HeadlessChrome` user-agent rewriting)
+  are applied: when a human verification challenge appears, acting tools are refused and the agent hands
+  off via `ask_operator`; press **Take over**, complete it in the view, and **Hand back** so the agent
+  continues in the same tab (an idle operator lock or `ask_operator` hold expires automatically after
+  `-shared-browser-lock-timeout` / `ARTEX_SHARED_BROWSER_LOCK_TIMEOUT`, default `15m`). Profiles are
+  isolated per task or chat session under `<data>/browser-profiles/<scope>`, CDP is isolated over
+  `--remote-debugging-pipe` (Unix) behind a per-run token-authenticated server proxy so agent `Bash`
+  cannot drive Chromium directly, and traffic capture trusts only ThreatX's recording CA SPKI pin rather
+  than disabling certificate verification. Residual risk: because Playwright MCP runs under the same
+  executor UID as agent `Bash`, the per-run token in Playwright MCP's `--cdp-endpoint` argv is readable
+  by same-UID agent processes while the run is active; the token is revoked immediately when the run
+  ends, Chromium binds no TCP port on Unix, and the server CDP proxy enforces the operator hold and
+  active lease on every HTTP request and WebSocket message so operator take-over cannot be bypassed.
+- **Verified findings**: findings carry a POE level, a verification status and a note; a finding is
+  `verified` only when a bound proof/response and verbatim evidence quotes support it. Gzip/deflate
+  bodies are decoded before the quote check. The findings table supports bulk status updates, and
+  the report and export show each finding's proof strength next to its status.
+- **Traffic replay**: open a captured exchange and replay the recorded request (method, URL,
+  headers and stored body) from the traffic detail; replay stays disabled while only the body
+  preview is loaded.
+- **Vulnerability retest loop**: a dedicated `retester` agent re-runs a finding with optional fixed
+  version/conditions, records `Still reproducible / Fixed / Cannot confirm`, and can move the
+  finding to `Fixed` automatically. Original evidence and reports are preserved.
+- **Reports and exports**: findings, evidence and task archives, with traffic snapshots kept
+  encrypted at rest.
+
+### Control without slowing down
+
+- **Interception gate**: every tool call can require human approval, with rules by `string`,
+  `regex` or **argv prefix**. An argv rule is a JSON array of 1 to 8 tokens (Bash only, for
+  example `["git","push"]`); it matches only a single simple command whose parsed prefix equals
+  the pattern exactly. Pipes, lists, redirections, prefix assignments, subshells, background jobs,
+  wrapper programs and command/parameter substitutions do not match; flags are ignored by
+  construction (`["git","push"]` covers `git push --force`, but `git -C /repo push` matches
+  nothing). Each approval records who decided: `human`, `rule`, `model` or `system`.
+- **Scope and target gate**: scope rows define the coverage denominator; assets outside the
+  declared scope are not explored. The target gate refuses destinations that were not approved
+  (enabled by default for scoped tasks; explicit opt-out is available).
+- **Budgets**: `ARTEX_TASK_BUDGET_TOKENS` / `ARTEX_TASK_BUDGET_TURNS` cap a whole task (planner and
+  workers); `ARTEX_INTENT_BUDGET_TOKENS` / `ARTEX_INTENT_BUDGET_TURNS` cap one worker run. Near the
+  limit the task enters a forced wrap-up; a worker is not started when the remaining budget cannot
+  cover it. A normal planner round is only started when the remaining budget covers the planner
+  estimate and the next worker; past the task budget plus the reserve the final goal judgment is
+  skipped, so an over-budget task cannot spend more. Spend already in `llm_usage` is restored
+  after a restart. A task that is already inside
+  the wrap-up reserve only has that reserve left, so the revived run wraps up instead of starting
+  another worker. The per-worker cost estimate starts again from the defaults (50,000 tokens and
+  10 turns) until a worker finishes in this process.
+- **Noise governor**: `ARTEX_NOISE_PROFILE=quiet|balanced|aggressive` paces requests ARTEX sends to
+  targets (per-host rate, burst, in-flight limit, jitter, backoff on 429/503, short GET caching).
+  With a profile set, agents also receive low-and-slow flags for the installed scanners.
+- **Untrusted-output boundary (on by default)**: tool results are framed between nonce-tagged
+  markers so the model treats them as data, not instructions. Disable with
+  `ARTEX_UNTRUSTED_BOUNDARY=0`.
+
+### Assets and coverage
+
+- **Coverage ledger and force-directed coverage graph**: in-scope assets are highlighted as tested
+  or untested, with linked intents, facts and findings per node.
+- **Company-scoped asset graph**: shared across tasks, deduplicated by the program, with
+  domain → subdomain → service → endpoint containment.
+- **ScopeSentry sync**: pull asset data from a
+  [ScopeSentry](https://github.com/Autumn-27/ScopeSentry) instance by project or task, merged by
+  company scope into the asset graph for agents to explore.
+
+  <details>
+  <summary>Syncing from ScopeSentry</summary>
+
+  - On the **Asset Sync** page, enter the ScopeSentry address and API key;
+  - Choose the targets and asset types by **project** or **task** (domains / subdomains / IPs /
+    ports / sites / endpoints…);
+  - Import: rows are merged by company asset scope and become part of the asset graph.
+
+  </details>
+- **Task categories, templates, relations and archives** for repeatable engagements.
+
+### Platform
+
+- **LLM profiles with failover**: Anthropic, OpenAI, OpenAI-compatible relays and keyless Ollama;
+  multiple profiles per task with automatic failover.
+- **Token accounting**: per-task and per-session usage, cache reads/writes, and an LLM record view
+  for every call.
+- **MCP servers, skills, memory and a workspace**: extend the agent with remote tools and reusable
+  prompt/playbook material.
+- **Optional Ghidra static analysis**: a self-hosted sidecar gives the agent `ghidra_*` tools to
+  decompile functions, extract strings and rank attack surface in native binaries; see
+  [`docs/ghidra.md`](docs/ghidra.md).
+- **Web search**: the agent's search tool uses Brave, Tavily or the opt-in Keenable backend,
+  configured in **System → Settings** with the key encrypted at rest; search can also egress
+  through its own proxy.
+- **A2A interoperability**: JSON-RPC A2A endpoint, discovery card and `a2a_send` tool let ThreatX
+  exchange work with other A2A agents.
+- **Independent finding verifier**: a seeded verifier re-checks findings and records
+  `verified`, `false_positive`, `inconclusive` or `blocked` receipts.
+- **Container sandbox by default**: agent commands run in disposable per-task worker containers
+  through `artex-runner` with an egress allowlist; `ARTEX_SANDBOX=off` is the explicit local mode.
+- **Multi-provider worker rotation**: ordered LLM profile chains with per-intent rotation and
+  failover. See [Multi-provider workers](#multi-provider-workers) for the exact semantics.
+- **Single binary**: the Next.js UI is embedded with `go:embed`; PostgreSQL is the only external
+  dependency.
 
 ---
 
@@ -97,37 +329,6 @@ does not reset it; the profile order and switch remain persisted.
 
 The task creation and `PUT /api/tasks/{id}/llm` APIs accept `llm_rotate: true` alongside
 the ordered `llm_profile_ids`. Omitting `llm_rotate` on an update preserves its value.
-
-## Screenshots
-
-| Tasks | Findings |
-| :---: | :---: |
-| ![Tasks](screenshots/tasks.png) | ![Findings](screenshots/findings.png) |
-
-| Task execution: sessions and tool calls | Exploration graph |
-| :---: | :---: |
-| ![Execution](screenshots/sessions.png) | ![Exploration graph](screenshots/graph.png) |
-
-| Asset coverage graph | Traffic recording |
-| :---: | :---: |
-| ![Asset coverage graph](screenshots/assets_test.png) | ![Traffic](screenshots/traffic.png) |
-
-| Human-in-the-loop chat | Interception approvals |
-| :---: | :---: |
-| ![Chat](screenshots/chat.png) | ![Interception](screenshots/intercept.png) |
-
-<details>
-<summary>More screenshots (assets, agents, LLM, logs)</summary>
-
-| Assets | Agent management |
-| :---: | :---: |
-| ![Assets](screenshots/assets.png) | ![Agent](screenshots/agents.png) |
-
-| LLM configuration | Backend logs |
-| :---: | :---: |
-| ![LLM](screenshots/llm.png) | ![Logs](screenshots/logs.png) |
-
-</details>
 
 ---
 
@@ -218,125 +419,6 @@ Workers can also **search each other's execution traces** (`search_all_worker_tr
 `list_worker_traces`, `get_worker_trace`). Observations that never became formal facts (an error
 message, a response snippet, a hidden parameter) are still reusable by the next worker, while each
 worker remains confined to the intent it claimed.
-
----
-
-## Features
-
-### Evidence, not chat logs
-
-- **Recording MITM proxy** (`:8788`) with a generated CA: every Bash/HTTP tool call is traced, and
-  request/response evidence can be bound to a finding.
-- **Browser extension** (`extension/`) for authenticated targets: log in once (captcha, email OTP,
-  2FA included), capture the session, and the requests/responses land in the same traffic store.
-
-  <details>
-  <summary>Using the traffic capture extension</summary>
-
-  - Load the unpacked extension from `extension/` (Chrome/Edge: Developer Mode → Load unpacked);
-  - In the popup, set your ThreatX URL and token, then press **Start capture** on the tab you are
-    browsing;
-  - Use the site normally; text requests/responses are batched to `POST /api/traffic/ingest`
-    (authenticated). Binary bodies (images, fonts) are skipped, bodies are truncated at 256 KiB,
-    batches are capped at 50 entries;
-  - Press **Stop** when done. Everything stays in your local traffic store.
-
-  </details>
-- **Opt-in shared browser with live view and take-over** (Function → Browser): disabled by default
-  (each agent run launches its own private headless browser). Opt in with `-shared-browser` or
-  `ARTEX_SHARED_BROWSER=true` to view the browser live and intervene on CAPTCHAs, email/SMS codes, 2FA,
-  or logins. No anti-bot stealth flags (`AutomationControlled` or `HeadlessChrome` user-agent rewriting)
-  are applied: when a human verification challenge appears, acting tools are refused and the agent hands
-  off via `ask_operator`; press **Take over**, complete it in the view, and **Hand back** so the agent
-  continues in the same tab (an idle operator lock or `ask_operator` hold expires automatically after
-  `-shared-browser-lock-timeout` / `ARTEX_SHARED_BROWSER_LOCK_TIMEOUT`, default `15m`). Profiles are
-  isolated per task or chat session under `<data>/browser-profiles/<scope>`, CDP is isolated over
-  `--remote-debugging-pipe` (Unix) behind a per-run token-authenticated server proxy so agent `Bash`
-  cannot drive Chromium directly, and traffic capture trusts only ThreatX's recording CA SPKI pin rather
-  than disabling certificate verification. Residual risk: because Playwright MCP runs under the same
-  executor UID as agent `Bash`, the per-run token in Playwright MCP's `--cdp-endpoint` argv is readable
-  by same-UID agent processes while the run is active; the token is revoked immediately when the run
-  ends, Chromium binds no TCP port on Unix, and the server CDP proxy enforces the operator hold and
-  active lease on every HTTP request and WebSocket message so operator take-over cannot be bypassed.
-- **Verified findings**: findings carry a POE level, a verification status and a note; a finding is
-  `verified` only when a bound proof/response and verbatim evidence quotes support it. Gzip/deflate
-  bodies are decoded before the quote check. The findings table supports bulk status updates, and
-  the report and export show each finding's proof strength next to its status.
-- **Traffic replay**: open a captured exchange and replay the recorded request (method, URL,
-  headers and stored body) from the traffic detail; replay stays disabled while only the body
-  preview is loaded.
-- **Vulnerability retest loop**: a dedicated `retester` agent re-runs a finding with optional fixed
-  version/conditions, records `Still reproducible / Fixed / Cannot confirm`, and can move the
-  finding to `Fixed` automatically. Original evidence and reports are preserved.
-- **Reports and exports**: findings, evidence and task archives, with traffic snapshots kept
-  encrypted at rest.
-
-### Control without slowing down
-
-- **Interception gate**: every tool call can require human approval, with rules by `string`,
-  `regex` or **argv prefix**. An argv rule is a JSON array of 1 to 8 tokens (Bash only, for
-  example `["git","push"]`); it matches only a single simple command whose parsed prefix equals
-  the pattern exactly. Pipes, lists, redirections, prefix assignments, subshells, background jobs,
-  wrapper programs and command/parameter substitutions do not match; flags are ignored by
-  construction (`["git","push"]` covers `git push --force`, but `git -C /repo push` matches
-  nothing). Each approval records who decided: `human`, `rule`, `model` or `system`.
-- **Scope and target gate**: scope rows define the coverage denominator; assets outside the
-  declared scope are not explored. The target gate (off by default, API-only) can refuse
-  destinations that were not approved.
-- **Budgets**: `ARTEX_TASK_BUDGET_TOKENS` / `ARTEX_TASK_BUDGET_TURNS` cap a whole task (planner and
-  workers); `ARTEX_INTENT_BUDGET_TOKENS` / `ARTEX_INTENT_BUDGET_TURNS` cap one worker run. Near the
-  limit the task enters a forced wrap-up; a worker is not started when the remaining budget cannot
-  cover it. A normal planner round is only started when the remaining budget covers the planner
-  estimate and the next worker; past the task budget plus the reserve the final goal judgment is
-  skipped, so an over-budget task cannot spend more. Spend already in `llm_usage` is restored
-  after a restart. A task that is already inside
-  the wrap-up reserve only has that reserve left, so the revived run wraps up instead of starting
-  another worker. The per-worker cost estimate starts again from the defaults (50,000 tokens and
-  10 turns) until a worker finishes in this process.
-- **Noise governor**: `ARTEX_NOISE_PROFILE=quiet|balanced|aggressive` paces requests ARTEX sends to
-  targets (per-host rate, burst, in-flight limit, jitter, backoff on 429/503, short GET caching).
-  With a profile set, agents also receive low-and-slow flags for the installed scanners.
-- **Untrusted-output boundary (on by default)**: tool results are framed between nonce-tagged
-  markers so the model treats them as data, not instructions. Disable with
-  `ARTEX_UNTRUSTED_BOUNDARY=0`.
-
-### Assets and coverage
-
-- **Coverage ledger and force-directed coverage graph**: in-scope assets are highlighted as tested
-  or untested, with linked intents, facts and findings per node.
-- **Company-scoped asset graph**: shared across tasks, deduplicated by the program, with
-  domain → subdomain → service → endpoint containment.
-- **ScopeSentry sync**: pull asset data from a
-  [ScopeSentry](https://github.com/Autumn-27/ScopeSentry) instance by project or task, merged by
-  company scope into the asset graph for agents to explore.
-
-  <details>
-  <summary>Syncing from ScopeSentry</summary>
-
-  - On the **Asset Sync** page, enter the ScopeSentry address and API key;
-  - Choose the targets and asset types by **project** or **task** (domains / subdomains / IPs /
-    ports / sites / endpoints…);
-  - Import: rows are merged by company asset scope and become part of the asset graph.
-
-  </details>
-- **Task categories, templates, relations and archives** for repeatable engagements.
-
-### Platform
-
-- **LLM profiles with failover**: Anthropic, OpenAI, OpenAI-compatible relays and keyless Ollama;
-  multiple profiles per task with automatic failover.
-- **Token accounting**: per-task and per-session usage, cache reads/writes, and an LLM record view
-  for every call.
-- **MCP servers, skills, memory and a workspace**: extend the agent with remote tools and reusable
-  prompt/playbook material.
-- **Optional Ghidra static analysis**: a self-hosted sidecar gives the agent `ghidra_*` tools to
-  decompile functions, extract strings and rank attack surface in native binaries; see
-  [`docs/ghidra.md`](docs/ghidra.md).
-- **Web search**: the agent's search tool uses Brave, Tavily or the opt-in Keenable backend,
-  configured in **System → Settings** with the key encrypted at rest; search can also egress
-  through its own proxy.
-- **Single binary**: the Next.js UI is embedded with `go:embed`; PostgreSQL is the only external
-  dependency.
 
 ---
 
