@@ -1,0 +1,5 @@
+id: ssrf-node-axios
+severity: high
+language: javascript
+message: "axios request with dynamic URL"
+pattern: 'axios\.(get|post)\(.*req\.'

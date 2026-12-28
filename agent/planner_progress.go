@@ -198,6 +198,20 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	if saveErr != nil {
 		return false, reason, errors.Join(err, saveErr)
 	}
+	if state == "stalled" {
+		// Dead-end memory: record the stalled approach/reason so the next
+		// planner/worker prompt lists it and avoids repeating it blindly.
+		if as != nil && taskID > 0 {
+			_, _ = as.AddFailedAngle(taskID, "planner", "", "planning round produced no dispatchable work", err.Error())
+		}
+		// Stall escalation is threshold-based and only fires from this persisted
+		// stalled state, never from a transient provider/storage retry.
+		if p.onStalled != nil {
+			if progress, readErr := ts.PlanningProgress(ctx); readErr == nil {
+				_ = p.onStalled(ctx, taskID, err.Error(), progress.Failures)
+			}
+		}
+	}
 	if emit != nil {
 		progress, readErr := ts.PlanningProgress(ctx)
 		if readErr != nil {

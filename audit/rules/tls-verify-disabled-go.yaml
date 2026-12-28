@@ -1,0 +1,5 @@
+id: tls-verify-disabled-go
+severity: medium
+language: go
+message: "InsecureSkipVerify true"
+pattern: 'InsecureSkipVerify:\s*true'

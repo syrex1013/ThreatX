@@ -195,6 +195,12 @@ type TaskCreateOptions struct {
 	// (spawn_task) rather than an authenticated operator, leaving task_scope
 	// approved_by_operator=false (coverage-only) to prevent scope drift.
 	CompanyScopeByAgent bool
+	// TaskMode selects fast_ctf / lean execution (empty = standard behavior).
+	// Persisted in task_execution_modes atomically with the task row.
+	TaskMode string
+	// TaskModeOptions carries fast CTF, direct goal seeding, lean tool whitelist
+	// / output cap and stall-escalation policy for the task.
+	TaskModeOptions TaskModeOptions
 }
 
 // CreateTaskWithOptions creates an exploration, task, direct source relations,
@@ -322,6 +328,17 @@ RETURNING id, status, paused, created_at`, opts.Name, opts.CategoryID, descripti
 	}
 	if err := insertTaskInterceptRules(tx, t.ID, opts.InterceptRules); err != nil {
 		return nil, err
+	}
+	modeName, modeOpts, err := NormalizeTaskModeOptions(opts.TaskMode, opts.TaskModeOptions)
+	if err != nil {
+		return nil, err
+	}
+	if modeName != TaskModeStandard || !modeOpts.IsZero() {
+		// task_execution_modes arrives in migration 0035; older migration tests
+		// create tasks without options and never reach this branch.
+		if err := insertTaskExecutionMode(tx, t.ID, modeName, modeOpts); err != nil {
+			return nil, err
+		}
 	}
 	if len(opts.LLMProfileIDs) == 0 {
 		t.LLMFailoverState = "default"

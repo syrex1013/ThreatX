@@ -193,6 +193,7 @@ func TestA2ARefutedMarksFalsePositive(t *testing.T) {
 	s, fid := newVerifyServer(t)
 	peer := stubRefutingPeer(t)
 	t.Setenv("ARTEX_A2A_VERIFIER_URL", peer.URL)
+	t.Setenv("ARTEX_A2A_ALLOW_LOCAL", "1")
 
 	s.a2aVerifyRecordedFinding(fid, "high")
 	f, _ := s.m.pg.GetFinding(fid)

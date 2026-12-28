@@ -4,6 +4,19 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added (offensive capability release)
+
+- **Race, raw-wire and WAF-bypass primitives.** Synchronized multi-round RaceHTTP (1-25 rounds), compiled `cmd/artex-probes` (`desync_probe`, `waf_differential`, `race`), bounded WAF/Cloudflare bypass variant generation (`waf_bypass`), and pure-Go probes for WAF/login-form/SSRF (16 targets)/directory/CIDR/TCP.
+- **OOB correlation, passive WAF and honeypot fingerprinting.** Task-scoped OOB listener with blind-vuln correlation, passive response fingerprinting for Cloudflare/AWS WAF/Akamai/Imperva/ModSecurity-CRS/SafeLine/Alibaba Cloud WAF and Cowrie/ArtexPot deception markers, wired into traffic ingest.
+- **Persistent attack state, coverage matrix, dead-end memory and auto attack-chain continuation.** Per-host pivot map, 9-domain coverage matrix, failed-angle injection, and verified High/Critical follow-up intent spawning.
+- **Execution modes and planning boosters.** Fast CTF (skip pacing/decomposition), lean mode (tool whitelist, 8 KiB output cap, trimmed overview, direct goal seeding), stall escalation to stronger profiles, task-scoped WAF-ban/login-lockout cooldown guard, opt-in local JEPA advisory sidecar.
+- **Native C2, payload lab and post-ex toolchain.** `c2/`, `cmd/artex-c2`, authenticated loopback listeners in 3 egress modes, implant registry/tasking, payload script hashing; credential-reuse matrix and impacket/netexec/evil-winrm/chisel/ligolo-ng/certipy/BloodHound/kerbrute workflows.
+- **New attack surfaces and ingestion.** WeChat Mini-Program analysis/A-B authz planning, APK toolchain adapters, FOFA preview, embedded CISA KEV catalog with matching/sync, 15 middleware protocol adapters, IoT/satellite/wireless/hardware/smart-contract surface workflows.
+- **White-box SAST and retest recordings.** 57-rule bundled ruleset, source-sanitizer-sink tracing, allowlisted repo pull, optional Semgrep/Noir adapters, deterministic PoC replay recordings with failed-record cleanup.
+- **Offensive egress routing and task browser capture.** Clash/mihomo subscription parsing, SSH jump chains, per-task proxy bindings, and a task-scoped loopback browser capture proxy.
+- **ThreatX console.** Task Offense tab (execution mode, browser capture, OOB, attack state, coverage domains, failed angles), finding retest recordings panel, System Tools offensive toolkit (protocols, KEV, SAST, FOFA, C2 payloads), and dashboard model usage/token stats moved to the top and always visible.
+- **Schema.** Migrations 0033-0035 add attack chains, offensive stores, execution modes, C2 state, proxy bindings, artifacts, audit jobs/findings and retest recordings.
+
 ## [0.8.0] - 2026-12-12
 
 ### Added

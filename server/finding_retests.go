@@ -363,5 +363,19 @@ func (s *Server) finishRetest(id int64, status, reason string) {
 	if err := s.m.pg.FinishFindingRetest(id, status, reason); err != nil {
 		// Surface failure to the conversation runner rather than inventing a result.
 		log.Printf("[retest %d] finish: %v", id, err)
+		return
 	}
+	// A completed reproduced retest is an independent verification that upgrades
+	// verification_status inside FinishFindingRetest's own transaction, so the
+	// chain hook runs after that commit and re-reads the stored state.
+	if status != "completed" {
+		return
+	}
+	findingID, err := s.m.pg.FindingIDForRetest(id)
+	if err != nil {
+		log.Printf("[retest %d] resolve finding: %v", id, err)
+		return
+	}
+	s.continueAttackChain(findingID)
+	go s.recordCompletedRetest(findingID, id)
 }

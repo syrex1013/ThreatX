@@ -18,6 +18,106 @@ type goalSpec struct {
 	VulnClass string
 }
 
+// TaskModeRequest is the task-creation DTO fragment for execution modes
+// (fast_ctf, skip_goal_decomposition, lean). It is intentionally independent of
+// createTaskReq so the HTTP handler can embed or parse it with one call.
+type TaskModeRequest struct {
+	Mode                     string   `json:"mode,omitempty"`
+	FastCTF                  *bool    `json:"fast_ctf,omitempty"`
+	SkipGoalDecomposition    *bool    `json:"skip_goal_decomposition,omitempty"`
+	SeedGoals                []string `json:"seed_goals,omitempty"`
+	Lean                     *bool    `json:"lean,omitempty"`
+	ToolWhitelist            []string `json:"tool_whitelist,omitempty"`
+	ToolOutputBytes          int      `json:"tool_output_bytes,omitempty"`
+	EscalationProfileIDs     []int64  `json:"escalation_profile_ids,omitempty"`
+	StallEscalationThreshold int      `json:"stall_escalation_threshold,omitempty"`
+}
+
+// TaskCreateModeOptions validates the DTO fragment and converts it to the
+// persisted task mode representation.
+func (r TaskModeRequest) TaskCreateModeOptions() (string, db.TaskModeOptions, error) {
+	opts := db.TaskModeOptions{
+		SkipGoalDecomposition:    r.SkipGoalDecomposition != nil && *r.SkipGoalDecomposition,
+		SeedGoals:                append([]string(nil), r.SeedGoals...),
+		LeanToolWhitelist:        append([]string(nil), r.ToolWhitelist...),
+		LeanToolOutputBytes:      r.ToolOutputBytes,
+		EscalationProfileIDs:     append([]int64(nil), r.EscalationProfileIDs...),
+		StallEscalationThreshold: r.StallEscalationThreshold,
+	}
+	if r.FastCTF != nil {
+		opts.FastCTF = *r.FastCTF
+	}
+	if r.Lean != nil {
+		opts.Lean = *r.Lean
+	}
+	return db.NormalizeTaskModeOptions(r.Mode, opts)
+}
+
+// ApplyTaskModeRequest folds a mode DTO into task creation options.
+func ApplyTaskModeRequest(opts *db.TaskCreateOptions, r TaskModeRequest) error {
+	if opts == nil {
+		return fmt.Errorf("task create options are nil")
+	}
+	mode, modeOpts, err := r.TaskCreateModeOptions()
+	if err != nil {
+		return err
+	}
+	opts.TaskMode = mode
+	opts.TaskModeOptions = modeOpts
+	return nil
+}
+
+// taskExecutionMode loads the task's persisted execution mode. Nil means
+// standard behavior; a missing table or row is treated as standard.
+func (s *Server) taskExecutionMode(t *Task) *db.TaskExecutionMode {
+	if s == nil || s.m == nil || s.m.pg == nil || t == nil {
+		return nil
+	}
+	taskID, err := strconv.ParseInt(t.ID, 10, 64)
+	if err != nil || taskID <= 0 {
+		return nil
+	}
+	rec, err := s.m.pg.GetTaskExecutionMode(taskID)
+	if err != nil {
+		log.Printf("[task-mode] task %s mode lookup failed: %v", t.ID, err)
+		return nil
+	}
+	return rec
+}
+
+// seedGoalsDirect materializes the supplied goals (or the task goal as one
+// goal) without the asynchronous LLM decomposition path.
+func (s *Server) seedGoalsDirect(t *Task, supplied []string) ([]goalSpec, error) {
+	if t == nil {
+		return nil, fmt.Errorf("task is nil")
+	}
+	specs := make([]goalSpec, 0, len(supplied))
+	for _, raw := range supplied {
+		if text := strings.TrimSpace(raw); text != "" {
+			specs = append(specs, goalSpec{Text: text})
+		}
+	}
+	if len(specs) == 0 {
+		if g := strings.TrimSpace(t.Goal); g != "" {
+			specs = append(specs, goalSpec{Text: g})
+		}
+	}
+	if len(specs) == 0 {
+		return nil, fmt.Errorf("task %s has empty goal", t.ID)
+	}
+	origin, _ := t.Store.OriginFactID()
+	for _, spec := range specs {
+		id, err := t.Store.AddNode(db.KindGoal, map[string]any{"text": spec.Text}, 0, "open", "system", nil)
+		if err != nil {
+			return nil, fmt.Errorf("seed goal: %w", err)
+		}
+		if origin > 0 && id > 0 {
+			_ = t.Store.Link(origin, db.RelSpawns, id)
+		}
+	}
+	return specs, nil
+}
+
 // launchTask runs the shared post-creation sequence for a task created via ANY
 // path (HTTP createTask or orchestration spawn_task), avoiding copy-paste in both places:
 //  1. seed the root assets to feed the event-driven loop;
@@ -46,11 +146,23 @@ func (s *Server) startTaskEngine(t *Task) {
 	if ctx.Err() != nil || s.engine.IsDeleting(t.ID) {
 		return
 	}
-	s.engine.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
-		Summary: "round 0 goal decomposition"})
-	goals, err := s.createGoals(ctx, t, func(r db.Activity) {
-		s.engine.emitActivity(t, r)
-	})
+	mode := s.taskExecutionMode(t)
+	var modeOpts db.TaskModeOptions
+	if mode != nil {
+		modeOpts = mode.Options
+	}
+	var goals []goalSpec
+	var err error
+	emit := func(r db.Activity) { s.engine.emitActivity(t, r) }
+	if modeOpts.SkipDecomposition() {
+		s.engine.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
+			Summary: "round 0 direct goal seeding (goal decomposition skipped)"})
+		goals, err = s.seedGoalsDirect(t, modeOpts.SeedGoals)
+	} else {
+		s.engine.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
+			Summary: "round 0 goal decomposition"})
+		goals, err = s.createGoals(ctx, t, emit)
+	}
 	if ctx.Err() != nil || s.engine.IsDeleting(t.ID) {
 		return
 	}

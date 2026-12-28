@@ -223,7 +223,7 @@ func ExecInSandbox(ctx context.Context, argv []string, workingDir string, timeou
 		ScopeCIDRs:   info.ScopeCIDRs,
 	}
 	resp, err := ex.Runner.Exec(ctx, info.TaskID, req)
-	if err != nil && sandbox.IsUnavailable(err) && ex.OnUnavailable != nil {
+	if err != nil && ctx.Err() == nil && sandbox.IsUnavailable(err) && ex.OnUnavailable != nil {
 		ex.OnUnavailable(info.TaskID, err)
 	}
 	return resp, err

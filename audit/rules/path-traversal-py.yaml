@@ -1,0 +1,5 @@
+id: path-traversal-py
+severity: medium
+language: python
+message: "open() with request input"
+pattern: 'open\(.*request\.'

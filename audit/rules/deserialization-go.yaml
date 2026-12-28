@@ -1,0 +1,5 @@
+id: deserialization-go
+severity: high
+language: go
+message: "gob decode of untrusted data"
+pattern: 'gob\.NewDecoder\('

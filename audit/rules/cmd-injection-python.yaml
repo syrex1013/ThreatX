@@ -1,0 +1,5 @@
+id: cmd-injection-python
+severity: high
+language: python
+message: "os.system with interpolation"
+pattern: 'os\.system\(.*(%|\+|f["\''])'

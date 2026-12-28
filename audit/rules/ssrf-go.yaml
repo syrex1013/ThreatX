@@ -1,0 +1,5 @@
+id: ssrf-go
+severity: high
+language: go
+message: "http.Get with dynamic URL"
+pattern: 'http\.Get\(\s*[a-z_]+'

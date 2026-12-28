@@ -1,0 +1,5 @@
+id: race-condition-check-then-act
+severity: medium
+language: go
+message: "stat then open pattern"
+pattern: 'os\.Stat\([\s\S]{0,80}os\.Open\('

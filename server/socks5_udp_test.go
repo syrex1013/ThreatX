@@ -91,6 +91,14 @@ func TestManagerSOCKS5UDPOptInAndAssetBlockRuleDropsDatagram(t *testing.T) {
 		return ln, &n
 	}
 
+	// macOS only routes 127.0.0.1 by default; 127.0.0.2 needs an interface alias (Linux).
+	if ua, uerr := net.ResolveUDPAddr("udp4", "127.0.0.2:0"); uerr == nil {
+		if probe, perr := net.ListenUDP("udp4", ua); perr != nil {
+			t.Skipf("second loopback IPv4 127.0.0.2 unavailable on this host: %v", perr)
+		} else {
+			_ = probe.Close()
+		}
+	}
 	blockedLn, blockedCount := startEcho("127.0.0.2:0")
 	allowedLn, allowedCount := startEcho("127.0.0.1:0")
 	blockedAddr := blockedLn.LocalAddr().(*net.UDPAddr)

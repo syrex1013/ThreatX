@@ -873,6 +873,24 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/tasks/control/batch", s.controlTasksBatch)
 	mux.HandleFunc("GET /api/task-archives", s.listTaskArchives)
 	mux.HandleFunc("GET /api/task-archives/{id}", s.getTaskArchive)
+	// offensive capabilities: OOB evidence, attack state, coverage domains,
+	// failed angles, execution modes, browser capture, audit, recordings, vulndb.
+	mux.HandleFunc("GET /api/tasks/{id}/oob", s.taskOOB)
+	mux.HandleFunc("GET /api/tasks/{id}/attack-state", s.taskAttackState)
+	mux.HandleFunc("GET /api/tasks/{id}/coverage-domains", s.taskCoverageDomains)
+	mux.HandleFunc("GET /api/tasks/{id}/failed-angles", s.taskFailedAngles)
+	mux.HandleFunc("GET /api/tasks/{id}/mode", s.taskGetMode)
+	mux.HandleFunc("PUT /api/tasks/{id}/mode", s.taskSetMode)
+	mux.HandleFunc("POST /api/tasks/{id}/browser-capture/start", s.taskBrowserCaptureStart)
+	mux.HandleFunc("POST /api/tasks/{id}/browser-capture/stop", s.taskBrowserCaptureStop)
+	mux.HandleFunc("GET /api/findings/{id}/recordings", s.findingRecordings)
+	mux.HandleFunc("POST /api/audit/scan", s.auditScan)
+	mux.HandleFunc("GET /api/audit/jobs/{id}/findings", s.auditJobFindings)
+	mux.HandleFunc("GET /api/protocols", s.listProtocols)
+	mux.HandleFunc("GET /api/vulndb/version", s.vulndbVersion)
+	mux.HandleFunc("GET /api/vulndb/match", s.vulndbMatch)
+	mux.HandleFunc("POST /api/fofa/preview", s.fofaPreview)
+	mux.HandleFunc("POST /api/c2/payload", s.c2Payload)
 	mux.HandleFunc("GET /api/tasks/{id}/credentials", s.listTaskCredentials)
 	mux.HandleFunc("POST /api/tasks/{id}/credentials", s.addTaskCredential)
 	mux.HandleFunc("DELETE /api/tasks/{id}/credentials/{cid}", s.deleteTaskCredential)
@@ -2012,6 +2030,8 @@ type createTaskReq struct {
 	// Credentials: test accounts declared at creation (#3). An empty password means
 	// "agent generates": the agent registers that account and records it back.
 	Credentials []taskCredentialReq `json:"credentials,omitempty"`
+	// Execution mode options: mode/fast_ctf/skip_goal_decomposition/lean/etc.
+	TaskModeRequest
 }
 
 type taskCredentialReq struct {
@@ -2078,7 +2098,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}
-	t, err := s.m.CreateTaskWithOptions(req.Description, req.Goal, db.TaskCreateOptions{
+	createOpts := db.TaskCreateOptions{
 		Name: strings.TrimSpace(req.Name), CategoryID: req.CategoryID,
 		SourceTaskIDs: sourceIDs, CompanyIDs: req.CompanyIDs, EngagementID: req.EngagementID, LLMProfileIDs: req.LLMProfileIDs,
 		TimeoutSeconds: req.TimeoutSeconds, PlanHeartbeatSeconds: req.PlanHeartbeatSeconds, PlanQuietMode: req.PlanQuietMode,
@@ -2086,7 +2106,12 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		InterceptRules:  interceptRules,
 		LLMRotate:       req.LLMRotate,
 		TargetGate:      req.TargetGate,
-	})
+	}
+	if err := ApplyTaskModeRequest(&createOpts, req.TaskModeRequest); err != nil {
+		writeErr(w, 400, "invalid execution mode: "+err.Error())
+		return
+	}
+	t, err := s.m.CreateTaskWithOptions(req.Description, req.Goal, createOpts)
 	if err != nil {
 		if errors.Is(err, db.ErrTaskCategoryInvalid) || errors.Is(err, db.ErrTaskCategoryNotFound) {
 			writeErr(w, 400, "task category not found or invalid")

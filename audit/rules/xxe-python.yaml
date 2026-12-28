@@ -1,0 +1,5 @@
+id: xxe-python
+severity: high
+language: python
+message: "lxml parse with resolve_entities"
+pattern: 'resolve_entities\s*=\s*True'

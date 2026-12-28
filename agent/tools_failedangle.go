@@ -1,0 +1,82 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+
+	"github.com/Autumn-27/artex/db"
+	actool "github.com/Autumn-27/norma/tool"
+)
+
+// failedAngleTool records and reads dead-end memory: approaches already tried
+// and found unproductive, so later workers do not repeat them blindly.
+func (t *ToolSet) failedAngleTool() actool.CoreTool {
+	return writeTool("failed_angles",
+		"Record or read this task's dead-end memory: approaches that were tried and failed, with the reason. Before repeating an angle, check this list. Actions: `record` (angle, reason, host), `list`.",
+		obj(map[string]any{
+			"action": map[string]any{"type": "string", "enum": []string{"record", "list"}, "description": "record a failed angle or list recent ones"},
+			"host":   str("optional host the angle targeted"),
+			"angle":  str("the approach that was tried, e.g. 'default admin:admin on /login'"),
+			"reason": str("why it failed / why it is a dead end"),
+		}, "action"),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			if t.as == nil || t.taskID <= 0 {
+				return actool.Errorf("failed_angles requires a task context"), nil
+			}
+			var a struct {
+				Action string `json:"action"`
+				Host   string `json:"host"`
+				Angle  string `json:"angle"`
+				Reason string `json:"reason"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			switch strings.ToLower(strings.TrimSpace(a.Action)) {
+			case "record":
+				if strings.TrimSpace(a.Angle) == "" {
+					return actool.Errorf("angle is required"), nil
+				}
+				if _, err := t.as.AddFailedAngle(t.taskID, t.worker, a.Host, a.Angle, a.Reason); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				return actool.Text("recorded"), nil
+			case "list":
+				rows, err := t.as.ListFailedAngles(t.taskID, 25)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				b, _ := json.MarshalIndent(rows, "", "  ")
+				return actool.Text(string(b)), nil
+			default:
+				return actool.Errorf("action must be record or list"), nil
+			}
+		})
+}
+
+// failedAnglesContext renders a compact dead-end block for planner/worker
+// prompts. Empty when nothing was recorded.
+func failedAnglesContext(taskID int64, as *db.AssetStore) string {
+	if taskID <= 0 || as == nil {
+		return ""
+	}
+	rows, err := as.ListFailedAngles(taskID, 10)
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("### dead-end angles (already tried; do not repeat blindly)\n")
+	for _, f := range rows {
+		b.WriteString("- ")
+		if f.Host != "" {
+			b.WriteString(f.Host + ": ")
+		}
+		b.WriteString(f.Angle)
+		if f.Reason != "" {
+			b.WriteString(" — " + f.Reason)
+		}
+		b.WriteString("\n")
+	}
+	return b.String()
+}

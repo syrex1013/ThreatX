@@ -933,6 +933,11 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	pl.SetWebSearch(s.webSearchFor("planner"))
 	pl.SetConstraintInject(s.constraintInjectPlanner) // operation-constraint injection into the planner (configurable, on by default)
+	// Stall escalation: a stalled planning round (not a transient provider error)
+	// may switch this task's failover chain head to a stronger configured profile.
+	pl.SetStallEscalation(func(ctx context.Context, taskID int64, reason string, failures int) error {
+		return s.escalateStalledTask(t, reason, failures)
+	})
 	// cold-digest §7: background compaction of cold nodes. This per-task planner set
 	// (agentsForTask) is exactly what the engine actually drives through the authoritative
 	// resolver, so the Compactor must hook in here. The planner provider goes through task routing (§4: same model as the agent, resolved with the task's LLM chain); compaction uses Complete to generate the body in one shot.
@@ -1053,4 +1058,136 @@ func (s *Server) emitManualTaskLLMSwitch(t *Task, previousID, nextID *int64) db.
 		Mode: "manual", Reason: "user manually switched the task LLM", Previous: previous, Next: next,
 	}})
 	return s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "llm_switch", Summary: summary, Detail: summary, Metadata: metadata})
+}
+
+// reasoningRank orders configured reasoning strength for stall escalation.
+// Non-reasoning profiles rank 0; thinking enabled / higher reasoning effort
+// rank higher. The exact model is never guessed from its name.
+func reasoningRank(p *db.LLMProfile) int {
+	if p == nil {
+		return 0
+	}
+	rank := 0
+	switch strings.ToLower(strings.TrimSpace(p.ThinkingType)) {
+	case "enabled":
+		rank += 1
+	}
+	switch strings.ToLower(strings.TrimSpace(p.ReasoningEffort)) {
+	case "low":
+		rank += 2
+	case "medium":
+		rank += 3
+	case "high":
+		rank += 4
+	case "xhigh":
+		rank += 5
+	case "max":
+		rank += 6
+	}
+	return rank
+}
+
+// selectStrongerProfile chooses the task-scoped escalation target. Configured
+// escalation_profile_ids take priority; otherwise the strongest profile already
+// present in the task's failover chain that outranks the active one wins.
+func (s *Server) selectStrongerProfile(taskID int64, currentID int64, configured []int64, chainIDs []int64) (int64, bool) {
+	usable := func(id int64) bool {
+		if id <= 0 || id == currentID {
+			return false
+		}
+		_, _, ok := s.providerForProfile(id)
+		return ok
+	}
+	for _, id := range configured {
+		if usable(id) {
+			return id, true
+		}
+	}
+	currentRank := 0
+	if cur, err := s.m.pg.ProfileByID(currentID); err == nil {
+		currentRank = reasoningRank(cur)
+	}
+	bestID, bestRank := int64(0), currentRank
+	for _, id := range chainIDs {
+		if !usable(id) {
+			continue
+		}
+		p, err := s.m.pg.ProfileByID(id)
+		if err != nil || p == nil {
+			continue
+		}
+		if rank := reasoningRank(p); rank > bestRank {
+			bestID, bestRank = id, rank
+		}
+	}
+	return bestID, bestID > 0
+}
+
+// escalateStalledTask applies the task-scoped stall escalation policy: only a
+// persisted stalled state at or above the configured threshold switches the
+// task's failover chain head, and the switch is audited as a task activity.
+func (s *Server) escalateStalledTask(t *Task, reason string, failures int) error {
+	if s == nil || s.m == nil || s.m.pg == nil || t == nil {
+		return nil
+	}
+	taskNum, err := parseTaskID(t.ID)
+	if err != nil {
+		return err
+	}
+	mode, err := s.m.pg.GetTaskExecutionMode(taskNum)
+	if err != nil {
+		return err
+	}
+	threshold := db.DefaultStallEscalationThreshold
+	var configured []int64
+	if mode != nil {
+		threshold = mode.Options.EffectiveStallThreshold()
+		configured = mode.Options.EscalationProfileIDs
+	}
+	if failures < threshold {
+		return nil
+	}
+	pt, err := s.m.pg.GetTask(taskNum)
+	if err != nil || pt == nil {
+		return err
+	}
+	currentID := int64(0)
+	if pt.ActiveLLMProfileID != nil {
+		currentID = *pt.ActiveLLMProfileID
+	} else if pt.LLMProfileID != nil {
+		currentID = *pt.LLMProfileID
+	}
+	nextID, ok := s.selectStrongerProfile(taskNum, currentID, configured, pt.LLMProfileIDs)
+	if !ok || nextID <= 0 {
+		return nil
+	}
+	switched, err := s.m.pg.PromoteTaskLLMProfile(taskNum, nextID, reason)
+	if err != nil {
+		return err
+	}
+	if !switched {
+		return nil
+	}
+	if refreshed, gerr := s.m.pg.GetTask(taskNum); gerr == nil && refreshed != nil {
+		s.syncTaskLLMState(refreshed)
+	}
+	if err := s.m.pg.RecordTaskStallEscalation(taskNum, nextID, reason); err != nil {
+		log.Printf("[stall-escalation] task %s failed to persist escalation bookkeeping: %v", t.ID, err)
+	}
+	var previousIDPtr *int64
+	if currentID > 0 {
+		previousIDPtr = &currentID
+	}
+	previous := (*llmAuditProfile)(nil)
+	if previousIDPtr != nil {
+		previous = s.llmAuditProfile(*previousIDPtr)
+	}
+	next := s.llmAuditProfile(nextID)
+	metadata, _ := json.Marshal(llmActivityMetadata{LLMTransition: llmTransitionAudit{
+		Mode: "stall_escalation", Reason: reason, Previous: previous, Next: next,
+	}})
+	summary := fmt.Sprintf("planner stalled (%d round(s)); task LLM escalated from %s to %s", failures, llmAuditProfileLabel(previous), llmAuditProfileLabel(next))
+	s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "llm_switch", Summary: summary, Detail: reason, Metadata: metadata})
+	log.Printf("[stall-escalation] task %s: %s", t.ID, summary)
+	return nil
 }

@@ -23,6 +23,18 @@ import (
 	"time"
 )
 
+// shortDockerSock returns a unix-socket path short enough for macOS's 104-byte
+// sockaddr_un limit even under long subtest temp dirs.
+func shortDockerSock(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "as")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.RemoveAll(dir) })
+	return filepath.Join(dir, "s")
+}
+
 func TestValidateEnvRejectsForbiddenPatternsAndOversizedValues(t *testing.T) {
 	forbidden := []string{
 		"ARTEX_PG_DSN", "ARTEX_RUNNER_TOKEN", "artex_secret",
@@ -408,7 +420,7 @@ func TestDockerBackendRejectsUnsafeExistingNetwork(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			sock := filepath.Join(t.TempDir(), "docker.sock")
+			sock := shortDockerSock(t)
 			ln, err := net.Listen("unix", sock)
 			if err != nil {
 				t.Fatal(err)
@@ -446,7 +458,7 @@ func TestDockerBackendRejectsUnsafeExistingNetwork(t *testing.T) {
 // on a cached dead worker container, ensureTask removes it and creates a fresh
 // worker container rather than returning the stale ID.
 func TestDockerBackendRecreatesDeadWorker(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "docker.sock")
+	sock := shortDockerSock(t)
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)
@@ -521,7 +533,7 @@ func TestDockerBackendRecreatesDeadWorker(t *testing.T) {
 // absolute HostSkillsRoot here; the mount-inspection path needs Docker).
 func TestWorkerBindsIncludeSkillsOnlyWhenResolved(t *testing.T) {
 	ws := t.TempDir()
-	deadSock := filepath.Join(t.TempDir(), "docker.sock")
+	deadSock := shortDockerSock(t)
 	withSkills := NewDockerBackend(DockerConfig{
 		SocketPath:        deadSock,
 		WorkspaceRoot:     ws,
@@ -555,7 +567,7 @@ func TestWorkerBindsIncludeSkillsOnlyWhenResolved(t *testing.T) {
 // second) must create the proxy and worker exactly once: without the
 // per-task ensure lock they interleave remove/create on the same names.
 func TestEnsureTaskConcurrentCreatesOnce(t *testing.T) {
-	sock := filepath.Join(t.TempDir(), "docker.sock")
+	sock := shortDockerSock(t)
 	ln, err := net.Listen("unix", sock)
 	if err != nil {
 		t.Fatal(err)

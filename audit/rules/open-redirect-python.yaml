@@ -1,0 +1,5 @@
+id: open-redirect-python
+severity: medium
+language: python
+message: "redirect() from request args"
+pattern: 'redirect\(.*request\.'

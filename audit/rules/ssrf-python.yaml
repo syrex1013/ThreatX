@@ -1,0 +1,5 @@
+id: ssrf-python
+severity: high
+language: python
+message: "requests.get with user input"
+pattern: 'requests\.(get|post)\(.*request'

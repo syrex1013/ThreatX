@@ -1,0 +1,5 @@
+id: path-traversal-go
+severity: medium
+language: go
+message: "filepath.Join with user path segment"
+pattern: 'filepath\.Join\([^)]*r\.URL'

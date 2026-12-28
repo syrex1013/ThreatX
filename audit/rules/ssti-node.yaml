@@ -1,0 +1,5 @@
+id: ssti-node
+severity: high
+language: javascript
+message: "pug compile from request"
+pattern: 'pug\.(compile|render)\(.*req\.'

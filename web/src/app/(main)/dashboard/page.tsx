@@ -516,45 +516,10 @@ export default function DashboardPage() {
         </p>
       </header>
 
-      <section aria-label={t("Operational metrics")} className="grid gap-3 sm:grid-cols-3">
-        <OperationsMetric
-          icon={TargetIcon}
-          label={t("Running tasks")}
-          value={tasksReady ? (tasksByStatus.running ?? 0) : undefined}
-          note={t("Tasks created over the last 7 days")}
-          series={taskSeries}
-        />
-        <OperationsMetric
-          icon={BugIcon}
-          label={t("Open critical and high findings")}
-          value={findingsReady ? openUrgentCount : undefined}
-          note={t("New findings over the last 7 days")}
-          series={findingSeries}
-          attention={openUrgentCount > 0}
-        />
-        <Link href="/system/intercept/approvals" className="operations-metric-link rounded-lg">
-          <OperationsMetric
-            icon={ShieldCheckIcon}
-            label={t("Approval queue")}
-            value={approvalsReady ? pendingCount : undefined}
-            note={pendingCount > 0 ? t("Waiting for review") : t("No pending interception approvals")}
-            attention={pendingCount > 0}
-          />
-        </Link>
-      </section>
-
-      <section aria-label={t("Operational work")} className="grid min-w-0 items-start gap-4 xl:grid-cols-[1.25fr_1fr]">
-        <div className="grid min-w-0 gap-4">
-          <OperationsTasks tasks={tasks} relative={fmtRel} />
-          <OperationsFindings findings={findings} />
-        </div>
-        <OperationsTimeline items={recentActivity} relative={fmtRel} live={live} demo={MOCK} />
-      </section>
-
-      <Accordion type="multiple" className="min-w-0 rounded-lg border bg-card px-4 sm:px-5">
-        <AccordionItem value="usage">
-          <AccordionTrigger className="min-h-12 items-center">{t("Model usage and cache")}</AccordionTrigger>
-          <AccordionContent className="h-auto space-y-4 pb-4">
+      <section aria-label={t("Model usage and cache")} className="min-w-0">
+        <div className="min-w-0 rounded-lg border bg-card px-4 pb-4 sm:px-5">
+          <div className="flex min-h-12 items-center text-sm font-medium">{t("Model usage and cache")}</div>
+          <div className="h-auto space-y-4 pb-4">
             <Card>
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-0">
                 <div className="flex items-center gap-1.5 text-xs font-semibold">
@@ -829,8 +794,46 @@ export default function DashboardPage() {
                 </div>
               </CardContent>
             </Card>
-          </AccordionContent>
-        </AccordionItem>
+          </div>
+        </div>
+      </section>
+
+      <section aria-label={t("Operational metrics")} className="grid gap-3 sm:grid-cols-3">
+        <OperationsMetric
+          icon={TargetIcon}
+          label={t("Running tasks")}
+          value={tasksReady ? (tasksByStatus.running ?? 0) : undefined}
+          note={t("Tasks created over the last 7 days")}
+          series={taskSeries}
+        />
+        <OperationsMetric
+          icon={BugIcon}
+          label={t("Open critical and high findings")}
+          value={findingsReady ? openUrgentCount : undefined}
+          note={t("New findings over the last 7 days")}
+          series={findingSeries}
+          attention={openUrgentCount > 0}
+        />
+        <Link href="/system/intercept/approvals" className="operations-metric-link rounded-lg">
+          <OperationsMetric
+            icon={ShieldCheckIcon}
+            label={t("Approval queue")}
+            value={approvalsReady ? pendingCount : undefined}
+            note={pendingCount > 0 ? t("Waiting for review") : t("No pending interception approvals")}
+            attention={pendingCount > 0}
+          />
+        </Link>
+      </section>
+
+      <section aria-label={t("Operational work")} className="grid min-w-0 items-start gap-4 xl:grid-cols-[1.25fr_1fr]">
+        <div className="grid min-w-0 gap-4">
+          <OperationsTasks tasks={tasks} relative={fmtRel} />
+          <OperationsFindings findings={findings} />
+        </div>
+        <OperationsTimeline items={recentActivity} relative={fmtRel} live={live} demo={MOCK} />
+      </section>
+
+      <Accordion type="multiple" className="min-w-0 rounded-lg border bg-card px-4 sm:px-5">
         <AccordionItem value="diagnostics">
           <AccordionTrigger className="min-h-12 items-center">{t("Assets and traffic diagnostics")}</AccordionTrigger>
           <AccordionContent className="h-auto pb-4">

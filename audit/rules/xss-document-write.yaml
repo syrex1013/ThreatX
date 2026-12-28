@@ -1,0 +1,5 @@
+id: xss-document-write
+severity: medium
+language: javascript
+message: "document.write with variable"
+pattern: 'document\.write\s*\(\s*[^"\'']'

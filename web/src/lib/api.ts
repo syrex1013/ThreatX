@@ -382,6 +382,37 @@ export const api = {
   pinTask: (id: string, pinned: boolean) => patch<Task>(`/tasks/${id}`, { pinned }),
   createTaskCategory: (name: string) => post<TaskCategory>("/task-categories", { name }),
   taskCredentials: (id: string) => get<TaskCredential[]>(`/tasks/${id}/credentials`).then((r) => arr(r)),
+  taskExecutionMode: (id: string) => get<{ mode: string; options: Record<string, unknown> }>(`/tasks/${id}/mode`),
+  setTaskExecutionMode: (id: string, mode: string, options: Record<string, unknown> = {}) =>
+    put<{ mode: string; options: Record<string, unknown> }>(`/tasks/${id}/mode`, { mode, options }),
+  startBrowserCapture: (id: string) =>
+    post<{ task_id: number; proxy_addr: string; mode: string }>(`/tasks/${id}/browser-capture/start`),
+  stopBrowserCapture: (id: string) => post<{ stopped: boolean }>(`/tasks/${id}/browser-capture/stop`),
+  taskOOB: (id: string) => get<{ callbacks: any[] }>(`/tasks/${id}/oob`).then((r) => arr(r.callbacks)),
+  taskAttackState: (id: string) => get<{ states: any[] }>(`/tasks/${id}/attack-state`).then((r) => arr(r.states)),
+  taskCoverageDomains: (id: string) =>
+    get<{ domains: any[] }>(`/tasks/${id}/coverage-domains`).then((r) => arr(r.domains)),
+  taskFailedAngles: (id: string, limit = 50) =>
+    get<{ failed_angles: any[] }>(`/tasks/${id}/failed-angles?limit=${limit}`).then((r) => arr(r.failed_angles)),
+  findingRecordings: (id: string) =>
+    get<{ recordings: any[] }>(`/findings/${id}/recordings`).then((r) => arr(r.recordings)),
+  scanAudit: (input: { path?: string; repo_url?: string; task_id?: string }) =>
+    post<{ job_id: number; commit_sha: string; findings: any[] }>("/audit/scan", input),
+  auditFindings: (jobId: number) =>
+    get<{ findings: any[] }>(`/audit/jobs/${jobId}/findings`).then((r) => arr(r.findings)),
+  protocols: () => get<{ protocols: any[] }>("/protocols").then((r) => arr(r.protocols)),
+  vulndbVersion: () => get<Record<string, unknown>>("/vulndb/version"),
+  vulndbMatch: (q: string) =>
+    get<{ matches: any[] }>(`/vulndb/match?q=${encodeURIComponent(q)}`).then((r) => arr(r.matches)),
+  fofaPreview: (input: { query: string; page_size?: number; max_pages?: number; approved?: boolean }) =>
+    post<any>("/fofa/preview", input),
+  c2Payload: (input: {
+    implant_id: string;
+    platform: string;
+    callback_url: string;
+    interval_seconds?: number;
+    token?: string;
+  }) => post<{ script: string; sha256: string; spec: Record<string, unknown> }>("/c2/payload", input),
   addTaskCredential: (id: string, input: TaskCredentialInput) =>
     post<TaskCredential>(`/tasks/${id}/credentials`, input),
   deleteTaskCredential: (id: string, cid: number) => del(`/tasks/${id}/credentials/${cid}`),

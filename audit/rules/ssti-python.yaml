@@ -1,0 +1,5 @@
+id: ssti-python
+severity: high
+language: python
+message: "render_template_string with input"
+pattern: 'render_template_string\(.*request'

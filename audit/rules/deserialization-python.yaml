@@ -1,0 +1,5 @@
+id: deserialization-python
+severity: high
+language: python
+message: "pickle.loads"
+pattern: 'pickle\.loads\('

@@ -1,0 +1,5 @@
+id: open-redirect-go
+severity: medium
+language: go
+message: "http.Redirect with parameter"
+pattern: 'http\.Redirect\([^)]*r\.FormValue'

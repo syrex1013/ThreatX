@@ -1,0 +1,5 @@
+id: ssrf-java
+severity: high
+language: java
+message: "URL openConnection from parameter"
+pattern: 'new URL\(.*getParameter'

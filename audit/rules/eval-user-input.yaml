@@ -1,0 +1,5 @@
+id: eval-user-input
+severity: high
+language: javascript
+message: "eval on dynamic input"
+pattern: 'eval\(\s*[a-zA-Z_]'

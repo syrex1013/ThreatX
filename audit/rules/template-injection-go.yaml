@@ -1,0 +1,5 @@
+id: template-injection-go
+severity: high
+language: go
+message: "text/template with dynamic template body"
+pattern: 'template\.New\(.*\)\.Parse\([a-z]'

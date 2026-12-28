@@ -1,0 +1,347 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"net"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/Autumn-27/artex/intercept"
+	"github.com/Autumn-27/artex/probe"
+	"github.com/Autumn-27/artex/sandbox"
+	actool "github.com/Autumn-27/norma/tool"
+)
+
+// probeHTTPClient builds the scope-gated HTTP client every probe tool uses.
+// It mirrors withWebFetch: the same pinned target-gate dialer, the same
+// sandbox egress policy in required mode, and the same redirect gate. The
+// timeout bounds one call; a probe tool never holds a connection longer.
+func (t *ToolSet) probeHTTPClient(ctx context.Context, toolName string) *http.Client {
+	scope, scoped := intercept.TargetScopeFromContext(ctx)
+	_ = scope
+	dialer := intercept.PinnedDialer(toolName, scoped)
+	if SandboxRequired() {
+		info, _ := SandboxRunInfoFromContext(ctx)
+		pol, err := sandbox.NewEgressPolicy(info.TaskID, info.ScopeDomains, info.ScopeCIDRs, nil)
+		if err != nil {
+			pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
+		}
+		dialer = sandboxScopeDialContext(pol, dialer)
+	}
+	return withCooldown(&http.Client{
+		Timeout:       30 * time.Second,
+		Transport:     &http.Transport{DialContext: dialer},
+		CheckRedirect: intercept.RedirectCheck(toolName),
+	}, t.taskID)
+}
+
+// probeDialer returns the TCP dialer for raw-wire and TCP probes: the target
+// gate first, sandbox egress policy second.
+func (t *ToolSet) probeDialer(ctx context.Context, toolName string) probe.DialFunc {
+	_, scoped := intercept.TargetScopeFromContext(ctx)
+	dialer := intercept.PinnedDialer(toolName, scoped)
+	if SandboxRequired() {
+		info, _ := SandboxRunInfoFromContext(ctx)
+		pol, err := sandbox.NewEgressPolicy(info.TaskID, info.ScopeDomains, info.ScopeCIDRs, nil)
+		if err != nil {
+			pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
+		}
+		dialer = sandboxScopeDialContext(pol, dialer)
+	}
+	return probe.DialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return dialer(ctx, network, addr)
+	})
+}
+
+func (t *ToolSet) raceHTTP() actool.CoreTool {
+	return writeTool("race_http",
+		"Fire the same HTTP request in synchronized bursts to test for race conditions (double-spend, coupon reuse, limit bypass). Each round releases `width` requests through one barrier so they reach the server together. `rounds` is clamped to 1..25, `width` to 2..50. Reports every response's status/size/body hash/timing and flags any round whose responses diverged. A divergence is the precondition for a race, not proof of one; tighten the width/rounds and verify against the application's expected state.",
+		obj(map[string]any{
+			"url":     str("request URL (must be in task scope)"),
+			"method":  str("HTTP method (default GET)"),
+			"headers": str("optional JSON object of request headers"),
+			"body":    str("optional request body"),
+			"rounds":  intp("number of synchronized bursts, 1..25 (default 1)"),
+			"width":   intp("requests per burst, 2..50 (default 10)"),
+		}, "url"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				URL     string          `json:"url"`
+				Method  string          `json:"method"`
+				Headers json.RawMessage `json:"headers"`
+				Body    string          `json:"body"`
+				Rounds  int             `json:"rounds"`
+				Width   int             `json:"width"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			if strings.TrimSpace(a.URL) == "" {
+				return actool.Errorf("url is required"), nil
+			}
+			req := probe.RaceRequest{Method: a.Method, URL: a.URL, Body: []byte(a.Body)}
+			if len(a.Headers) > 0 {
+				req.Header = http.Header{}
+				var hdr map[string]string
+				if err := json.Unmarshal(a.Headers, &hdr); err == nil {
+					for k, v := range hdr {
+						req.Header.Set(k, v)
+					}
+				}
+			}
+			res, err := probe.Race(ctx, t.probeHTTPClient(ctx, "race_http"), req, a.Rounds, a.Width, nil)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			out, _ := json.MarshalIndent(res, "", "  ")
+			return actool.Text(string(out)), nil
+		})
+}
+
+func (t *ToolSet) desyncProbe() actool.CoreTool {
+	return writeTool("desync_probe",
+		"Compare a baseline HTTP/1.1 request with its framing mutations (CL.TE, TE.CL, obfuscated TE, duplicate CL) on the raw wire to look for HTTP request smuggling disagreement. Returns each response and the labels whose answers differed from the baseline. A framing difference is a discrepancy to investigate, not proof of a smuggling primitive.",
+		obj(map[string]any{
+			"url": str("http:// or https:// URL in task scope"),
+		}, "url"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				URL string `json:"url"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			ex, err := probe.Desync(ctx, t.probeDialer(ctx, "desync_probe"), a.URL)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			out := map[string]any{"exchanges": ex, "differing": probe.FramingDiffer(ex)}
+			b, _ := json.MarshalIndent(out, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+func (t *ToolSet) wafDifferential() actool.CoreTool {
+	return writeTool("waf_differential",
+		"Send one benign baseline request and bounded attack-shaped mutations (SQLi, XSS, traversal, command injection) to a URL and report which responses differed. An echoed payload with an unchanged status is reported as reflection, not as a bypass.",
+		obj(map[string]any{
+			"url": str("URL in task scope"),
+		}, "url"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				URL string `json:"url"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			d, err := probe.WAFDifferential(ctx, t.probeHTTPClient(ctx, "waf_differential"), a.URL)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			b, _ := json.MarshalIndent(d, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+func (t *ToolSet) wafProbe() actool.CoreTool {
+	return writeTool("waf_probe",
+		"Send one bounded benign request to a URL and fingerprint the WAF/deception product from its response headers, body and status (Cloudflare, AWS WAF, Akamai, Imperva, ModSecurity/CRS, SafeLine, Alibaba Cloud WAF; Cowrie/ArtexPot honeypot markers).",
+		obj(map[string]any{
+			"url": str("URL in task scope"),
+		}, "url"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				URL string `json:"url"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			resp, err := t.probeHTTPClient(ctx, "waf_probe").Get(a.URL)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			defer resp.Body.Close()
+			body := make([]byte, 8192)
+			n, _ := resp.Body.Read(body)
+			obs := probe.Observation{StatusCode: resp.StatusCode, Header: resp.Header, Body: string(body[:n])}
+			out := map[string]any{"status": resp.StatusCode, "matches": probe.Analyze(obs)}
+			b, _ := json.MarshalIndent(out, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+func (t *ToolSet) ssrfProbe() actool.CoreTool {
+	return writeTool("ssrf_probe",
+		"Probe a candidate SSRF parameter against the 16 bounded internal/metadata destinations (loopback, private ranges, cloud metadata). Does not follow redirects, so a redirect cannot walk out of scope. Reports each target's status/size/snippet; a reachable internal answer is a signal to verify, not proof of SSRF.",
+		obj(map[string]any{
+			"limits": str("optional comma-separated labels to restrict the probe"),
+		}),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			client := t.probeHTTPClient(ctx, "ssrf_probe")
+			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+			if client.Timeout == 0 {
+				client.Timeout = 10 * time.Second
+			}
+			out := probe.SSRFProbe(ctx, client, nil)
+			b, _ := json.MarshalIndent(out, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+func (t *ToolSet) dirProbe() actool.CoreTool {
+	return writeTool("dir_probe",
+		"Probe a bounded built-in or supplied wordlist against a base URL, capped in concurrency, and report non-404 answers with normalized fingerprints so a soft-404 page is visible.",
+		obj(map[string]any{
+			"base_url":    str("base URL in task scope"),
+			"words":       str("optional comma-separated wordlist (default bounded built-in list)"),
+			"concurrency": intp("parallel requests, 1..16 (default 4)"),
+		}, "base_url"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				BaseURL     string `json:"base_url"`
+				Words       string `json:"words"`
+				Concurrency int    `json:"concurrency"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			var words []string
+			if strings.TrimSpace(a.Words) != "" {
+				for _, w := range strings.Split(a.Words, ",") {
+					if w = strings.TrimSpace(w); w != "" {
+						words = append(words, w)
+					}
+				}
+			}
+			out, err := probe.DirProbe(ctx, t.probeHTTPClient(ctx, "dir_probe"), a.BaseURL, words, a.Concurrency)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			b, _ := json.MarshalIndent(out, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+func (t *ToolSet) expandCIDR() actool.CoreTool {
+	return readTool("expand_cidr",
+		"Expand one IPv4 CIDR into individual addresses, bounded by max_hosts (default 1024). Rejects an oversized prefix instead of allocating unbounded memory. Never leaves the given prefix.",
+		obj(map[string]any{
+			"cidr":      str("IPv4 CIDR, e.g. 192.168.0.0/29"),
+			"max_hosts": intp("maximum addresses to expand (default 1024)"),
+		}, "cidr"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				CIDR     string `json:"cidr"`
+				MaxHosts int    `json:"max_hosts"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			ips, err := probe.ExpandCIDR(a.CIDR, a.MaxHosts)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			b, _ := json.MarshalIndent(map[string]any{"count": len(ips), "addresses": ips}, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+func (t *ToolSet) tcpProbe() actool.CoreTool {
+	return writeTool("tcp_probe",
+		"Connect to one host:port with a bounded timeout and capture an optional service banner (up to 1 KiB). A pure liveness check: it sends no data and never reads more than one banner read.",
+		obj(map[string]any{
+			"host":       str("hostname or IP"),
+			"port":       intp("TCP port"),
+			"timeout_ms": intp("connect/banner timeout in milliseconds (default 5000)"),
+		}, "host", "port"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				Host      string `json:"host"`
+				Port      int    `json:"port"`
+				TimeoutMS int    `json:"timeout_ms"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			timeout := time.Duration(a.TimeoutMS) * time.Millisecond
+			if timeout <= 0 {
+				timeout = 5 * time.Second
+			}
+			res := probe.TCPProbe(ctx, t.probeDialer(ctx, "tcp_probe"), a.Host, a.Port, timeout)
+			b, _ := json.MarshalIndent(res, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+func (t *ToolSet) httpLoginCheck() actool.CoreTool {
+	return writeTool("http_login_check",
+		"Fetch a page, parse its login forms (credential fields and hidden CSRF fields), and submit one approved credential pair to the first form. Reports status/location/body hash; success is your call from the response, never asserted by the tool.",
+		obj(map[string]any{
+			"url":      str("page URL carrying the login form (task scope)"),
+			"username": str("test credential username"),
+			"password": str("test credential password"),
+		}, "url", "username", "password"),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				URL      string `json:"url"`
+				Username string `json:"username"`
+				Password string `json:"password"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			client := t.probeHTTPClient(ctx, "http_login_check")
+			resp, err := client.Get(a.URL)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			body := make([]byte, 64<<10)
+			n, _ := resp.Body.Read(body)
+			resp.Body.Close()
+			forms := probe.ParseLoginForms(string(body[:n]))
+			if len(forms) == 0 {
+				return actool.Errorf("no login form with a password field found at " + a.URL), nil
+			}
+			outcome := probe.LoginCheck(ctx, client, a.URL, forms[0], a.Username, a.Password)
+			b, _ := json.MarshalIndent(outcome, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+// fingerprintResponse analyzes already-captured response text/headers without
+// sending any request: the passive half of WAF/honeypot detection.
+func (t *ToolSet) fingerprintResponse() actool.CoreTool {
+	return readTool("fingerprint_response",
+		"Passively fingerprint a captured response (status, headers as JSON, body, optional service banner) for WAF and deception products. Sends NO network traffic.",
+		obj(map[string]any{
+			"headers": str("optional JSON object of response headers"),
+			"body":    str("optional response body"),
+			"banner":  str("optional service banner"),
+		}),
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				Headers json.RawMessage `json:"headers"`
+				Body    string          `json:"body"`
+				Banner  string          `json:"banner"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			obs := probe.Observation{Body: a.Body, Banner: a.Banner, Header: http.Header{}}
+			if len(a.Headers) > 0 {
+				var hdr map[string]string
+				if err := json.Unmarshal(a.Headers, &hdr); err == nil {
+					for k, v := range hdr {
+						obs.Header.Set(k, v)
+					}
+				}
+			}
+			ms := probe.Analyze(obs)
+			b, _ := json.MarshalIndent(map[string]any{"matches": ms}, "", "  ")
+			return actool.Text(string(b)), nil
+		})
+}
+
+

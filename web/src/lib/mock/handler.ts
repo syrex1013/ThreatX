@@ -2719,6 +2719,46 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (m === "POST") throw new Error("demo mode does not support side questions");
   }
 
+  // ── Offensive capabilities (demo static data) ──
+  if (seg[0] === "tasks" && seg[2] === "mode") {
+    if (m === "GET") return { mode: "standard", options: {} };
+    if (m === "PUT") return { mode: (b.mode as string) || "standard", options: b.options ?? {} };
+  }
+  if (seg[0] === "tasks" && seg[2] === "browser-capture") {
+    if (m === "POST")
+      return seg[3] === "start"
+        ? { task_id: seg[1], proxy_addr: "127.0.0.1:0", mode: "browser_capture" }
+        : { stopped: true };
+  }
+  if (seg[0] === "tasks" && m === "GET") {
+    if (seg[2] === "oob") return { callbacks: [] };
+    if (seg[2] === "attack-state") return { states: [] };
+    if (seg[2] === "coverage-domains") return { domains: [] };
+    if (seg[2] === "failed-angles") return { failed_angles: [] };
+  }
+  if (seg[0] === "findings" && seg[2] === "recordings" && m === "GET") return { recordings: [] };
+  if (path === "/protocols" && m === "GET") {
+    return {
+      protocols: [
+        { name: "mqtt", default_ports: [1883], safe_read_only: true },
+        { name: "redis", default_ports: [6379], safe_read_only: true },
+        { name: "postgres", default_ports: [5432], safe_read_only: true },
+      ],
+    };
+  }
+  if (path === "/vulndb/version" && m === "GET")
+    return { catalog_version: "2026.12.23", count: 1867, source: "cisa-kev-embedded" };
+  if (path === "/vulndb/match" && m === "GET") return { matches: [] };
+  if (path === "/audit/scan" && m === "POST") return { job_id: 1, commit_sha: "", findings: [] };
+  if (path === "/fofa/preview" && m === "POST")
+    return { query: b.query ?? "", total: 0, assets: [], approved: Boolean(b.approved) };
+  if (path === "/c2/payload" && m === "POST")
+    return {
+      spec: { implant_id: b.implant_id ?? "i1", platform: b.platform ?? "bash", callback_url: b.callback_url ?? "" },
+      script: `# demo payload for ${b.callback_url ?? ""}\n`,
+      sha256: "0".repeat(64),
+    };
+
   // ── Write fallback: succeed without persisting ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };
 

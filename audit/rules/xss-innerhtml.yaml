@@ -1,0 +1,5 @@
+id: xss-innerhtml
+severity: medium
+language: javascript
+message: "innerHTML assigned from variable"
+pattern: '\.innerHTML\s*=\s*[^"\'']'

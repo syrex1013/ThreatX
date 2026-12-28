@@ -1,0 +1,5 @@
+id: ldap-injection
+severity: medium
+language: java
+message: "LDAP filter concatenation"
+pattern: 'new SearchControls|search\(.*\+'

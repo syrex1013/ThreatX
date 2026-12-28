@@ -76,6 +76,10 @@ const RetestsTab = dynamic(() => import("./_tabs/retests-tab").then((m) => ({ de
   ssr: false,
   loading: () => null,
 });
+const OffensiveTab = dynamic(() => import("./_tabs/offensive-tab").then((m) => ({ default: m.OffensiveTab })), {
+  ssr: false,
+  loading: () => null,
+});
 const AssetsTab = dynamic(() => import("./_tabs/assets-tab").then((m) => ({ default: m.AssetsTab })), {
   ssr: false,
   loading: () => null,
@@ -104,6 +108,7 @@ const TABS = [
   { value: "broadcast", label: t("Broadcast") },
   { value: "findings", label: t("Findings") },
   { value: "retests", label: t("Retests") },
+  { value: "offense", label: t("Offense") },
   { value: "assets", label: t("Test assets") },
   { value: "credentials", label: t("Credentials") },
   { value: "coverage", label: t("Asset coverage") },
@@ -598,6 +603,9 @@ function TaskDetailInner() {
         </TabsContent>
         <TabsContent data-evidence-panel="" value="retests" className="mt-0">
           <RetestsTab key={id} taskId={id} />
+        </TabsContent>
+        <TabsContent data-evidence-panel="" value="offense" className="mt-0">
+          <OffensiveTab taskId={id} />
         </TabsContent>
         <TabsContent data-evidence-panel="" value="assets" className="mt-0">
           <AssetsTab taskId={id} />

@@ -35,6 +35,9 @@ func TestShippedSkillsParseCleanly(t *testing.T) {
 		if !e.IsDir() {
 			continue
 		}
+		if _, statErr := os.Stat(filepath.Join(dir, e.Name(), "SKILL.md")); statErr != nil {
+			continue // container directory without a skill entrypoint
+		}
 		sk, ok := byDir[e.Name()]
 		if !ok {
 			t.Errorf("skill %s: not parsed by LoadDir (frontmatter broken?)", e.Name())

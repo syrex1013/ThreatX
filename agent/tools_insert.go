@@ -750,6 +750,17 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// lease_status: check live per-host mutation leases before hitting lease conflicts.
 		t.leaseStatus(),
 		t.waitForLease(),
+		// Scope-gated offensive probes: race, raw-wire desync, WAF differential,
+		// WAF/honeypot fingerprint, SSRF targets, directory probe, CIDR expand,
+		// TCP banner, login-form check.
+		t.raceHTTP(), t.desyncProbe(), t.wafDifferential(), t.wafProbe(),
+		t.ssrfProbe(), t.dirProbe(), t.expandCIDR(), t.tcpProbe(),
+		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(),
+		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
+		t.credentialMatrix(),
+		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.apkTool(), t.wechatTool(),
+		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
+		t.retestRecordTool(), t.egressPlanTool(),
 		t.a2aSendTool(), // A2A delegation to another artex task or external agent
 		t.taskBriefTool(),
 		// The following tools are still [not given] to workers, reserved for
@@ -781,6 +792,14 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		// list_untested_assets: query untested assets in this task's scope on demand
 		// (by type + paginated), and decide on supplementary testing yourself.
 		t.listUntestedAssets(),
+		// Scope-gated offensive probes (shared with workers).
+		t.raceHTTP(), t.desyncProbe(), t.wafDifferential(), t.wafProbe(),
+		t.ssrfProbe(), t.dirProbe(), t.expandCIDR(), t.tcpProbe(),
+		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(),
+		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
+		t.credentialMatrix(), t.fofaQueryTool(), t.sastAuditTool(), t.vulndbTool(),
+		t.protocolProbeTool(), t.surfaceTool(), t.c2LabTool(), t.postexTool(),
+		t.retestRecordTool(), t.egressPlanTool(), t.apkTool(), t.wechatTool(),
 	}
 }
 

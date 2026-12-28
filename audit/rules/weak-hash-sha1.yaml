@@ -1,0 +1,5 @@
+id: weak-hash-sha1
+severity: low
+language: any
+message: "SHA1 used for hashing"
+pattern: '\b(sha1|SHA1)\b'

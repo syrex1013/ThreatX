@@ -1,0 +1,5 @@
+id: prototype-pollution
+severity: high
+language: javascript
+message: "merge user input into object"
+pattern: 'Object\.assign\(|lodash\.merge\('

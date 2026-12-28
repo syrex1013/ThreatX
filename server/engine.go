@@ -1084,8 +1084,13 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 
 	// runRound runs one planning round (with debounce coalescing + the guards). src is only used to tell the trigger source apart in logs.
 	runRound := func(src string) {
+		mode := e.taskExecutionMode(t)
 		// debounce: coalesce a burst of changes into one planning round
-		timer := time.NewTimer(e.debounce)
+		debounce := e.debounce
+		if fastCTF(mode) && (debounce <= 0 || debounce > fastCTFPlannerDebounce) {
+			debounce = fastCTFPlannerDebounce
+		}
+		timer := time.NewTimer(debounce)
 	drain:
 		for {
 			select {
@@ -1185,7 +1190,9 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			}
 		}
 		taskIDInt, _ := strconv.ParseInt(t.ID, 10, 64)
-		pctx := e.withTaskSandbox(e.budgetRoundCtx(e.plannerGateContext(ectx, t, intercept.DefaultTargetWaitBound), t, false), t.ID)
+		pctx := e.withTaskSandbox(e.budgetRoundCtx(e.plannerGateContext(ectx, t, targetWaitFor(mode, intercept.DefaultTargetWaitBound)), t, false), t.ID)
+		pctx = db.WithTaskExecutionMode(pctx, &mode)
+		pctx = agent.AttachJEPAFromEnv(pctx)
 		resets := t.planResets.Load()
 		e.BeginLLMCall(t.ID)
 		met, reason, err := planner.Plan(pctx, taskIDInt, e.m.assets, t.Store, t.Goal, triggers, t.TargetGuard.Hooks(), emit)
@@ -1317,6 +1324,13 @@ func startClaimHeartbeat(store *db.ExplorationStore, interval time.Duration, lab
 }
 
 func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
+	mode := e.taskExecutionMode(t)
+	idle := func(def time.Duration) time.Duration {
+		if fastCTF(mode) && def > fastCTFWorkerIdleSleep {
+			return fastCTFWorkerIdleSleep
+		}
+		return def
+	}
 	for {
 		select {
 		case <-ctx.Done():
@@ -1325,13 +1339,13 @@ func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 		}
 		_, worker := e.snapshotFor(t)
 		if worker == nil {
-			if sleepCtx(ctx, 1500*time.Millisecond) {
+			if sleepCtx(ctx, idle(1500*time.Millisecond)) {
 				return
 			}
 			continue
 		}
 		if e.IsPaused(t.ID) {
-			if sleepCtx(ctx, 1000*time.Millisecond) {
+			if sleepCtx(ctx, idle(1000*time.Millisecond)) {
 				return
 			}
 			continue // user-paused: don't claim/execute intents
@@ -1340,19 +1354,19 @@ func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 			return
 		}
 		if e.isSettling(t.ID) {
-			if sleepCtx(ctx, 1000*time.Millisecond) {
+			if sleepCtx(ctx, idle(1000*time.Millisecond)) {
 				return
 			}
 			continue // task timeout settlement in progress: claim no new intents (running ones settle themselves; the coordinator waits for them to drain)
 		}
 		if e.budgetBlocksClaim(t.ID) {
-			if sleepCtx(ctx, 1000*time.Millisecond) {
+			if sleepCtx(ctx, idle(1000*time.Millisecond)) {
 				return
 			}
 			continue // run budget below one worker's estimate: dispatch no new worker (the planner loop settles the task)
 		}
 		if isTerminalStatus(e.m.TaskStatus(t.ID)) {
-			if sleepCtx(ctx, 1000*time.Millisecond) {
+			if sleepCtx(ctx, idle(1000*time.Millisecond)) {
 				return
 			}
 			continue // task already terminal (done/failed/timeout): stop claiming leftover intents; do not churn the frontier after completion
@@ -1362,7 +1376,7 @@ func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 		}
 		claimed := e.runWorkerStep(ctx, t, name, worker)
 		e.decInflight(t.ID)
-		if !claimed && sleepCtx(ctx, 800*time.Millisecond) {
+		if !claimed && sleepCtx(ctx, idle(800*time.Millisecond)) {
 			return
 		}
 	}
@@ -1436,7 +1450,10 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	}
 	label := fmt.Sprintf("%s · #%d", name, iid)
 	workCtx = intercept.WithTaskContext(workCtx, t.ID, label, taskEmit)
-	workCtx = intercept.WithTargetScope(workCtx, t.targetScope(intercept.DefaultTargetWaitBound))
+	mode := e.taskExecutionMode(t)
+	workCtx = db.WithTaskExecutionMode(workCtx, &mode)
+	workCtx = agent.AttachJEPAFromEnv(workCtx)
+	workCtx = intercept.WithTargetScope(workCtx, t.targetScope(targetWaitFor(mode, intercept.DefaultTargetWaitBound)))
 	workCtx = e.withTaskSandbox(workCtx, t.ID)
 	if sg := e.statefulGuardForTask(); sg != nil {
 		workCtx = intercept.WithStatefulGuard(workCtx, sg)
@@ -1482,6 +1499,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// the intent still belongs to this work and the task is not paused/killed/cancelled
 	// [and has not entered settlement]; otherwise yield to the matching branch (no retries during settlement, so backoff does not eat into other workers' graceful-settlement window).
 	maxRetries, retryBackoff := e.modelErrorRetryPolicy()
+	if fastCTF(mode) && (retryBackoff <= 0 || retryBackoff > fastCTFRetryBackoff) {
+		retryBackoff = fastCTFRetryBackoff
+	}
 	for attempt := 1; attempt <= maxRetries &&
 		retryableWorkerModelError(reason, err) &&
 		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID); attempt++ {
@@ -1749,6 +1769,44 @@ func (e *Engine) statefulGuardForTask() *intercept.StatefulTargetGuard {
 	})
 	return e.statefulGuard
 }
+
+// taskExecutionMode reads the task's persisted execution mode. Missing rows,
+// tables or stores read as the standard zero mode (default behavior).
+func (e *Engine) taskExecutionMode(t *Task) db.TaskExecutionMode {
+	if e == nil || e.m == nil || e.m.pg == nil || t == nil {
+		return db.TaskExecutionMode{}
+	}
+	taskID, err := strconv.ParseInt(t.ID, 10, 64)
+	if err != nil || taskID <= 0 {
+		return db.TaskExecutionMode{}
+	}
+	rec, err := e.m.pg.GetTaskExecutionMode(taskID)
+	if err != nil || rec == nil {
+		return db.TaskExecutionMode{}
+	}
+	return *rec
+}
+
+// fastCTF compresses waiting between steps while scope, target gates and
+// audit logging remain unchanged.
+func fastCTF(mode db.TaskExecutionMode) bool {
+	return mode.Mode == db.TaskModeFastCTF || mode.Options.IsFastCTF()
+}
+
+// targetWaitFor shortens the target-gate wait bound under fast_ctf.
+func targetWaitFor(mode db.TaskExecutionMode, def time.Duration) time.Duration {
+	if fastCTF(mode) && def > fastCTFTargetWait {
+		return fastCTFTargetWait
+	}
+	return def
+}
+
+const (
+	fastCTFWorkerIdleSleep = 100 * time.Millisecond
+	fastCTFPlannerDebounce = 100 * time.Millisecond
+	fastCTFTargetWait      = 10 * time.Second
+	fastCTFRetryBackoff    = 250 * time.Millisecond
+)
 
 func (e *Engine) emitPollLoopOperatorHandoff(t *Task, workerName string, intentID int64) {
 	q := "Repeated identical read-only polls detected (target state appears unchanged or waiting for an external reset). Please reset/restart the instance and reply with the new base URL or instructions to continue."

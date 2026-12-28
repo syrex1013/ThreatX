@@ -1,0 +1,5 @@
+id: error-ignored
+severity: low
+language: go
+message: "ignored error with blank identifier"
+pattern: '_\s*=\s*[a-zA-Z_]+\('

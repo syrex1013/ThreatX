@@ -52,6 +52,10 @@ type Planner struct {
 	// with a per-run data envelope (field=lessons) and appends it after the
 	// rendered system prompt. The server renders the text from outcome records.
 	lessonsBlock string
+	// onStalled is invoked after a planning round persists the "stalled" state
+	// (not a transient provider retry). The server wires it to task-scoped LLM
+	// escalation; nil = no escalation hook.
+	onStalled func(ctx context.Context, taskID int64, reason string, failures int) error
 
 	// todos keeps ONE plan-scratchpad per task (keyed by exploration id) so the
 	// planner's multi-step plan survives across wake-ups — each Plan() is a fresh
@@ -122,6 +126,12 @@ func (p *Planner) SetConstraintInject(fn func() bool) { p.injectConstraints = fn
 // frames it as data. The server renders it from outcome records; it is never
 // editable through the prompt UI.
 func (p *Planner) SetLessonsBlock(block string) { p.lessonsBlock = block }
+
+// SetStallEscalation wires the server callback invoked when a planning round
+// reaches the persisted stalled state. Transient provider retries do not fire it.
+func (p *Planner) SetStallEscalation(fn func(ctx context.Context, taskID int64, reason string, failures int) error) {
+	p.onStalled = fn
+}
 
 // wantConstraints reports whether constraint injection is enabled (default yes).
 func (p *Planner) wantConstraints() bool { return p.injectConstraints == nil || p.injectConstraints() }
@@ -617,10 +627,13 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	}
 	// Domain tools + the basic default tool set (Read/Write/Edit/MultiEdit/LS/Glob/Grep/Bash).
 	// When the asset-coverage feature is off, drop add_task_scope/list_untested_assets (not in the prompt).
-	base := append(tsx.DropCoverageTools(tsx.PlannerTools()), defaultTools(p.workDir)...)
+	base := append(tsx.DropCoverageTools(tsx.PlannerTools()), tsx.ModeTools()...)
+	base = append(base, defaultTools(p.workDir)...)
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts)})
+	taskMode := db.TaskExecutionModeFrom(ctx)
 	tools, def, cleanup := AugmentTools(WithToolQuery(ctx, plannerToolQuery(goal, triggers)), "planner", base)
 	defer cleanup()
+	tools = applyFastCTFToolCaps(tools, taskMode.Options.IsFastCTF())
 	// The key situation (just-finished intents + the pre-fetched full graph) goes into
 	// [this round's user input] (see input below); the system prompt keeps only the
 	// static planning body. Moving it out keeps the system prompt stable across rounds,
@@ -630,6 +643,16 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// One envelope (one fresh nonce) per user message (#124, F3).
 	env := newDataEnvelope()
 	situational := plannerSituational(triggers, storeTriggerLookup(ts), tsx.graphOverviewDataFor(ctx, true), env)
+	if state := attackStateContext(taskID, as); state != "" {
+		situational += env.wrap("attack_state", state)
+	}
+	if dead := failedAnglesContext(taskID, as); dead != "" {
+		situational += env.wrap("dead_end_angles", dead)
+	}
+	if jepa := jepaHintBlock(ctx, taskID, as, ts, "planner", ""); jepa != "" {
+		situational += env.wrap("jepa_advisory_hints", jepa)
+	}
+	lean := taskMode.Options.IsLean()
 	// Task-level deadline / endgame mode (injected via ctx, see taskclock.go). On the
 	// endgame round, the task-timeout planner wrap-up prompt is spliced into this
 	// round's user input (along with situational) as [this round's operating
@@ -644,7 +667,9 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// Coverage ledger (coverage-only): compact line each round; capped gap list on a
 	// wrap-up round. Its agent-reported gap lines are framed with this message's env.
 	budgetRound := budgetRoundFrom(ctx)
-	situational += tsx.coverageLedgerBlock(tc.Final || budgetRound.WrapUp, env)
+	if !lean {
+		situational += tsx.coverageLedgerBlock(tc.Final || budgetRound.WrapUp, env)
+	}
 	// The main run directory <workDir>/tasks/<taskID>/main; create it first.
 	taskDir := ensureRunDir(p.workDir, taskID, 0)
 	ctx = intercept.WithReviewContext(ctx, taskDir, intercept.ReviewBackground{})

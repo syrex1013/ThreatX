@@ -1,0 +1,5 @@
+id: xss-unsafe-template
+severity: medium
+language: python
+message: "Jinja Markup on user input"
+pattern: 'Markup\(.*request'

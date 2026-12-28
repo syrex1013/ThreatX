@@ -1,0 +1,5 @@
+id: ssrf-js
+severity: high
+language: javascript
+message: "fetch with user supplied URL"
+pattern: 'fetch\(\s*(req|params|query)\.'

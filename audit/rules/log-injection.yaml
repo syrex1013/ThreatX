@@ -1,0 +1,5 @@
+id: log-injection
+severity: low
+language: any
+message: "user input interpolated into log"
+pattern: 'log\.(Printf|Print|Fatal)\(.*(%s| \+)'

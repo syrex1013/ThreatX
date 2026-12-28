@@ -1,0 +1,5 @@
+id: cors-wildcard
+severity: medium
+language: any
+message: "Access-Control-Allow-Origin wildcard"
+pattern: 'Access-Control-Allow-Origin.*\*'

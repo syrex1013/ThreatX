@@ -1,0 +1,5 @@
+id: private-key-commit
+severity: high
+language: any
+message: "embedded private key"
+pattern: '-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----'

@@ -198,6 +198,9 @@ func (s *Server) findingVerifyTools() []actool.CoreTool {
 				if err := s.m.pg.SetFindingVerification(f.ID, status, poe, note); err != nil {
 					return actool.Errorf(err.Error()), nil
 				}
+				if status == db.VerificationVerified {
+					s.continueAttackChain(f.ID)
+				}
 				if a.Verdict == "false_positive" && f.TaskID != nil {
 					if _, err := s.m.pg.ExtractLessonsForTask(ctx, *f.TaskID); err != nil {
 						log.Printf("[verify] lesson sync for finding %d: %v", f.ID, err)

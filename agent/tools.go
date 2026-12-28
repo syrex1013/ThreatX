@@ -3063,6 +3063,15 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		// list_untested_assets: query untested assets in this task's scope on demand
 		// (by type + paginated), and decide on supplementary testing yourself.
 		t.listUntestedAssets(),
+		// Scope-gated offensive probes (shared with workers).
+		t.raceHTTP(), t.desyncProbe(), t.wafDifferential(), t.wafProbe(),
+		t.ssrfProbe(), t.dirProbe(), t.expandCIDR(), t.tcpProbe(),
+		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(),
+		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
+		t.credentialMatrix(),
+		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.apkTool(), t.wechatTool(),
+		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
+		t.retestRecordTool(), t.egressPlanTool(),
 	}
 }
 

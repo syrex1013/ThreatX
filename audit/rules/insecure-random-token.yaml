@@ -1,0 +1,5 @@
+id: insecure-random-token
+severity: medium
+language: any
+message: "math/rand used for tokens"
+pattern: 'math/rand'

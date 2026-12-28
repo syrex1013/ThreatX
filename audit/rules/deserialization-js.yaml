@@ -1,0 +1,5 @@
+id: deserialization-js
+severity: high
+language: javascript
+message: "node-serialize unserialize"
+pattern: 'unserialize\('

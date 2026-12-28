@@ -1,0 +1,5 @@
+id: cmd-injection-go
+severity: high
+language: go
+message: "exec.Command with shell through sh -c"
+pattern: 'exec\.Command\("(sh|bash)",\s*"-c"'

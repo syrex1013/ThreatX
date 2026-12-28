@@ -1,0 +1,5 @@
+id: file-upload-unrestricted
+severity: high
+language: any
+message: "upload filename used without validation"
+pattern: '(SaveUploadedFile|os\.Rename)\([^)]*Filename'

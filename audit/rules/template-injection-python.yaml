@@ -1,0 +1,5 @@
+id: template-injection-python
+severity: high
+language: python
+message: "jinja2 from_string user input"
+pattern: 'from_string\(.*request|Template\(.*request'

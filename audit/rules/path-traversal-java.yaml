@@ -1,0 +1,5 @@
+id: path-traversal-java
+severity: medium
+language: java
+message: "new File with request parameter"
+pattern: 'new File\(.*request\.getParameter'

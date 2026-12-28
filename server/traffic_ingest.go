@@ -41,7 +41,7 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ingested, failed := 0, 0
+	ingested, failed, fingerprinted, wafHits, honeypots := 0, 0, 0, 0, 0
 	for _, e := range req.Exchanges {
 		e.RequestBody = truncateBody(e.RequestBody)
 		e.ResponseBody = truncateBody(e.ResponseBody)
@@ -50,8 +50,21 @@ func (s *Server) ingestTraffic(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		ingested++
+		// Passive WAF + honeypot fingerprinting on captured traffic. Nothing
+		// active is sent: only the already-captured response is inspected.
+		fp := traffic.AnalyzeResponse(e.Status, e.ResponseHeaders, e.ResponseBody)
+		if len(fp.Labels) > 0 {
+			if _, err := tr.RecordLatestExchangeFingerprint(e.URL, fp); err == nil {
+				fingerprinted++
+				wafHits += len(fp.WAF)
+				honeypots += len(fp.Honeypot)
+			}
+		}
 	}
-	writeJSON(w, 200, map[string]any{"ingested": ingested, "failed": failed})
+	writeJSON(w, 200, map[string]any{
+		"ingested": ingested, "failed": failed, "fingerprinted": fingerprinted,
+		"waf_matches": wafHits, "honeypot_matches": honeypots,
+	})
 }
 
 func truncateBody(s string) string {

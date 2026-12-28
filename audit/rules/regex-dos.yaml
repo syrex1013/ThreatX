@@ -1,0 +1,5 @@
+id: regex-dos
+severity: medium
+language: any
+message: "nested quantifier regex"
+pattern: '\(\\w\+\)\+'

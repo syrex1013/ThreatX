@@ -1,0 +1,5 @@
+id: open-redirect-js
+severity: medium
+language: javascript
+message: "res.redirect from query"
+pattern: 'res\.redirect\(.*req\.query'

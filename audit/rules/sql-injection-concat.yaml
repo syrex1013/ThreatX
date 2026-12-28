@@ -1,0 +1,5 @@
+id: sql-injection-concat
+severity: high
+language: go
+message: "SQL query built by string concatenation"
+pattern: 'SELECT .*\+'

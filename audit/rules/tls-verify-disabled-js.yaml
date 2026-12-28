@@ -1,0 +1,5 @@
+id: tls-verify-disabled-js
+severity: medium
+language: javascript
+message: "rejectUnauthorized false"
+pattern: 'rejectUnauthorized:\s*false'

@@ -293,6 +293,25 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	return nil
 }
 
+// FindingIDForRetest resolves a retest to its finding, so a post-completion hook
+// can act on the finding without changing FinishFindingRetest's signature.
+func (d *DB) FindingIDForRetest(retestID int64) (int64, error) {
+	var findingID int64
+	err := d.QueryRow(`SELECT finding_id FROM finding_retests WHERE id=$1`, retestID).Scan(&findingID)
+	return findingID, err
+}
+
+// FindingHasReproducedRetest reports whether an independent retest already
+// reproduced the finding (the verdict "reproduced" only exists on a completed
+// retest). It is the alternative proof accepted when a finding carries no
+// declared POE level.
+func (d *DB) FindingHasReproducedRetest(findingID int64) (bool, error) {
+	var ok bool
+	err := d.QueryRow(`SELECT EXISTS(SELECT 1 FROM finding_retests
+		WHERE finding_id=$1 AND status='completed' AND verdict='reproduced')`, findingID).Scan(&ok)
+	return ok, err
+}
+
 func (d *DB) RecoverFindingRetests() error {
 	_, err := d.Exec(`UPDATE finding_retests SET status='stopped', error='Server restarted; the retest was interrupted, please start it again', finished_at=now() WHERE status IN ('pending','running')`)
 	return err

@@ -1,0 +1,5 @@
+id: deserialization-java
+severity: high
+language: java
+message: "ObjectInputStream readObject"
+pattern: 'ObjectInputStream.*readObject'

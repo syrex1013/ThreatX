@@ -1,0 +1,5 @@
+id: xxe-go
+severity: medium
+language: go
+message: "encoding/xml Unmarshal"
+pattern: 'xml\.NewDecoder\('

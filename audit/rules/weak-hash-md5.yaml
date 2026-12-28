@@ -1,0 +1,5 @@
+id: weak-hash-md5
+severity: low
+language: any
+message: "MD5 used for hashing"
+pattern: '\b(md5|MD5)\b'

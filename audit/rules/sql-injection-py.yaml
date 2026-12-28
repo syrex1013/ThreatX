@@ -1,0 +1,5 @@
+id: sql-injection-py
+severity: high
+language: python
+message: "SQL cursor execute with f-string"
+pattern: 'execute\(\s*f["\'']'

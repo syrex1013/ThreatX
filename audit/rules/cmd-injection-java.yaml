@@ -1,0 +1,5 @@
+id: cmd-injection-java
+severity: high
+language: java
+message: "Runtime.exec with input"
+pattern: 'Runtime\.getRuntime\(\)\.exec\(.*\+'

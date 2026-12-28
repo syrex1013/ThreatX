@@ -1,0 +1,5 @@
+id: cmd-injection-js
+severity: high
+language: javascript
+message: "child_process exec with variable"
+pattern: 'child_process.*exec\(.*\+'

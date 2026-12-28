@@ -1,0 +1,5 @@
+id: tls-verify-disabled-py
+severity: medium
+language: python
+message: "verify=False in requests"
+pattern: 'verify\s*=\s*False'

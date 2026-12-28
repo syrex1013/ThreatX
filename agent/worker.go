@@ -654,12 +654,18 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// base = built-in worker tools ∪ host tools (traffic) ∪ default tools (incl. Bash);
 	// then augment with the agent's visible skills/MCP. During the SDK settlement
 	// phase, Bash is hidden via Settlement.DisabledTools (no local gating needed).
-	base := append(tsx.DropCoverageTools(tsx.WorkerTools()), w.extraTools...)
+	base := append(tsx.DropCoverageTools(tsx.WorkerTools()), tsx.ModeTools()...)
+	base = append(base, w.extraTools...)
 	// The worker deliberately gets no MultiEdit/Glob/Grep: precise file edits use Edit,
 	// searching goes through Bash(grep/find) — narrowing the tool surface and reducing
 	// low-value calls. The rest of the SDK default tools (Read/Write/Edit/LS/Bash/Sleep)
 	// are kept as usual.
 	base = append(base, defaultToolsExcept(w.workDir, "MultiEdit", "Glob", "Grep")...)
+	taskMode := db.TaskExecutionModeFrom(ctx)
+	lean := taskMode.Options.IsLean()
+	if lean {
+		base = filterToolsByWhitelist(base, taskMode.Options.EffectiveWhitelist())
+	}
 	ctx = WithRunInfo(ctx, RunInfo{TaskID: taskID, ExplorationID: explorationID(ts), IntentID: intent.ID})
 	gateTraffic := w.gateTraffic
 	ctx = WithGateConstantHooks(ctx, GateConstantHooks{
@@ -670,6 +676,14 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	})
 	tools, def, cleanup := AugmentTools(WithToolQuery(ctx, nodeSummary(intent)), "worker", base)
 	defer cleanup()
+	if lean {
+		// Whitelist applies after augmentation too: skills/MCP tools not named in
+		// the lean whitelist stay unavailable, and deferred tools cannot reveal them.
+		tools = filterToolsByWhitelist(tools, taskMode.Options.EffectiveWhitelist())
+		def.Deferred = nil
+		def.GlobalNames = nil
+	}
+	tools = applyFastCTFToolCaps(tools, taskMode.Options.IsFastCTF())
 
 	// The intent is the worker's [sole duty, an invariant across the whole run] → it
 	// goes into the system prompt together with the launch instruction and the raw
@@ -690,8 +704,21 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// inherit a parent run's background into the action reviewer.
 	ctx = intercept.WithReviewContext(ctx, runDir, intercept.ReviewBackground{})
 	workerEnv := newDataEnvelope()
-	overview := renderWorkerGraphOverview(tsx.graphOverviewDataFor(ctx, false), workerEnv)
+	overviewData := tsx.graphOverviewDataFor(ctx, false)
+	if lean {
+		trimLeanOverview(overviewData)
+	}
+	overview := renderWorkerGraphOverview(overviewData, workerEnv)
 	overview += workerEnv.wrap("intent_references", tsx.renderIntentReferences(ctx, intent.ID))
+	if state := attackStateContext(taskID, as); state != "" {
+		overview += workerEnv.wrap("attack_state", state)
+	}
+	if dead := failedAnglesContext(taskID, as); dead != "" {
+		overview += workerEnv.wrap("dead_end_angles", dead)
+	}
+	if hint := jepaHintBlock(ctx, taskID, as, ts, name, nodeSummary(intent)); hint != "" {
+		overview += workerEnv.wrap("jepa_advisory_hints", hint)
+	}
 	if brief := renderWorkerTaskBrief(tsx.taskBriefData(ctx), workerEnv); brief != "" {
 		if strings.TrimSpace(overview) == "" {
 			overview = workerEnv.intro() + brief
@@ -790,8 +817,10 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		Settlement: settle,
 		// large tool output spills to a file with a head + pointer (SDK tool.Capture);
 		// full output preserved on disk, in cmd-output/ or in the task's spill
-		// directory (spill.go). The truncation cap uses the SDK default (30000 chars).
-		ToolOutputDir: TaskToolOutputDir(w.workDir, taskID, runDir),
+		// directory (spill.go). The truncation cap uses the SDK default (30000 chars);
+		// lean mode lowers it to the configured byte cap.
+		ToolOutputDir:      TaskToolOutputDir(w.workDir, taskID, runDir),
+		MaxToolOutputChars: taskMode.Options.LeanOutputCap(),
 		Compaction:    compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
 		Todos:         actool.NewTodoStore(),                  // session-level scratch todos (TodoWrite), pure planning, discarded on exit
 		NonStreaming:  w.nonStreaming(),                       // when this profile selects non-streaming, use Provider.Complete

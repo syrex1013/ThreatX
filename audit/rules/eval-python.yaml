@@ -1,0 +1,5 @@
+id: eval-python
+severity: high
+language: python
+message: "eval() called"
+pattern: '(^|[^A-Za-z_])eval\('

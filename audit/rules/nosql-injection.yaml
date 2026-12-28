@@ -1,0 +1,5 @@
+id: nosql-injection
+severity: high
+language: javascript
+message: "query object built from request"
+pattern: 'find\(\s*req\.(query|body)'

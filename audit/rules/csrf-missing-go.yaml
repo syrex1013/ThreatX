@@ -1,0 +1,5 @@
+id: csrf-missing-go
+severity: medium
+language: go
+message: "form handler without CSRF check token"
+pattern: 'http\.ParseForm\(\)'

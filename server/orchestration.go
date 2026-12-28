@@ -545,6 +545,9 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			if err := s.m.pg.SetFindingVerification(findingID, status, poe, note); err != nil {
 				return actool.Errorf("report saved, but verification not recorded: " + err.Error()), nil
 			}
+			if status == db.VerificationVerified {
+				s.continueAttackChain(findingID)
+			}
 			msg := fmt.Sprintf("finding %d report updated (%d chars)\nverification: %s", nodeID, len(a.Report), status)
 			if status == db.VerificationVerified {
 				msg += fmt.Sprintf(" (POE L%d)", poe)

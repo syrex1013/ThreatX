@@ -1,0 +1,5 @@
+id: hardcoded-api-key
+severity: medium
+language: any
+message: "hardcoded API key literal"
+pattern: '(api[_-]?key|apikey)\s*[:=]\s*["\''][^"\'']{8,}'

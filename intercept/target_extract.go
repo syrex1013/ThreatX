@@ -46,6 +46,15 @@ var noTargetTools = toolSet(
 	"ask_operator",
 	// recorded traffic
 	"traffic_search", "traffic_get", "traffic_blob", "traffic_messages",
+	// offensive probes, task state and local pipelines: connection targets are
+	// enforced by the scope-gated dialer (PinnedDialer / probeDialer) and by the
+	// browser-capture/egress bindings; these tools do not declare scope targets.
+	"race_http", "desync_probe", "waf_differential", "waf_bypass", "waf_probe",
+	"http_login_check", "ssrf_probe", "dir_probe", "expand_cidr", "tcp_probe",
+	"oob_probe", "fingerprint_response", "attack_state", "failed_angles", "coverage_domains",
+	"credential_matrix", "c2_lab", "postex_toolchain", "fofa_query", "apk_analyze",
+	"wechat_pipeline", "vulndb_lookup", "protocol_probe", "surface_toolchain",
+	"sast_audit", "retest_record", "egress_plan", "jepa_hint", "set_task_mode",
 )
 
 func toolSet(names ...string) map[string]bool {

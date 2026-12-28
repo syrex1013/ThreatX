@@ -1,0 +1,5 @@
+id: integer-overflow-parse
+severity: low
+language: go
+message: "Atoi result unchecked"
+pattern: 'strconv\.Atoi\('

@@ -1,0 +1,5 @@
+id: xxe-java
+severity: high
+language: java
+message: "DocumentBuilderFactory without secure features"
+pattern: 'DocumentBuilderFactory\.newInstance\(\)'

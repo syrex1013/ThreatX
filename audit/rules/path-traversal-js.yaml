@@ -1,0 +1,5 @@
+id: path-traversal-js
+severity: medium
+language: javascript
+message: "fs.readFile with req parameter"
+pattern: 'fs\.(readFile|writeFile)Sync?\([^)]*req\.'
