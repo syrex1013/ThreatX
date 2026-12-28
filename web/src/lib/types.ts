@@ -1114,6 +1114,7 @@ export interface Settings {
   global_proxy?: string;
   python_interpreter?: string; // python interpreter path for custom script tools (empty = detect at runtime)
   workers?: number; // concurrent worker agent count (default 3); applies to tasks started afterwards
+  agent_language?: string; // natural-language output language for planner/worker/main/chat agents (auto|en|pl|tr|vi|zh-CN)
   // Task concurrency cap: max simultaneously "running" tasks. Off = unlimited; on, new tasks beyond the limit queue and start automatically when a slot frees up.
   task_concurrency_enabled?: boolean; // false by default
   task_concurrency_limit?: number; // defaults to 5 when enabled

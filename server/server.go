@@ -246,6 +246,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		})
 	}
 	s.initSetupToken()
+	s.installAgentLanguageResolver()
 	s.loadPasswordVersion()
 	s.initSideQuestions()
 	// Circuit-breaker thresholds/cooldowns are hot parameters on the failure path; push the global retry policy to the Registry once at startup,
@@ -4284,6 +4285,7 @@ func (s *Server) settingsPayload() map[string]any {
 		"global_proxy_set":         s.m.GlobalProxy() != "",
 		"python_interpreter":       strings.TrimSpace(pyStored), // user/auto-set value (empty = use runtime detection)
 		"workers":                  s.m.Workers(),               // number of concurrent worker agents (default 3); applies to tasks started afterwards
+		"agent_language":           s.agentLanguageCode(),       // planner/worker/main/chat natural-language output language (auto|en|pl|tr|vi|zh-CN)
 		"task_concurrency_enabled": concOn,                      // task concurrency cap switch (default off)
 		"task_concurrency_limit":   concLimit,                   // max simultaneously running tasks (default 5 when enabled)
 		// LLM failover pool. Default off; when on, agents on the global active profile automatically
@@ -4362,6 +4364,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		WebSearchProxy   *string `json:"web_search_proxy"`   // dedicated egress proxy (http/https/socks5); null = keep, "" = clear
 		GlobalProxy      *string `json:"global_proxy"`       // global egress proxy (http/https/socks5); null = keep, "" = clear (direct)
 		PythonInterp     *string `json:"python_interpreter"` // python interpreter path for the custom script tool
+		AgentLanguage    *string `json:"agent_language"`     // planner/worker/main/chat natural-language output language
 		Workers          *int    `json:"workers"`            // number of concurrent worker agents (>0); applies to tasks started afterwards
 		// task concurrency cap: max simultaneously "running" tasks. Off = unlimited; on, new tasks beyond the cap queue and start automatically as slots free up.
 		ConcurrencyEnabled *bool `json:"task_concurrency_enabled"`
@@ -4435,6 +4438,17 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	// A masked placeholder echoed back keeps the stored secret, like null.
 	req.BraveKey, req.TavilyKey, req.KeenableKey = keepIfMasked(req.BraveKey), keepIfMasked(req.TavilyKey), keepIfMasked(req.KeenableKey)
 	req.WebSearchProxy, req.GlobalProxy = keepIfMasked(req.WebSearchProxy), keepIfMasked(req.GlobalProxy)
+	if req.AgentLanguage != nil {
+		code, ok := agent.NormalizeAgentLanguage(*req.AgentLanguage)
+		if !ok {
+			writeErr(w, 400, "agent_language must be one of auto, en, pl, tr, vi, zh-CN")
+			return
+		}
+		if err := s.m.pg.SetSetting(settingAgentLanguage, code); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
 	if req.ConstraintsInjectPlanner != nil {
 		if err := s.m.pg.SetBool(settingConstraintsInjectPlanner, *req.ConstraintsInjectPlanner); err != nil {
 			writeErr(w, 500, err.Error())

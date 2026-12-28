@@ -2,7 +2,15 @@
 
 import * as React from "react";
 
-import { CpuIcon, FlaskConicalIcon, KeyboardIcon, RadioTowerIcon, SearchIcon, ShieldAlertIcon } from "lucide-react";
+import {
+  CpuIcon,
+  FlaskConicalIcon,
+  KeyboardIcon,
+  LanguagesIcon,
+  RadioTowerIcon,
+  SearchIcon,
+  ShieldAlertIcon,
+} from "lucide-react";
 import { toast } from "sonner";
 
 import { Button } from "@/components/ui/button";
@@ -52,6 +60,7 @@ export default function SystemSettingsPage() {
   const [savingKey, setSavingKey] = React.useState(false);
   const [pyInterp, setPyInterp] = React.useState("");
   const [workers, setWorkers] = React.useState("3");
+  const [agentLanguage, setAgentLanguage] = React.useState("auto");
   const [savingWorkers, setSavingWorkers] = React.useState(false);
   // Operation constraint injection scope (both on by default).
   const [injectPlanner, setInjectPlanner] = React.useState(true);
@@ -73,10 +82,26 @@ export default function SystemSettingsPage() {
     setGlobalProxyInput(s.global_proxy ?? "");
     setPyInterp(s.python_interpreter ?? "");
     setWorkers(String(s.workers ?? 3));
+    setAgentLanguage(s.agent_language ?? "auto");
     setInjectPlanner(s.constraints_inject_planner !== false);
     setInjectWorker(s.constraints_inject_worker !== false);
     setNoaCompaction(!!s.noa_compaction);
   }, []);
+
+  const saveAgentLanguage = (value: string) => {
+    const prev = agentLanguage;
+    setAgentLanguage(value);
+    api
+      .setSettings({ agent_language: value })
+      .then((s) => {
+        apply(s);
+        toast.success(t("Saved agent output language"));
+      })
+      .catch((e) => {
+        setAgentLanguage(prev);
+        toast.error(t("Save failed: {error}", { error: (e as Error).message }));
+      });
+  };
 
   const saveWorkers = () => {
     const n = Number(workers);
@@ -434,6 +459,43 @@ export default function SystemSettingsPage() {
               {globalProxyInput.trim()
                 ? t("Configured · all target traffic egresses through this proxy")
                 : t("Not configured · target traffic egresses directly")}
+            </p>
+          </CardContent>
+        </Card>
+
+        <Card className="mb-4 break-inside-avoid md:mb-6">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-base">
+              <LanguagesIcon className="size-4" />
+              {t("Agent output language")}
+            </CardTitle>
+            <CardDescription>
+              {t(
+                "Choose the language planner, worker, main and chat agents use for natural-language replies, intent summaries, facts, findings and reports. Code, commands, URLs, HTTP payloads and quoted evidence remain verbatim. Applies to subsequent agent runs immediately.",
+              )}
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="flex flex-col gap-2">
+            <Label htmlFor="agent-language" className="text-sm font-normal text-muted-foreground">
+              {t("Language")}
+            </Label>
+            <Select value={agentLanguage} onValueChange={saveAgentLanguage} disabled={!loaded}>
+              <SelectTrigger id="agent-language" className="max-w-xs">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">{t("Auto (default)")}</SelectItem>
+                <SelectItem value="en">English</SelectItem>
+                <SelectItem value="pl">Polski</SelectItem>
+                <SelectItem value="tr">Türkçe</SelectItem>
+                <SelectItem value="vi">Tiếng Việt</SelectItem>
+                <SelectItem value="zh-CN">简体中文</SelectItem>
+              </SelectContent>
+            </Select>
+            <p className="text-muted-foreground text-xs">
+              {t(
+                "Auto keeps the model default. Choose a language to enforce it in every planner, worker, main and chat agent prompt.",
+              )}
             </p>
           </CardContent>
         </Card>
