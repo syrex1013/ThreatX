@@ -2963,5 +2963,12 @@
   "Stop capture": "Dừng ghi",
   "Task browser capture": "Ghi trình duyệt theo tác vụ",
   "White-box SAST scan": "Quét SAST hộp trắng",
-  "https://github.com/org/repo or https://gitlab.com/org/repo": "https://github.com/org/repo hoặc https://gitlab.com/org/repo"
+  "https://github.com/org/repo or https://gitlab.com/org/repo": "https://github.com/org/repo hoặc https://gitlab.com/org/repo",
+  "Task egress route": "Task egress route",
+  "Configure a per-task Clash/mihomo proxy pool or SSH jump chain used by probes, impersonation and browser traffic.": "Configure a per-task Clash/mihomo proxy pool or SSH jump chain used by probes, impersonation and browser traffic.",
+  "Proxies": "Proxies",
+  "Jump hosts": "Jump hosts",
+  "Clash subscription YAML": "Clash subscription YAML",
+  "SSH jump chain (user@host:port,...)": "SSH jump chain (user@host:port,...)",
+  "Save egress route": "Save egress route"
 }

@@ -2724,6 +2724,11 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
     if (m === "GET") return { mode: "standard", options: {} };
     if (m === "PUT") return { mode: (b.mode as string) || "standard", options: b.options ?? {} };
   }
+  if (seg[0] === "tasks" && seg[2] === "egress") {
+    if (m === "GET") return { configured: false };
+    if (m === "PUT") return { ...b, configured: true };
+    if (m === "DELETE") return { cleared: true };
+  }
   if (seg[0] === "tasks" && seg[2] === "browser-capture") {
     if (m === "POST")
       return seg[3] === "start"

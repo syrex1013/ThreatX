@@ -104,7 +104,9 @@ type Worker struct {
 	// lessonsBlock is the raw RSI evidence block. Empty = off. Execute() frames
 	// it with a per-run data envelope (field=lessons) and appends it after the
 	// rendered system prompt. The server renders the text from outcome records.
-	lessonsBlock string
+	lessonsBlock        string
+	browserCaptureStart func(int64) (string, error)
+	browserCaptureStop  func(int64) error
 }
 
 // WorkerSessionID returns the stable transcript key used by a worker intent.
@@ -633,6 +635,7 @@ func (w *Worker) ExecuteWithMessage(ctx context.Context, name string, taskID int
 
 func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, error) {
 	tsx := NewToolSet(ts, name)
+	defer tsx.CloseEgressProxies()
 	tsx.SetFindingRecorder(w.findingRecorder)
 	tsx.SetFindingRecordedHook(w.findingRecordedHook)
 	tsx.SetTriageClient(w.triage)
@@ -644,6 +647,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	if as != nil {
 		tsx.SetAssetStore(as, as.Companies())
 	}
+	tsx.SetBrowserCapture(w.browserCaptureStart, w.browserCaptureStop)
 	tsx.SetWorkBase(w.workDir)  // ingest_bbot reads its file under the same base as the file tools below
 	tsx.SetOwnerNode(intent.ID) // assets this worker discovers anchor to its intent → visible to the task
 	tsx.SetEnrich(enr)          // async DNS/HTTP auto-completion for assets this worker writes
@@ -732,6 +736,15 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		dynamicTail += constraintBlock(ts) // inject the operation constraints (if any) into the system prompt; the worker strictly obeys them during execution
 	}
 	dynamicTail += engagementBlock(ts) // engagement context (name + HackerOne username), read per round
+	if as != nil {
+		if ids := intentAssetIDs(intent); len(ids) > 0 {
+			if assets, err := as.GetByIDs(ids); err == nil {
+				if hp := honeypotPreflightBlock(assets); hp != "" {
+					overview += workerEnv.wrap("honeypot_preflight", hp)
+				}
+			}
+		}
+	}
 	// intent block → launch instruction in the system tail; intent-anchored assets
 	// carry target-influenced fields (PageTitle, Description, etc.) and go into
 	// the launch user message inside workerEnv's data envelope (#124).
@@ -821,10 +834,10 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// lean mode lowers it to the configured byte cap.
 		ToolOutputDir:      TaskToolOutputDir(w.workDir, taskID, runDir),
 		MaxToolOutputChars: taskMode.Options.LeanOutputCap(),
-		Compaction:    compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
-		Todos:         actool.NewTodoStore(),                  // session-level scratch todos (TodoWrite), pure planning, discarded on exit
-		NonStreaming:  w.nonStreaming(),                       // when this profile selects non-streaming, use Provider.Complete
-		MaxTokens:     w.maxTokens(),                          // 0 = send no cap; the server default decides
+		Compaction:         compactionConfig(w.compactionWindow()), // long tool-heavy runs stay within the window
+		Todos:              actool.NewTodoStore(),                  // session-level scratch todos (TodoWrite), pure planning, discarded on exit
+		NonStreaming:       w.nonStreaming(),                       // when this profile selects non-streaming, use Provider.Complete
+		MaxTokens:          w.maxTokens(),                          // 0 = send no cap; the server default decides
 
 		// On by default; ARTEX_UNTRUSTED_BOUNDARY=0 opts out: nonce-frame tool output as untrusted data.
 		UntrustedOutputBoundary: untrustedBoundaryEnabled(),

@@ -915,6 +915,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	wk.SetNoaEnabled(s.m.NoaCompactionEnabled)     // experimental: noa context compaction (platform-level switch, read every run)
 	wk.SetRunTimeout(time.Duration(s.agentRunSeconds("worker")) * time.Second)
 	wk.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
+	wk.SetBrowserCapture(s.m.StartBrowserCapture, s.m.StopBrowserCapture)
 	if s.m.traffic != nil {
 		wk.SetGateTraffic(s.m.traffic)
 	}
@@ -931,6 +932,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl.SetKillWork(s.engine.KillWork)
 	pl.SetSteerWork(s.engine.SteerWork)
 	pl.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
+	pl.SetBrowserCapture(s.m.StartBrowserCapture, s.m.StopBrowserCapture)
 	pl.SetWebSearch(s.webSearchFor("planner"))
 	pl.SetConstraintInject(s.constraintInjectPlanner) // operation-constraint injection into the planner (configurable, on by default)
 	// Stall escalation: a stalled planning round (not a transient provider error)
@@ -953,6 +955,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	main.SetMaxTokens(mainRuntime.maxTokens)
 	main.SetNoaEnabled(s.m.NoaCompactionEnabled) // experimental: noa context compaction (platform-level switch, read every run)
 	main.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
+	main.SetBrowserCapture(s.m.StartBrowserCapture, s.m.StopBrowserCapture)
 	main.SetWebSearch(s.webSearchFor("mainagent"))
 	main.SetSteerWork(s.engine.SteerWork) // steer_work: real-time course correction on running work by a human
 	bundle := &taskAgentBundle{

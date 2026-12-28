@@ -54,7 +54,7 @@ var noTargetTools = toolSet(
 	"oob_probe", "fingerprint_response", "attack_state", "failed_angles", "coverage_domains",
 	"credential_matrix", "c2_lab", "postex_toolchain", "fofa_query", "apk_analyze",
 	"wechat_pipeline", "vulndb_lookup", "protocol_probe", "surface_toolchain",
-	"sast_audit", "retest_record", "egress_plan", "jepa_hint", "set_task_mode",
+	"sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "jepa_hint", "set_task_mode",
 )
 
 func toolSet(names ...string) map[string]bool {

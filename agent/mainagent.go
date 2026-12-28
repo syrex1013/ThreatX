@@ -35,6 +35,8 @@ type MainAgent struct {
 	nonStreamingFn      func() bool                            // resolver: use non-streaming (Complete) path? (nil = streaming)
 	noaEnabledFn        func() bool                            // resolver: use experimental noa compaction? (nil = off)
 	maxTokensFn         func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
+	browserCaptureStart func(int64) (string, error)
+	browserCaptureStop  func(int64) error
 }
 
 // SetNoaEnabled wires a resolver deciding whether runs use the experimental noa
@@ -116,12 +118,14 @@ func mainAgentSystem(goal, dataDir, _ string) string {
 // target-only Guard) sees every tool call; may be nil.
 func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.AssetStore, ts *db.ExplorationStore, goal, message string, hooks harness.HookRunner, emit func(db.Activity), notify, resume func(), notifyGoal func([]string), notifyHint func(string, []string)) (string, error) {
 	tsx := NewToolSet(ts, "human")
+	defer tsx.CloseEgressProxies()
 	tsx.SetFindingRecorder(m.findingRecorder)
 	tsx.SetFindingRecordedHook(m.findingRecordedHook)
 	if as != nil {
 		tsx.SetAssetStore(as, as.Companies())
 	}
 	tsx.SetTaskID(taskID)
+	tsx.SetBrowserCapture(m.browserCaptureStart, m.browserCaptureStop)
 	tsx.SetCoverageEnabled(coverageOn(as, taskID))
 	tsx.SetCapabilityStrict(capabilityStrictFor(as, taskID))
 	tsx.SetNotify(notify)         // generic wake-up (write ops without a dedicated callback go through it, debounced)

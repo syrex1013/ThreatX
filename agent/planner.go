@@ -51,7 +51,9 @@ type Planner struct {
 	// lessonsBlock is the raw RSI evidence block. Empty = off. Plan() frames it
 	// with a per-run data envelope (field=lessons) and appends it after the
 	// rendered system prompt. The server renders the text from outcome records.
-	lessonsBlock string
+	lessonsBlock        string
+	browserCaptureStart func(int64) (string, error)
+	browserCaptureStop  func(int64) error
 	// onStalled is invoked after a planning round persists the "stalled" state
 	// (not a transient provider retry). The server wires it to task-scoped LLM
 	// escalation; nil = no escalation hook.
@@ -605,6 +607,7 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// runs in a detached goroutine so it never adds latency to this round.
 	// Compactor advances once in Plan, not on an internal retry.
 	tsx := NewToolSet(ts, "planner")
+	defer tsx.CloseEgressProxies()
 	tsx.SetFindingRecorder(p.findingRecorder)
 	tsx.SetFindingRecordedHook(p.findingRecordedHook)
 	tsx.SetTriageClient(p.triage)
@@ -617,6 +620,7 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 		tsx.SetAssetStore(as, as.Companies())
 	}
 	tsx.SetTaskID(taskID)
+	tsx.SetBrowserCapture(p.browserCaptureStart, p.browserCaptureStop)
 	tsx.SetStatefulGuard(intercept.StatefulGuardFromContext(ctx))
 	tsx.SetCoverageEnabled(coverageOn(as, taskID))
 	tsx.SetCapabilityStrict(capabilityStrictFor(as, taskID))

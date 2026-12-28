@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
+	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/artex/probe"
 	"github.com/Autumn-27/artex/sandbox"
@@ -18,9 +20,7 @@ import (
 // It mirrors withWebFetch: the same pinned target-gate dialer, the same
 // sandbox egress policy in required mode, and the same redirect gate. The
 // timeout bounds one call; a probe tool never holds a connection longer.
-func (t *ToolSet) probeHTTPClient(ctx context.Context, toolName string) *http.Client {
-	scope, scoped := intercept.TargetScopeFromContext(ctx)
-	_ = scope
+func (t *ToolSet) probeBaseDial(ctx context.Context, toolName string, scoped bool) func(context.Context, string, string) (net.Conn, error) {
 	dialer := intercept.PinnedDialer(toolName, scoped)
 	if SandboxRequired() {
 		info, _ := SandboxRunInfoFromContext(ctx)
@@ -30,28 +30,99 @@ func (t *ToolSet) probeHTTPClient(ctx context.Context, toolName string) *http.Cl
 		}
 		dialer = sandboxScopeDialContext(pol, dialer)
 	}
+	return dialer
+}
+
+// egressGate returns the task's loopback egress proxy when a persisted egress
+// route exists. Proxies are cached per tool name so the scope gate sees the
+// calling tool; a changed stored plan rebuilds them.
+func (t *ToolSet) egressGate(ctx context.Context, toolName string, scoped bool) *egress.GateProxy {
+	if t.as == nil || t.taskID <= 0 {
+		return nil
+	}
+	rec, err := t.as.GetTaskEgressRoute(t.taskID)
+	if err != nil || rec == nil || len(rec.Plan) == 0 {
+		return nil
+	}
+	plan, err := egress.UnmarshalStored(t.taskID, rec.Plan)
+	if err != nil || plan == nil {
+		return nil
+	}
+	raw := string(rec.Plan)
+	t.egressMu.Lock()
+	defer t.egressMu.Unlock()
+	if t.egressRaw != raw {
+		for _, p := range t.egressProxies {
+			_ = p.Close()
+		}
+		t.egressProxies = map[string]*egress.GateProxy{}
+		t.egressRaw = raw
+	}
+	if p := t.egressProxies[toolName]; p != nil {
+		return p
+	}
+	// Gate proxy requests carry a fresh server context; retain the agent scope
+	// and sandbox policy captured when the proxy was built.
+	captured := context.WithoutCancel(ctx)
+	base := t.probeBaseDial(captured, toolName, scoped)
+	gate := func(_ context.Context, network, addr string) (net.Conn, error) {
+		return base(captured, network, addr)
+	}
+	gp, err := egress.StartGateProxy(context.Background(), gate, plan)
+	if err != nil {
+		return nil
+	}
+	t.egressProxies[toolName] = gp
+	return gp
+}
+
+// CloseEgressProxies tears down all cached per-task egress gate proxies.
+func (t *ToolSet) CloseEgressProxies() {
+	t.egressMu.Lock()
+	defer t.egressMu.Unlock()
+	for _, p := range t.egressProxies {
+		_ = p.Close()
+	}
+	t.egressProxies = nil
+	t.egressRaw = ""
+}
+
+// probeHTTPClient builds the scope-gated HTTP client every probe tool uses.
+// It mirrors withWebFetch: the same pinned target-gate dialer, the same
+// sandbox egress policy in required mode, and the same redirect gate. The
+// timeout bounds one call; a probe tool never holds a connection longer.
+// When the task has a persisted egress route, traffic goes through its
+// loopback gate proxy so the route's proxy pool or SSH jump chain is used.
+func (t *ToolSet) probeHTTPClient(ctx context.Context, toolName string) *http.Client {
+	_, scoped := intercept.TargetScopeFromContext(ctx)
+	if gp := t.egressGate(ctx, toolName, scoped); gp != nil {
+		pu, _ := url.Parse(gp.URL())
+		return withCooldown(&http.Client{
+			Timeout:       30 * time.Second,
+			Transport:     &http.Transport{Proxy: http.ProxyURL(pu)},
+			CheckRedirect: intercept.RedirectCheck(toolName),
+		}, t.taskID)
+	}
 	return withCooldown(&http.Client{
 		Timeout:       30 * time.Second,
-		Transport:     &http.Transport{DialContext: dialer},
+		Transport:     &http.Transport{DialContext: t.probeBaseDial(ctx, toolName, scoped)},
 		CheckRedirect: intercept.RedirectCheck(toolName),
 	}, t.taskID)
 }
 
 // probeDialer returns the TCP dialer for raw-wire and TCP probes: the target
-// gate first, sandbox egress policy second.
+// gate first, sandbox egress policy second. With an egress route it tunnels
+// through the loopback gate proxy.
 func (t *ToolSet) probeDialer(ctx context.Context, toolName string) probe.DialFunc {
 	_, scoped := intercept.TargetScopeFromContext(ctx)
-	dialer := intercept.PinnedDialer(toolName, scoped)
-	if SandboxRequired() {
-		info, _ := SandboxRunInfoFromContext(ctx)
-		pol, err := sandbox.NewEgressPolicy(info.TaskID, info.ScopeDomains, info.ScopeCIDRs, nil)
-		if err != nil {
-			pol, _ = sandbox.NewEgressPolicy(info.TaskID, nil, nil, nil)
-		}
-		dialer = sandboxScopeDialContext(pol, dialer)
+	if gp := t.egressGate(ctx, toolName, scoped); gp != nil {
+		return probe.DialFunc(func(callCtx context.Context, network, addr string) (net.Conn, error) {
+			return gp.DialContext(callCtx, network, addr)
+		})
 	}
-	return probe.DialFunc(func(ctx context.Context, network, addr string) (net.Conn, error) {
-		return dialer(ctx, network, addr)
+	base := t.probeBaseDial(ctx, toolName, scoped)
+	return probe.DialFunc(func(callCtx context.Context, network, addr string) (net.Conn, error) {
+		return base(callCtx, network, addr)
 	})
 }
 
@@ -344,4 +415,21 @@ func (t *ToolSet) fingerprintResponse() actool.CoreTool {
 		})
 }
 
-
+// ephemeralGate starts a short-lived loopback gate proxy that enforces the
+// target gate (and optional sandbox policy) and routes through the task's
+// persisted egress plan. Callers must Close it.
+func (t *ToolSet) ephemeralGate(ctx context.Context, toolName string) (*egress.GateProxy, error) {
+	_, scoped := intercept.TargetScopeFromContext(ctx)
+	var plan *egress.TaskRoutePlan
+	if t.as != nil && t.taskID > 0 {
+		if rec, err := t.as.GetTaskEgressRoute(t.taskID); err == nil && rec != nil && len(rec.Plan) > 0 {
+			plan, _ = egress.UnmarshalStored(t.taskID, rec.Plan)
+		}
+	}
+	captured := context.WithoutCancel(ctx)
+	base := t.probeBaseDial(captured, toolName, scoped)
+	gate := func(_ context.Context, network, addr string) (net.Conn, error) {
+		return base(captured, network, addr)
+	}
+	return egress.StartGateProxy(context.Background(), gate, plan)
+}

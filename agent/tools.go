@@ -9,10 +9,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
 	"github.com/Autumn-27/artex/db"
+	"github.com/Autumn-27/artex/egress"
 	"github.com/Autumn-27/artex/intercept"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
@@ -221,6 +223,14 @@ type ToolSet struct {
 	// Wired for the main agent + cross-task orchestration; nil elsewhere → falls back
 	// to the bare notify.
 	notifyHint func(origin string, texts []string)
+	// egress cache: per-task gate proxies built lazily from the persisted
+	// task_egress_routes plan. Raw is the stored JSON used to build proxies;
+	// a change tears them down and rebuilds.
+	egressMu            sync.Mutex
+	egressRaw           string
+	egressProxies       map[string]*egress.GateProxy
+	browserCaptureStart func(int64) (string, error)
+	browserCaptureStop  func(int64) error
 }
 
 // SetNotifyGoal wires the goal-add trigger callback (see ToolSet.notifyGoal). Set only
@@ -3066,12 +3076,12 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		// Scope-gated offensive probes (shared with workers).
 		t.raceHTTP(), t.desyncProbe(), t.wafDifferential(), t.wafProbe(),
 		t.ssrfProbe(), t.dirProbe(), t.expandCIDR(), t.tcpProbe(),
-		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(),
+		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(),
 		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
 		t.credentialMatrix(),
 		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.apkTool(), t.wechatTool(),
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
-		t.retestRecordTool(), t.egressPlanTool(),
+		t.retestRecordTool(), t.egressPlanTool(), t.browserCaptureTool(),
 	}
 }
 

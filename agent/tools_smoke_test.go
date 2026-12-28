@@ -84,7 +84,7 @@ func TestEveryToolCatalogWiring(t *testing.T) {
 		"oob_probe", "fingerprint_response", "attack_state", "failed_angles",
 		"coverage_domains", "credential_matrix", "c2_lab", "postex_toolchain",
 		"fofa_query", "apk_analyze", "wechat_pipeline", "vulndb_lookup",
-		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan",
+		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate",
 	}
 	for _, key := range newTools {
 		for _, agentKey := range []string{"worker", "planner", "mainagent"} {
@@ -131,6 +131,7 @@ func TestSafeToolHandlers(t *testing.T) {
 		{"c2_lab", `{"action":"payload","implant":"i1","platform":"bash","callback":"http://127.0.0.1:9000"}`},
 		{"sast_audit", `{"action":"trace","content":"x := r.URL.Query().Get(\"id\")\ndb.Query(x)","source":"r\\.URL","sink":"db\\.Query"}`},
 		{"sast_audit", `{"action":"scan_local","path":"` + dir + `"}`},
+		{"browser_capture", `{"action":"status"}`},
 		{"egress_plan", `{"clash":"proxies:\n  - name: p1\n    type: http\n    server: 127.0.0.1\n    port: 8080\n    username: u\n    password: s3cret"}`},
 		{"retest_record", `{"finding_id":1,"retest_id":2,"commands":[{"argv":["echo","proof-token"]}]}`},
 	}

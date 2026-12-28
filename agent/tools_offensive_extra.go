@@ -632,16 +632,48 @@ func (t *ToolSet) retestRecordTool() actool.CoreTool {
 
 func (t *ToolSet) egressPlanTool() actool.CoreTool {
 	return writeTool("egress_plan",
-		"Offensive egress routing plan: validate a Clash/mihomo proxy subscription and/or SSH jump-host chain for this task. Returns a redacted plan with per-task bindings; secrets are never echoed.",
+		"Offensive egress routing plan: validate and persist a Clash/mihomo proxy subscription and/or SSH jump-host chain for this task. Actions: apply (default) stores the plan used by all probe/browser traffic; status returns the stored redacted plan; clear removes it. Secrets are never echoed.",
 		obj(map[string]any{
-			"clash": str("Clash/mihomo subscription YAML"),
-			"jump":  str("SSH jump chain user@host:port,..."),
-			"mode":  str("direct|proxy|tunnel"),
+			"action": str("apply|status|clear (default apply)"),
+			"clash":  str("Clash/mihomo subscription YAML"),
+			"jump":   str("SSH jump chain user@host:port,..."),
+			"mode":   str("direct|proxy|tunnel"),
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
-			var a struct{ Clash, Jump, Mode string }
+			var a struct{ Action, Clash, Jump, Mode string }
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			switch strings.ToLower(strings.TrimSpace(a.Action)) {
+			case "status":
+				if t.as == nil || t.taskID <= 0 {
+					return jsonResult(map[string]any{"configured": false})
+				}
+				rec, err := t.as.GetTaskEgressRoute(t.taskID)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				if rec == nil || len(rec.Plan) == 0 {
+					return jsonResult(map[string]any{"configured": false})
+				}
+				plan, err := egress.UnmarshalStored(t.taskID, rec.Plan)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				res := plan.Redacted()
+				res["configured"] = true
+				if rec.UpdatedAt != "" {
+					res["updated_at"] = rec.UpdatedAt
+				}
+				return jsonResult(res)
+			case "clear":
+				if t.as != nil && t.taskID > 0 {
+					if err := t.as.SaveTaskEgressRoute(t.taskID, nil); err != nil {
+						return actool.Errorf(err.Error()), nil
+					}
+				}
+				t.CloseEgressProxies()
+				return jsonResult(map[string]any{"cleared": true})
 			}
 			mode := a.Mode
 			if mode == "" {
@@ -667,6 +699,14 @@ func (t *ToolSet) egressPlanTool() actool.CoreTool {
 			}
 			res := plan.Redacted()
 			if t.as != nil && t.taskID > 0 {
+				raw, err := plan.MarshalStored()
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				if err := t.as.SaveTaskEgressRoute(t.taskID, raw); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				res["persisted"] = true
 				loopback := ""
 				if p := plan.Pick(); p != nil {
 					loopback = p.RedactedURI()

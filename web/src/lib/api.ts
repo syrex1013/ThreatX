@@ -388,6 +388,13 @@ export const api = {
   startBrowserCapture: (id: string) =>
     post<{ task_id: number; proxy_addr: string; mode: string }>(`/tasks/${id}/browser-capture/start`),
   stopBrowserCapture: (id: string) => post<{ stopped: boolean }>(`/tasks/${id}/browser-capture/stop`),
+  taskEgress: (id: string) =>
+    get<{ configured: boolean; mode?: string; proxies?: any[]; jump_hosts?: any[]; updated_at?: string }>(
+      `/tasks/${id}/egress`,
+    ),
+  setTaskEgress: (id: string, input: { clash?: string; jump?: string; mode?: string }) =>
+    put<{ configured: boolean; mode?: string; proxies?: any[]; jump_hosts?: any[] }>(`/tasks/${id}/egress`, input),
+  clearTaskEgress: (id: string) => del<{ cleared: boolean }>(`/tasks/${id}/egress`),
   taskOOB: (id: string) => get<{ callbacks: any[] }>(`/tasks/${id}/oob`).then((r) => arr(r.callbacks)),
   taskAttackState: (id: string) => get<{ states: any[] }>(`/tasks/${id}/attack-state`).then((r) => arr(r.states)),
   taskCoverageDomains: (id: string) =>

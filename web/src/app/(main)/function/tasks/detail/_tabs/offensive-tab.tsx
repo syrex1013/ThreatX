@@ -5,6 +5,7 @@ import * as React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
@@ -31,6 +32,16 @@ export function OffensiveTab({ taskId }: { taskId: string }) {
   const [options, setOptions] = React.useState<Record<string, unknown>>({});
   const [savingMode, setSavingMode] = React.useState(false);
   const [captureAddr, setCaptureAddr] = React.useState("");
+  const [egress, setEgress] = React.useState<{
+    configured: boolean;
+    mode?: string;
+    proxies?: any[];
+    jump_hosts?: any[];
+  } | null>(null);
+  const [egressClash, setEgressClash] = React.useState("");
+  const [egressJump, setEgressJump] = React.useState("");
+  const [egressMode, setEgressMode] = React.useState("proxy");
+  const [egressSaving, setEgressSaving] = React.useState(false);
   const [oob, setOob] = React.useState<unknown[] | null>(null);
   const [states, setStates] = React.useState<unknown[] | null>(null);
   const [domains, setDomains] = React.useState<unknown[] | null>(null);
@@ -44,14 +55,17 @@ export function OffensiveTab({ taskId }: { taskId: string }) {
       api.taskAttackState(taskId),
       api.taskCoverageDomains(taskId),
       api.taskFailedAngles(taskId, 50),
+      api.taskEgress(taskId),
     ])
-      .then(([m, o, s, d, a]) => {
+      .then(([m, o, s, d, a, e]) => {
         setMode(m.mode || "standard");
         setOptions((m.options as Record<string, unknown>) ?? {});
         setOob(o);
         setStates(s);
         setDomains(d);
         setAngles(a);
+        setEgress(e);
+        if (e.mode) setEgressMode(e.mode);
         setError("");
       })
       .catch((e) => setError((e as Error).message));
@@ -91,6 +105,35 @@ export function OffensiveTab({ taskId }: { taskId: string }) {
     try {
       const res = await api.startBrowserCapture(taskId);
       setCaptureAddr(res.proxy_addr);
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  }
+
+  async function saveEgress() {
+    setEgressSaving(true);
+    try {
+      const res = await api.setTaskEgress(taskId, {
+        clash: egressClash,
+        jump: egressJump,
+        mode: egressMode,
+      });
+      setEgress(res);
+      setEgressClash("");
+      setEgressJump("");
+      setError("");
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setEgressSaving(false);
+    }
+  }
+
+  async function clearEgress() {
+    try {
+      await api.clearTaskEgress(taskId);
+      setEgress({ configured: false });
       setError("");
     } catch (e) {
       setError((e as Error).message);
@@ -155,6 +198,61 @@ export function OffensiveTab({ taskId }: { taskId: string }) {
             {t("Stop capture")}
           </Button>
           {captureAddr ? <code className="text-xs">HTTP_PROXY=http://{captureAddr}</code> : null}
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>{t("Task egress route")}</CardTitle>
+          <CardDescription>
+            {t(
+              "Configure a per-task Clash/mihomo proxy pool or SSH jump chain used by probes, impersonation and browser traffic.",
+            )}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <Badge variant={egress?.configured ? "default" : "secondary"}>
+              {egress?.configured ? t("Configured") : t("Not configured")}
+            </Badge>
+            {egress?.configured && egress.mode ? <Badge variant="secondary">{egress.mode}</Badge> : null}
+            {egress?.configured ? (
+              <span className="text-muted-foreground">
+                {t("Proxies")}: {egress.proxies?.length ?? 0} · {t("Jump hosts")}: {egress.jump_hosts?.length ?? 0}
+              </span>
+            ) : null}
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {(["proxy", "direct", "tunnel"] as const).map((m) => (
+              <Button
+                key={m}
+                size="sm"
+                variant={egressMode === m ? "default" : "outline"}
+                onClick={() => setEgressMode(m)}
+              >
+                {m}
+              </Button>
+            ))}
+          </div>
+          <textarea
+            className="min-h-24 w-full rounded-md border bg-background p-2 font-mono text-xs"
+            placeholder={t("Clash subscription YAML")}
+            value={egressClash}
+            onChange={(e) => setEgressClash(e.target.value)}
+          />
+          <Input
+            placeholder={t("SSH jump chain (user@host:port,...)")}
+            value={egressJump}
+            onChange={(e) => setEgressJump(e.target.value)}
+          />
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={egressSaving} onClick={() => void saveEgress()}>
+              {egressSaving ? t("Saving…") : t("Save egress route")}
+            </Button>
+            <Button size="sm" variant="outline" onClick={() => void clearEgress()}>
+              {t("Clear")}
+            </Button>
+          </div>
         </CardContent>
       </Card>
 
