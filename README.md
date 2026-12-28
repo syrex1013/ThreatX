@@ -161,24 +161,88 @@ A quick tour of the console. Click any panel to open the full-size image.
 
 ### Offensive toolkit
 
-- **Race, raw-wire and bypass primitives.** Synchronized multi-round RaceHTTP, compiled
-  `cmd/artex-probes` helpers (`race`, `desync_probe`, `waf_differential`), bounded WAF/Cloudflare
-  bypass payload variants, HTTP login checks, 16-target SSRF probing, directory, CIDR and TCP
-  probes, OOB correlation and response fingerprinting.
-- **WAF-aware egress and impersonation.** `egress_plan` validates and persists a per-task
-  Clash/mihomo proxy pool or SSH jump chain; a loopback gate proxy preflights every target through
-  the scope gate and routes probe, raw-wire and browser traffic through it (fail-closed when the
-  pool is exhausted). `http_impersonate` uses curl_cffi with real browser TLS/HTTP2 fingerprints
-  (Chrome/Firefox/Safari/Edge/Tor profiles) through the same scope-gated egress path.
-- **Browser capture for agents.** `browser_capture` starts/stops the task browser capture proxy
-  and records its binding; captured exchanges land in the same traffic store as the extension and
-  recording proxy. The task Offense tab exposes egress route management and capture controls.
-- **Post-exploitation and recon labs.** C2 lab listeners/implants/tasks, post-exploitation
-  toolchain helpers, FOFA asset search, APK analysis, WeChat pipeline helpers, a CISA KEV-backed
-  vulnerability lookup, 15 protocol adapters and a surface-toolchain map.
-- **Static and recording checks.** A YAML-rule SAST audit engine (57 rules), retest evidence
-  recordings with isolated replay, and a pre-worker honeypot/deception gate that warns workers when
-  anchored assets look like decoys.
+#### Protocol, web & exploit primitives
+
+- **Synchronized RaceHTTP** — multi-round (1–25 rounds) parallel HTTP race-condition attacker
+  (`race_http`) for last-byte/synchronized request testing.
+- **Raw-wire HTTP smuggling & WAF differential** — compiled `desync_probe` (HTTP request
+  smuggling/desync) and `waf_differential` (benign baseline vs mutation probing), including
+  `cmd/artex-probes`.
+- **Task-scoped OOB callback server** — built-in HTTP OOB listener with automatic blind-vulnerability
+  correlation (`oob_probe`).
+- **Passive WAF fingerprinting** — automatically identifies Cloudflare, AWS WAF, Akamai, Imperva,
+  ModSecurity/CRS, SafeLine and Alibaba Cloud WAF from captured traffic.
+- **Pure-Go recon & exploit probes** — zero-dependency `waf_probe`, `http_login_check` with
+  automatic `<form>` credential verification, 16-target `ssrf_probe` (loopback, internal and cloud
+  metadata endpoints), `dir_probe`, `expand_cidr`, and `tcp_probe`.
+- **Honeypot / deception target detection** — fingerprints Cowrie/ArtexPot decoys and runs a
+  pre-worker gate that warns workers before they spend turns on decoy services.
+- **WAF & Cloudflare bypasses** — bounded `waf_bypass` payload/variant generation
+  (encoding/case/comment/header/path/transport tricks) plus `http_impersonate` using curl_cffi
+  browser TLS/HTTP2 impersonation profiles (Chrome/Firefox/Safari/Edge/Tor) through the same
+  scope-gated egress path.
+
+#### Post-exploitation, C2 & lateral movement
+
+- **Native C2 & payload lab** — built-in listeners (`cmd/artex-c2`), implant registration and
+  tasking, three C2 egress modes (`direct`, `proxy`, `tunnel`), and payload generation.
+- **Auto attack-chain continuation** — confirmed High/Critical findings automatically spawn
+  follow-up exploitation intents (e.g. SQLi → exfiltration → login → lateral; file upload → shell).
+- **Persistent per-host `attack_state` pivot map** — tracks proven accesses, accounts, non-web
+  services and host-to-host pivot paths across the whole run without eviction.
+- **Automated credential-reuse matrix** — systematically tests every recovered credential across
+  all discovered intranet services and login portals.
+- **Dedicated post-exploitation & Windows AD toolchain** — pre-wired impacket, netexec, evil-winrm,
+  chisel, ligolo-ng, certipy, BloodHound and kerbrute workflows with getshell/lateral-movement
+  doctrine.
+- **Offensive egress routing** — per-task proxy pools, Clash/mihomo subscription parsing and SSH
+  jump-host chaining, persisted in `task_egress_routes` and enforced by a loopback gate proxy that
+  preflights every destination through the scope gate and fails closed when the pool is exhausted.
+  Routes are manageable through `egress_plan`, `/api/tasks/{id}/egress`, and the task Offense tab.
+
+#### Autonomous planning & execution boosters
+
+- **Stall escalation + dead-end memory** — automatically switches stalled workers/planner to a
+  stronger reasoning model profile and injects prior failed angles into the next attempt.
+- **Fast CTF mode + `skip_goal_decomposition`** — disables production pacing, one-writer leases and
+  ban cooldowns for rapid lab/CTF exploitation, alongside standard and lean task execution modes.
+- **JEPA world model (`cmd/artex-jepa`)** — local PyTorch model predicting target transitions and
+  converting unexpected responses into advisory attack hints.
+- **WAF ban cooldown & login-lockout guard** — pauses targeting during WAF bans and stops burning
+  operator test accounts after consecutive 401/403 responses.
+- **Auto-parsed 9-domain coverage matrix** — maps free-text facts and findings per asset onto nine
+  vulnerability classes to drive planner follow-ups and coverage gaps.
+- **Task-scoped headless browser traffic capture** — dedicated per-task loopback proxy for browser
+  exploitation, exposed to agents through the `browser_capture` tool and the task Offense tab.
+- **Token-saving lean execution mode** — cuts ~77% token spend on high-volume runs through tool
+  whitelisting, bounded/truncated outputs and direct goal seeding.
+
+#### Attack surfaces & target ingestion
+
+- **WeChat Mini-Program pipeline** — automated wxapkg unpacking, quality gate, endpoint/secret/
+  cloud-environment extraction, and A/B authorization testing.
+- **Mobile / APK pipeline** — integrated jadx, apktool, aapt, adb, frida and objection wrappers for
+  reversing, repackaging and backend API extraction.
+- **FOFA batch asset targeting** — pulls bulk targets directly from FOFA queries for ingestion and
+  testing.
+- **VulnDB / KEV-driven CVE hunting** — embedded offline CISA KEV catalog (1,867 entries) plus
+  live NVD/KEV/GHSA sync driving targeted exploitation.
+- **Specialized protocol & surface toolchains** — 15 middleware protocol adapters (MQTT, AMQP,
+  Kafka, Redis, Memcached, MongoDB, MySQL, PostgreSQL, Elasticsearch, RabbitMQ, ZooKeeper, etcd,
+  Consul, Cassandra and NATS), IoT/satellite/wireless/hardware workflows, and smart-contract
+  pipelines (EVM and Solana).
+
+#### White-box audit & PoC verification
+
+- **Static SAST / dataflow audit mode** — local Semgrep engine with 57 bundled rules, OWASP Noir
+  endpoint discovery, Java dependency decompilation, full source → sanitizer → sink tracing, and
+  GitHub/GitLab repository pull.
+- **Automated retest video recording** — replays exact PoC commands on screen, records isolated
+  evidence, and automatically discards failed recordings.
+
+> External binaries used by the specialized wrappers (jadx, apktool, semgrep, ffmpeg, impacket, etc.)
+> are availability-checked and report install hints; ThreatX ships the compiled helpers, 57 SAST
+> rules and the offline KEV catalog itself.
 
 ### Evidence, not chat logs
 
