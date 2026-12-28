@@ -420,7 +420,7 @@ func (b *sharedBrowser) launch(ctx context.Context, scope, proxy, caSPKI string)
 
 	args := sharedBrowserArgs(profileDir, proxy, caSPKI, runtime.GOOS)
 	cmd := exec.Command(exe, args...)
-	cmd.Env = agentProcessEnv(b.cfg.Priv)
+	cmd.Env = append(agentProcessEnv(b.cfg.Priv), "DBUS_SESSION_BUS_ADDRESS=/dev/null", "XDG_RUNTIME_DIR=/tmp", "NO_AT_BRIDGE=1")
 	applyExecCredential(cmd, b.cfg.Priv) // after Env: runs as the executor, HOME in its home
 	cmd.Stdout = nil
 	stderr, _ := cmd.StderrPipe()
@@ -456,9 +456,20 @@ func drainBrowserLog(r interface{ Read([]byte) (int, error) }) {
 	sc.Buffer(make([]byte, 64<<10), 1<<20)
 	n := 0
 	for sc.Scan() {
-		// Chromium is chatty on stderr; keep the first lines for diagnosis only.
+		line := sc.Text()
+		// Headless Chromium in a container is chatty about D-Bus/Bluetooth/GPU
+		// probes that have no corresponding services. Drop that known noise so
+		// real browser errors are the first lines we keep for diagnosis.
+		low := strings.ToLower(line)
+		noisy := strings.Contains(low, "system_bus_socket") || strings.Contains(low, "dbus") ||
+			strings.Contains(low, "bus.cc") || strings.Contains(low, "floss") ||
+			strings.Contains(low, "bluez") || strings.Contains(low, "bluetooth") ||
+			strings.Contains(low, "failed to connect to the bus")
+		if noisy {
+			continue
+		}
 		if n < 20 {
-			log.Printf("[browser] %s", sc.Text())
+			log.Printf("[browser] %s", line)
 			n++
 		}
 	}

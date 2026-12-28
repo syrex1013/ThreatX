@@ -103,13 +103,9 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				// The browser MCP drives the shared browser the operator can watch and
 				// take over, instead of a private headless one (sharedbrowser.go).
 				dial, shared := m, false
-				if agent.SandboxRequired() && (m.Transport == "" || m.Transport == "stdio") {
-					log.Printf("[sandbox] skipping local stdio MCP %q on panel (ARTEX_SANDBOX=required: panel never runs local agent subprocesses)", m.Name)
-					continue
-				}
 				if browser != nil && isSharedBrowserMCP(m) {
 					if agent.SandboxRequired() && !sharedBrowserAllowedInSandbox(ctx, m) {
-						log.Printf("[sandbox] skipping direct-network shared browser MCP %q (ARTEX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
+						logExecOnce("[sandbox] skipping direct-network shared browser MCP %q (ARTEX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
 						continue
 					}
 					var revoke func()
@@ -118,6 +114,12 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 						browserRevokes = append(browserRevokes, revoke)
 					}
 					usedSharedBrowser = usedSharedBrowser || shared
+				} else if agent.SandboxRequired() && (m.Transport == "" || m.Transport == "stdio") {
+					// Platform-owned shared-browser MCP is prepared above; ordinary
+					// agent-configurable stdio MCPs stay on the panel ban list. Log once so
+					// every agent run does not repeat the warning.
+					logExecOnce("[sandbox] skipping local stdio MCP %q on panel (ARTEX_SANDBOX=required: panel never runs local agent subprocesses)", m.Name)
+					continue
 				}
 				cl, err := connectMCP(ctx, dial, priv)
 				if err != nil {

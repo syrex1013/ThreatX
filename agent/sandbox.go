@@ -56,6 +56,10 @@ type SandboxRunInfo struct {
 	TaskDir      string // panel host path for /app/data/tasks/<id>
 	ScopeDomains []string
 	ScopeCIDRs   []string
+	// RefreshScope, when set, reloads the task's operator-approved scope from
+	// PostgreSQL so scope edits apply to running tasks on their next tool/exec
+	// without restarting the task engine.
+	RefreshScope func() ([]string, []string, error)
 }
 
 type sandboxCtxKey struct{}
@@ -71,7 +75,16 @@ func SandboxRunInfoFromContext(ctx context.Context) (SandboxRunInfo, bool) {
 		return SandboxRunInfo{}, false
 	}
 	v, ok := ctx.Value(sandboxCtxKey{}).(SandboxRunInfo)
-	return v, ok && v.TaskID != ""
+	if !ok || v.TaskID == "" {
+		return v, false
+	}
+	if v.RefreshScope != nil {
+		if doms, cidrs, err := v.RefreshScope(); err == nil {
+			v.ScopeDomains = doms
+			v.ScopeCIDRs = cidrs
+		}
+	}
+	return v, true
 }
 
 // containerWorkdir maps a panel WorkingDir under TaskDir onto /workspace inside the worker.

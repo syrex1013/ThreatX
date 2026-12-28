@@ -405,22 +405,37 @@ func (b *DockerBackend) startContainer(ctx context.Context, id string) error {
 }
 
 func (b *DockerBackend) createContainer(ctx context.Context, name string, spec map[string]any) (string, error) {
-	resp, err := b.dockerDo(ctx, http.MethodPost, "/containers/create?name="+url.QueryEscape(name), spec)
-	if err != nil {
-		return "", err
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
+		resp, err := b.dockerDo(ctx, http.MethodPost, "/containers/create?name="+url.QueryEscape(name), spec)
+		if err != nil {
+			return "", err
+		}
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8192))
+		resp.Body.Close()
+		if resp.StatusCode < 300 {
+			var out struct {
+				ID string `json:"Id"`
+			}
+			if err := json.Unmarshal(raw, &out); err != nil {
+				return "", err
+			}
+			return out.ID, nil
+		}
+		msg := strings.TrimSpace(string(raw))
+		low := strings.ToLower(msg)
+		conflict := resp.StatusCode == http.StatusConflict || strings.Contains(low, "already in use by container") || strings.Contains(low, "already exists")
+		lastErr = fmt.Errorf("create container %s: HTTP %d: %s", name, resp.StatusCode, msg)
+		if !conflict || attempt > 0 {
+			return "", lastErr
+		}
+		// A stale Created/Stopped container can hold the name (e.g. artex-egress-2
+		// after an interrupted cleanup). Force-remove it and retry once.
+		if rerr := b.removeContainer(ctx, name); rerr != nil {
+			return "", fmt.Errorf("%w (stale container cleanup failed: %v)", lastErr, rerr)
+		}
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode >= 300 {
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return "", fmt.Errorf("create container %s: HTTP %d: %s", name, resp.StatusCode, string(raw))
-	}
-	var out struct {
-		ID string `json:"Id"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
-		return "", err
-	}
-	return out.ID, nil
+	return "", lastErr
 }
 
 func (b *DockerBackend) resolveHostWorkspaceRoot(ctx context.Context) string {
@@ -643,9 +658,20 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		return nil, err
 	}
 
-	// Recreate proxy if missing or scope changed.
+	// Recreate proxy if missing or scope changed. On a scope change the worker's
+	// embedded DNS points at the old proxy IP, so remove the worker too and let
+	// the block below recreate it after the new proxy is up.
 	if tc == nil || tc.proxyID == "" || tc.scopeHash != sh {
-		b.removeContainer(ctx, proxyName)
+		if tc != nil && tc.scopeHash != sh && tc.workerID != "" {
+			if err := b.removeContainer(ctx, tc.workerID); err != nil {
+				log.Printf("[runner] task %s remove old worker %s on scope change: %v", taskID, tc.workerID, err)
+			} else {
+				tc.workerID = ""
+			}
+		}
+		if err := b.removeContainer(ctx, proxyName); err != nil {
+			log.Printf("[runner] task %s remove stale proxy %s: %v", taskID, proxyName, err)
+		}
 		proxySpec := map[string]any{
 			"Image": b.cfg.ProxyImage,
 			"User":  fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
@@ -694,7 +720,9 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 
 	// Create worker container strictly matching CONTRACT.md §4.
 	if tc.workerID == "" {
-		b.removeContainer(ctx, workerName)
+		if err := b.removeContainer(ctx, workerName); err != nil {
+			log.Printf("[runner] task %s remove stale worker %s: %v", taskID, workerName, err)
+		}
 		proxyURL := fmt.Sprintf("http://%s:%d", proxyName, DefaultProxyPort)
 		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyName, DefaultSocksPort)
 		workerSpec := map[string]any{
@@ -994,6 +1022,15 @@ func (b *DockerBackend) Delete(ctx context.Context, taskID string) error {
 	}
 
 	var errs []error
+	// Remove the worker first: deleting the network while a container is still
+	// attached returns HTTP 403 "network has active endpoints".
+	if tc.workerID != "" {
+		if err := b.removeContainer(cctx, tc.workerID); err != nil {
+			errs = append(errs, err)
+		} else {
+			tc.workerID = ""
+		}
+	}
 	if err := b.removeContainer(cctx, tc.proxyID); err != nil {
 		errs = append(errs, err)
 	} else {

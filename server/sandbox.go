@@ -100,18 +100,7 @@ func (s *Server) ReconcileIdleSandboxes(ctx context.Context) {
 
 // taskSandboxRunInfo builds the per-task sandbox metadata (including scope
 // domains and CIDRs for the per-task egress proxy) from PostgreSQL.
-func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo {
-	info := agent.SandboxRunInfo{
-		TaskID:  taskID,
-		TaskDir: filepath.Join(dataDir, "tasks", taskID),
-	}
-	if pg == nil {
-		return info
-	}
-	tid, err := strconv.ParseInt(taskID, 10, 64)
-	if err != nil || tid <= 0 {
-		return info
-	}
+func loadTaskSandboxScope(pg *db.DB, tid int64) (domains, cidrs []string) {
 	seenDom := map[string]bool{}
 	seenCIDR := map[string]bool{}
 	addDom := func(d string) {
@@ -120,14 +109,14 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 		d = strings.TrimPrefix(d, ".")
 		if d != "" && !seenDom[d] {
 			seenDom[d] = true
-			info.ScopeDomains = append(info.ScopeDomains, d)
+			domains = append(domains, d)
 		}
 	}
 	addCIDR := func(c string) {
 		c = strings.TrimSpace(c)
 		if c != "" && !seenCIDR[c] {
 			seenCIDR[c] = true
-			info.ScopeCIDRs = append(info.ScopeCIDRs, c)
+			cidrs = append(cidrs, c)
 		}
 	}
 	var companyIDs []int64
@@ -190,6 +179,28 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 				}
 			}
 		}
+	}
+	return domains, cidrs
+}
+
+func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo {
+	info := agent.SandboxRunInfo{
+		TaskID:  taskID,
+		TaskDir: filepath.Join(dataDir, "tasks", taskID),
+	}
+	if pg == nil {
+		return info
+	}
+	tid, err := strconv.ParseInt(taskID, 10, 64)
+	if err != nil || tid <= 0 {
+		return info
+	}
+	info.ScopeDomains, info.ScopeCIDRs = loadTaskSandboxScope(pg, tid)
+	// Live refresh: scope edits made while a task is running must reach the
+	// runner's egress proxy and in-process sandbox policy without a task restart.
+	info.RefreshScope = func() ([]string, []string, error) {
+		d, c := loadTaskSandboxScope(pg, tid)
+		return d, c, nil
 	}
 	return info
 }
