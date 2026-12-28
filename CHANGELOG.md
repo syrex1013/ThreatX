@@ -2,13 +2,23 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.10.0] - 2026-12-28
 
 ### Added
 
 - **Advanced offensive suite.** Exploit-chain synthesis/verification (`chain_plan`), Nuclei-compatible safe template engine (`nuclei_scan`), signed Ed25519 evidence bundles with HAR/curl replay and response diffing (`diff_finding`), GraphQL/WebSocket/HTTP2+3/gRPC-Web probes, AI/LLM + MCP red-team suite, cloud metadata + SigV4 S3/IAM + Kubernetes + JWT/OAuth/OIDC/SAML identity probes, Web3 Foundry/EIP-1967/ABI invariant engine, adaptive WAF evasion loop, swarm worker/schedule/drift/webhook coordinator, mobile/desktop Frida/Android/iOS/Electron helpers, report assistant (CVSS/EPSS/KEV/duplicates/templates/redaction), and traffic-derived OpenAPI inference/diff.
 - **UI + API integration.** Task Offense tab cards for exploit chains, traffic schema, advanced probes and swarm monitoring; finding-detail signed evidence bundle download and report-assistant submission preview; REST endpoints for all advanced features and swarm operations.
 - **Container tooling.** Docker image now includes `curl_cffi==0.17.1` for browser-fingerprint impersonation.
+- **Agent output language setting.** System Settings → Agent output language configures Auto, English, Polski, Türkçe, Tiếng Việt or 简体中文 for planner, worker, main and chat agent prose while code, commands, URLs and quoted evidence stay verbatim.
+- **ThreatSoft default theme, Polish locale and live agent streaming.** New ThreatSoft design preset is the default UI theme; Polish (`pl-PL`) joins the locale set; agent text/thinking deltas stream to session activity during long LLM calls, planner history preloads immediately, and polling/live-status windows were tightened.
+- **Shared browser by default.** Shared browser is enabled by default, the built-in browser MCP is enabled and bound to all agents, and shared-browser MCP preparation runs before the sandbox stdio skip so agents can use it with `ARTEX_SANDBOX=required`.
+
+### Fixed
+
+- **Sandbox container lifecycle.** Task delete removes the worker container before deleting its network (fixing HTTP 403 active-endpoint errors); container creation retries once after force-removing stale same-name containers (fixing persistent 409 conflicts); scope changes live-refresh from approved task scope and recreate the egress proxy/worker so new domains take effect without restarting tasks.
+- **Chromium log noise.** Headless Chromium suppresses D-Bus/Bluetooth/Floss stderr noise and runs with `DBUS_SESSION_BUS_ADDRESS=/dev/null`; unrelated stdio MCP skip warnings log once per server.
+- **Egress proxy upstream support.** Worker egress proxy accepts optional `ARTEX_UPSTREAM_PROXY` for upstream routing.
+- **Documentation.** README rewritten from scratch with fresh ThreatSoft UI screenshots, expanded feature catalogue, architecture diagrams, installation/config/security/legal sections.
 
 ## [0.9.0] - 2026-12-28
 
