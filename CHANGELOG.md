@@ -2,7 +2,7 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [Unreleased]
+## [0.9.0] - 2026-12-28
 
 ### Added (offensive capability release)
 
@@ -13,9 +13,11 @@ All notable changes to this project are documented in this file. The format is b
 - **Native C2, payload lab and post-ex toolchain.** `c2/`, `cmd/artex-c2`, authenticated loopback listeners in 3 egress modes, implant registry/tasking, payload script hashing; credential-reuse matrix and impacket/netexec/evil-winrm/chisel/ligolo-ng/certipy/BloodHound/kerbrute workflows.
 - **New attack surfaces and ingestion.** WeChat Mini-Program analysis/A-B authz planning, APK toolchain adapters, FOFA preview, embedded CISA KEV catalog with matching/sync, 15 middleware protocol adapters, IoT/satellite/wireless/hardware/smart-contract surface workflows.
 - **White-box SAST and retest recordings.** 57-rule bundled ruleset, source-sanitizer-sink tracing, allowlisted repo pull, optional Semgrep/Noir adapters, deterministic PoC replay recordings with failed-record cleanup.
-- **Offensive egress routing and task browser capture.** Clash/mihomo subscription parsing, SSH jump chains, per-task proxy bindings, and a task-scoped loopback browser capture proxy.
+- **Offensive egress routing and task browser capture.** Clash/mihomo subscription parsing, SSH jump chains, per-task proxy bindings, a task-scoped loopback browser capture proxy exposed to agents via `browser_capture`, and a per-task egress gate proxy that routes probe, raw-wire and browser traffic through the persisted proxy pool or SSH jump chain after scope-gate preflight (fail-closed when the pool is exhausted). REST endpoints at `/api/tasks/{id}/egress` and a Task Offense egress card manage routes.
+- **curl_cffi browser impersonation for WAF fingerprint bypass.** `http_impersonate` runs scope-gated requests with real browser TLS/HTTP2 fingerprints (Chrome/Firefox/Safari/Edge/Tor profiles) through the task egress gate proxy, with bounded body/timeout and no shell interpolation.
+- **Pre-worker honeypot gate.** Anchored assets flagged as honeypot/deception services now inject a prominent pre-worker warning so workers confirm the signal briefly and stop instead of burning turns on decoys.
 - **ThreatX console.** Task Offense tab (execution mode, browser capture, OOB, attack state, coverage domains, failed angles), finding retest recordings panel, System Tools offensive toolkit (protocols, KEV, SAST, FOFA, C2 payloads), and dashboard model usage/token stats moved to the top and always visible.
-- **Schema.** Migrations 0033-0035 add attack chains, offensive stores, execution modes, C2 state, proxy bindings, artifacts, audit jobs/findings and retest recordings.
+- **Schema.** Migrations 0033-0036 add attack chains, offensive stores, execution modes, C2 state, proxy bindings, task egress routes, artifacts, audit jobs/findings and retest recordings.
 
 ## [0.8.0] - 2026-12-12
 
