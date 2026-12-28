@@ -1,5 +1,20 @@
+# Line endings
 *.bat text eol=crlf
 *.sh  text eol=lf
+
+# Binary assets
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
+*.zip binary
+*.gz binary
+
+# Keep host-specific PoC/skill material out of release source archives
 scripts/poc/ export-ignore
 skills/edr-bypass-re/ export-ignore
 skills/php2shell/ export-ignore

@@ -1,0 +1,49 @@
+name: Bug report
+description: Report a reproducible problem in ThreatX
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Do not include credentials, API keys, private target URLs, or raw task data. For security vulnerabilities in ThreatX itself, follow SECURITY.md instead of opening a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: ThreatX version or commit
+      placeholder: e.g. v0.10.0
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Installation / Docker
+        - UI / frontend
+        - Planner / workers / agents
+        - Sandbox / runner
+        - Traffic capture / evidence
+        - Offensive tools
+        - LLM providers / budgets
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Describe the behavior you observed and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      description: Minimal steps, sanitized logs, or screenshots.
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS, Docker version, browser, database, and any relevant settings.

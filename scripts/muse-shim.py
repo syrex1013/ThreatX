@@ -13,7 +13,7 @@ answer with JSON {"text": ..., "tool_calls": [{"name": ..., "arguments": {...}}]
 and the shim translates that into OpenAI tool_calls. Muse itself must not
 execute anything — ARTEX (the caller) executes tools.
 
-Stdlib only. Usage: python3 muse-shim.py [port]   (default 8791, 127.0.0.1)
+Stdlib only. Usage: python3 scripts/muse-shim.py [port]   (default 8791, 127.0.0.1)
 Env: MUSE_BIN (default "muse"), MUSE_MODEL (default "muse-ember-1.1"),
      MUSE_TIMEOUT (seconds, default 900).
 """
