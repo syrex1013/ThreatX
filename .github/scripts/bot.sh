@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Lightweight triage and reply bot for issues and pull requests.
-# Runs inside GitHub Actions; no server involved.
+# Runs standalone from a GitHub event payload (GITHUB_EVENT_PATH/GITHUB_EVENT_NAME);
+# no server involved.
 #
-# Triggers (see bot.yml):
+# Events:
 #   - issue opened: exactly one triage comment per issue
 #   - comment containing @artex-bot: answers that comment (works in PR
 #     threads too, since issue_comment fires there)
 #   - pull request opened: one first-look review comment
 # The bot never posts an approving review and never replies to itself,
-# to the maintainer, or to other bots (enforced in bot.yml).
+# to the maintainer, or to other bots (enforced by the caller).
 set -uo pipefail
 
 MAX_CHARS=8000
@@ -65,8 +66,8 @@ repo_context() {
   git ls-files | awk -F/ 'NF > 2 { n[$1 "/" $2]++ }
     END { for (k in n) printf "  %s/ %d\n", k, n[k] }' | sort
   echo
-  echo "Workflows, migrations, docs and scripts:"
-  git ls-files '.github/workflows/*' 'db/migrations/*' 'docs/*' 'scripts/*' | sed 's/^/  /'
+  echo "CI config, migrations, docs and scripts:"
+  git ls-files '.circleci/*' 'db/migrations/*' 'docs/*' 'scripts/*' | sed 's/^/  /'
 }
 
 post_comment() { # $1 = issue or PR number, $2 = markdown text

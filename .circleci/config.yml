@@ -1,5 +1,30 @@
 version: 2.1
 
+commands:
+  setup-buildx:
+    steps:
+      - run:
+          name: Set up QEMU and Docker buildx
+          command: |
+            docker run --privileged --rm tonistiigi/binfmt --install arm64
+            if ! docker buildx inspect artex >/dev/null 2>&1; then
+              docker buildx create --name artex --driver docker-container --use
+            else
+              docker buildx use artex
+            fi
+
+  ghcr-login:
+    steps:
+      - run:
+          name: Log in to GitHub Container Registry
+          command: |
+            token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+            if [ -z "$token" ]; then
+              echo "GH_TOKEN (or GITHUB_TOKEN) is not set in the CircleCI project environment" >&2
+              exit 1
+            fi
+            echo "$token" | docker login ghcr.io -u "${GHCR_USERNAME:-$CIRCLE_PROJECT_USERNAME}" --password-stdin
+
 jobs:
   backend:
     docker:
@@ -24,6 +49,15 @@ jobs:
           key: go-mod-v1-{{ checksum "go.sum" }}
           paths:
             - /home/circleci/go/pkg/mod
+      - run:
+          name: Check gofmt
+          command: |
+            files=$(gofmt -l $(git ls-files '*.go'))
+            if [ -n "$files" ]; then
+              echo "gofmt required:"
+              echo "$files"
+              exit 1
+            fi
       - run:
           name: Build and vet Go packages
           command: |
@@ -138,10 +172,375 @@ jobs:
             python3 scripts/posture_check_test.py
             python3 -m unittest discover -s scripts/benchmark -p 'test_*.py' -v
 
+  # ------------------------------------------------------------ release ----
+  # Tag-triggered (v*) release pipeline: static frontend, five platform
+  # archives, multi-arch Docker images and the GitHub Release with the
+  # CHANGELOG section. Needs GH_TOKEN (contents:write + packages:write) in
+  # the CircleCI project environment; optional GHCR_USERNAME, and for Docker
+  # Hub DOCKERHUB_ENABLED=true plus DOCKERHUB_IMAGE/USERNAME/TOKEN.
+  release-frontend:
+    docker:
+      - image: cimg/node:22.23.4
+    environment:
+      HUSKY: "0"
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - checkout
+      - restore_cache:
+          keys:
+            - npm-v1-{{ checksum "web/package-lock.json" }}
+      - run:
+          name: Install frontend dependencies
+          working_directory: web
+          command: npm ci
+      - save_cache:
+          key: npm-v1-{{ checksum "web/package-lock.json" }}
+          paths:
+            - ~/.npm
+      - run:
+          name: Build static frontend
+          working_directory: web
+          command: npm run build:static
+      - persist_to_workspace:
+          root: .
+          paths:
+            - web/out
+
+  release-binaries:
+    parameters:
+      target:
+        type: string
+    docker:
+      - image: cimg/go:1.26.12
+    resource_class: large
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - restore_cache:
+          keys:
+            - go-mod-v1-{{ checksum "go.sum" }}
+      - run:
+          name: Prepare embedded frontend
+          command: |
+            rm -rf server/webui/dist
+            mkdir -p server/webui
+            cp -a web/out server/webui/dist
+      - run:
+          name: Build and package
+          command: |
+            target="<< parameters.target >>"
+            goos="${target%%/*}"
+            goarch="${target##*/}"
+            ARTEX_TARGET_OS="$goos" \
+            ARTEX_TARGET_ARCH="$goarch" \
+            ARTEX_BUILD_VERSION="${CIRCLE_TAG}" \
+            ARTEX_SKIP_FRONTEND=1 \
+            ARTEX_SKIP_NPM_CI=1 \
+            ARTEX_COMPRESS=0 \
+            ARTEX_PACKAGE=1 \
+            ARTEX_PACKAGE_DIR=dist \
+              ./build.sh --target "$goos/$goarch"
+            if [ "$goos" = linux ] && [ "$goarch" = amd64 ]; then
+              dist/artex-linux-amd64/artex -h
+            fi
+      - persist_to_workspace:
+          root: .
+          paths:
+            - dist
+
+  release-sandbox-image:
+    parameters:
+      image:
+        type: string
+      dockerfile:
+        type: string
+    machine:
+      image: ubuntu-2204:current
+    resource_class: large
+    steps:
+      - checkout
+      - setup-buildx
+      - ghcr-login
+      - run:
+          name: Build and push sandbox image
+          command: |
+            image="<< parameters.image >>"
+            dockerfile="<< parameters.dockerfile >>"
+            repo="$(printf '%s/%s' "$CIRCLE_PROJECT_USERNAME" "$CIRCLE_PROJECT_REPONAME" | tr '[:upper:]' '[:lower:]')"
+            version="${CIRCLE_TAG#v}"
+            image_ref="ghcr.io/${repo}-${image}"
+            docker buildx build \
+              --platform linux/amd64,linux/arm64 \
+              --file "$dockerfile" \
+              --tag "${image_ref}:${CIRCLE_TAG}" \
+              --tag "${image_ref}:${version}" \
+              --tag "${image_ref}:latest" \
+              --build-arg "ARTEX_VERSION=${CIRCLE_TAG}" \
+              --build-arg "ARTEX_REVISION=${CIRCLE_SHA1}" \
+              --provenance=true \
+              --sbom=true \
+              --push .
+
+  release-image-main:
+    machine:
+      image: ubuntu-2204:current
+    resource_class: large
+    steps:
+      - checkout
+      - setup-buildx
+      - ghcr-login
+      - run:
+          name: Build and push main image
+          command: |
+            repo="$(printf '%s/%s' "$CIRCLE_PROJECT_USERNAME" "$CIRCLE_PROJECT_REPONAME" | tr '[:upper:]' '[:lower:]')"
+            version="${CIRCLE_TAG#v}"
+            image_ref="ghcr.io/${repo}"
+            tags=(
+              --tag "${image_ref}:${CIRCLE_TAG}"
+              --tag "${image_ref}:${version}"
+              --tag "${image_ref}:latest"
+            )
+            if [ "${DOCKERHUB_ENABLED:-}" = "true" ]; then
+              if [ -z "${DOCKERHUB_IMAGE:-}" ] || [ -z "${DOCKERHUB_USERNAME:-}" ] || [ -z "${DOCKERHUB_TOKEN:-}" ]; then
+                echo "DOCKERHUB_ENABLED=true requires DOCKERHUB_IMAGE, DOCKERHUB_USERNAME and DOCKERHUB_TOKEN" >&2
+                exit 1
+              fi
+              echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+              tags+=(
+                --tag "${DOCKERHUB_IMAGE}:${CIRCLE_TAG}"
+                --tag "${DOCKERHUB_IMAGE}:${version}"
+                --tag "${DOCKERHUB_IMAGE}:latest"
+              )
+            fi
+            docker buildx build \
+              --platform linux/amd64,linux/arm64 \
+              --file Dockerfile \
+              "${tags[@]}" \
+              --build-arg "ARTEX_VERSION=${CIRCLE_TAG}" \
+              --build-arg "ARTEX_REVISION=${CIRCLE_SHA1}" \
+              --provenance=true \
+              --sbom=true \
+              --push .
+
+  release-publish:
+    docker:
+      - image: cimg/base:current
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - run:
+          name: Ensure release tools
+          command: |
+            command -v jq >/dev/null 2>&1 || {
+              sudo apt-get update
+              sudo apt-get install -y --no-install-recommends jq
+            }
+      - run:
+          name: Verify release archives
+          command: |
+            shopt -s nullglob
+            zips=(dist/artex-*.zip)
+            if [ "${#zips[@]}" -ne 5 ]; then
+              echo "expected 5 release archives, found ${#zips[@]}" >&2
+              exit 1
+            fi
+            (cd dist && rm -f SHA256SUMS && sha256sum *.zip > SHA256SUMS)
+            dist/artex-linux-amd64/artex -h
+      - run:
+          name: Generate CycloneDX SBOM
+          command: |
+            curl -fsSL \
+              "https://github.com/anchore/syft/releases/download/v1.54.0/syft_1.54.0_linux_amd64.tar.gz" \
+              -o /tmp/syft.tar.gz
+            tar -xzf /tmp/syft.tar.gz -C /tmp syft
+            src=/tmp/sbom-src
+            rm -rf "$src"
+            mkdir -p "$src/web" "$src/bin"
+            cp go.mod go.sum "$src/"
+            cp web/package-lock.json "$src/web/"
+            cp dist/artex-linux-amd64/artex "$src/bin/"
+            sbom="dist/artex-${CIRCLE_TAG}.cdx.json"
+            /tmp/syft scan "dir:$src" \
+              --source-name artex \
+              --source-version "$CIRCLE_TAG" \
+              -o "cyclonedx-json=$sbom"
+            grep -q '"pkg:golang/' "$sbom" || { echo "SBOM has no pkg:golang entries" >&2; exit 1; }
+            grep -q '"pkg:npm/' "$sbom" || { echo "SBOM has no pkg:npm entries" >&2; exit 1; }
+      - run:
+          name: Create GitHub Release from CHANGELOG.md
+          command: |
+            token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+            if [ -z "$token" ]; then
+              echo "GH_TOKEN (or GITHUB_TOKEN) is not set in the CircleCI project environment" >&2
+              exit 1
+            fi
+            version="${CIRCLE_TAG#v}"
+            notes=/tmp/release-body.md
+            if ! bash scripts/extract-changelog-section.sh "$version" CHANGELOG.md > "$notes"; then
+              echo "Release ${CIRCLE_TAG}. See CHANGELOG.md for the list of changes in this release." > "$notes"
+            fi
+            api="https://api.github.com/repos/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            auth="Authorization: Bearer ${token}"
+            rel=$(curl -sS -H "$auth" -H "Accept: application/vnd.github+json" "$api/releases/tags/$CIRCLE_TAG")
+            id=$(printf '%s' "$rel" | jq -r '.id // empty')
+            if [ -n "$id" ]; then
+              payload=$(jq -n --arg name "$CIRCLE_TAG" --arg body "$(cat "$notes")" \
+                '{name: $name, body: $body, draft: false, prerelease: false}')
+              curl -fsS -X PATCH -H "$auth" -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/json" "$api/releases/$id" -d "$payload" >/dev/null
+            else
+              payload=$(jq -n --arg tag "$CIRCLE_TAG" --arg name "$CIRCLE_TAG" --arg body "$(cat "$notes")" \
+                '{tag_name: $tag, name: $name, body: $body, draft: false, prerelease: false}')
+              rel=$(curl -fsS -X POST -H "$auth" -H "Accept: application/vnd.github+json" \
+                -H "Content-Type: application/json" "$api/releases" -d "$payload")
+              id=$(printf '%s' "$rel" | jq -r '.id // empty')
+            fi
+            if [ -z "$id" ]; then
+              echo "failed to create or find the GitHub release for $CIRCLE_TAG" >&2
+              exit 1
+            fi
+            sbom="dist/artex-${CIRCLE_TAG}.cdx.json"
+            shopt -s nullglob
+            files=(dist/artex-*.zip dist/SHA256SUMS "$sbom")
+            for file in "${files[@]}"; do
+              name="$(basename "$file")"
+              asset_id=$(curl -sS -H "$auth" "$api/releases/$id/assets" \
+                | jq -r --arg name "$name" '.[]? | select(.name == $name) | .id' | head -n1)
+              if [ -n "$asset_id" ]; then
+                curl -fsS -X DELETE -H "$auth" "$api/releases/assets/$asset_id" >/dev/null
+              fi
+              case "$name" in
+                *.zip) content_type=application/zip ;;
+                *.json) content_type=application/json ;;
+                *) content_type=text/plain ;;
+              esac
+              curl -fsS -X POST -H "$auth" -H "Content-Type: $content_type" \
+                --data-binary "@$file" \
+                "https://uploads.github.com/repos/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}/releases/$id/assets?name=$name" >/dev/null
+            done
+            echo "Release ${CIRCLE_TAG} published"
+
 workflows:
   ci:
     jobs:
-      - backend
-      - dependency-audit
-      - web
-      - scripts
+      - backend:
+          filters:
+            tags:
+              ignore: /.*/
+      - dependency-audit:
+          filters:
+            tags:
+              ignore: /.*/
+      - web:
+          filters:
+            tags:
+              ignore: /.*/
+      - scripts:
+          filters:
+            tags:
+              ignore: /.*/
+
+  release:
+    jobs:
+      - release-frontend:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-binaries:
+          name: release-linux-amd64
+          target: "linux/amd64"
+          requires: [release-frontend]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-binaries:
+          name: release-linux-arm64
+          target: "linux/arm64"
+          requires: [release-frontend]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-binaries:
+          name: release-darwin-amd64
+          target: "darwin/amd64"
+          requires: [release-frontend]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-binaries:
+          name: release-darwin-arm64
+          target: "darwin/arm64"
+          requires: [release-frontend]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-binaries:
+          name: release-windows-amd64
+          target: "windows/amd64"
+          requires: [release-frontend]
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-sandbox-image:
+          name: release-image-runner
+          image: runner
+          dockerfile: Dockerfile.runner
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-sandbox-image:
+          name: release-image-worker
+          image: worker
+          dockerfile: Dockerfile.worker
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-sandbox-image:
+          name: release-image-egress-proxy
+          image: egress-proxy
+          dockerfile: Dockerfile.egress-proxy
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-image-main:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-publish:
+          requires:
+            - release-linux-amd64
+            - release-linux-arm64
+            - release-darwin-amd64
+            - release-darwin-arm64
+            - release-windows-amd64
+            - release-image-runner
+            - release-image-worker
+            - release-image-egress-proxy
+            - release-image-main
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
