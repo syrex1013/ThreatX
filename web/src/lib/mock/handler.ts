@@ -2448,7 +2448,7 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
   if (path === "/settings" && m === "PUT") return { ...D.settings, ...b };
   if (path === "/settings/noise" && m === "GET") {
     return {
-      profile: D.settings.noise_profile || "balanced",
+      profile: D.settings.noise_profile ?? "balanced",
       hosts: [
         { host: "www.acme.com", rpm: 18, peak_rpm: 24, peak_inflight: 2, inflight: 0, duplicates_avoided: 6 },
         { host: "api.acme.com", rpm: 9, peak_rpm: 12, peak_inflight: 1, inflight: 0, duplicates_avoided: 3 },
