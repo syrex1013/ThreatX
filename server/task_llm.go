@@ -48,7 +48,7 @@ type llmTransitionAudit struct {
 }
 
 type llmActivityMetadata struct {
-	LLMTransition llmTransitionAudit `json:"llm_transition"`
+	LLMTransition llmTransitionAudit  `json:"llm_transition"`
 	LLMError      *agent.LLMErrorInfo `json:"llm_error,omitempty"`
 }
 
@@ -1031,6 +1031,9 @@ func (r *taskLLMRuntime) CompactionWindow() int {
 	}
 	minimum := 0
 	for _, entry := range chain {
+		if p, err := r.s.m.pg.ProfileByID(entry.ProfileID); err == nil && p != nil && p.PoolExclude {
+			continue
+		}
 		if cfg, ok := r.s.loadProfileConfig(entry.ProfileID); ok {
 			window := cfg.CompactionWindow()
 			if minimum == 0 || window < minimum {
