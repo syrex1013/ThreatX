@@ -71,6 +71,8 @@ RUN --mount=type=cache,target=/root/.cache/pip \
       tqdm==4.67.1 \
       "camoucat[geoip]==${CAMOUCAT_VERSION}" \
       "playwright==${PLAYWRIGHT_VERSION}"; \
+    python3 -c 'from camoucore.fpgen_model import ensure_fpgen_model; ensure_fpgen_model()'; \
+    chmod -R a+rX "$(python3 -c 'import fpgen, pathlib; print(pathlib.Path(fpgen.__file__).parent / "data")' 2>/dev/null || echo /usr/local/lib/python3.11/dist-packages/fpgen/data)"; \
     groupadd -g 10001 exec; \
     useradd -u 10001 -g 10001 -d /home/exec -m -s /bin/bash exec; \
     mkdir -p /workspace /home/exec; \

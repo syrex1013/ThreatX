@@ -11,7 +11,7 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - **Frontend formatting check.** Reformatted `web/src/lib/types.ts` so Biome's format check passes in CI.
-- **Camoufox and worker image builds.** The main image copies the `cl100k_base.tiktoken` embed input and pins uv to Python 3.12 so wheels are used instead of building `orjson` from source under arm64 emulation; the worker image pins Playwright 1.62.0 to satisfy camoucat's `playwright<1.63` constraint.
+- **Camoufox and worker image builds.** The main image copies the `cl100k_base.tiktoken` embed input and pins uv to Python 3.12 so wheels are used instead of building `orjson` from source under arm64 emulation; the worker image pins Playwright 1.62.0 to satisfy camoucat's `playwright<1.63` constraint and pre-installs the fpgen fingerprint model as root so the executor user can read it.
 
 ## [0.13.0] - 2026-12-29
 
