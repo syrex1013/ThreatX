@@ -72,11 +72,11 @@ type CredMatrixEvidence struct {
 
 // CredMatrixResult is the bounded matrix outcome.
 type CredMatrixResult struct {
-	TaskID       int64               `json:"task_id,omitempty"`
-	Targets      int                 `json:"targets"`
-	Attempts     int                 `json:"attempts"`
-	Deduplicated int                 `json:"deduplicated"`
-	HitLimit     bool                `json:"hit_limit"`
+	TaskID       int64                `json:"task_id,omitempty"`
+	Targets      int                  `json:"targets"`
+	Attempts     int                  `json:"attempts"`
+	Deduplicated int                  `json:"deduplicated"`
+	HitLimit     bool                 `json:"hit_limit"`
 	Positive     []CredMatrixEvidence `json:"positive"`
 	Negative     []CredMatrixEvidence `json:"negative"`
 	Skipped      []CredMatrixEvidence `json:"skipped"`
@@ -87,14 +87,14 @@ type CredMatrixResult struct {
 // focused tests. Client must be target-gated and task-scoped; ScopeCheck, when
 // non-nil, is the fail-closed target/egress pre-check run before every request.
 type CredMatrixRunner struct {
-	TaskID     int64
-	Targets    []CredMatrixTarget
-	Accounts   []db.TaskCredential
-	Client     *http.Client
-	Guard      *guard.CooldownGuard
+	TaskID      int64
+	Targets     []CredMatrixTarget
+	Accounts    []db.TaskCredential
+	Client      *http.Client
+	Guard       *guard.CooldownGuard
 	MaxAttempts int
-	Timeout    time.Duration
-	ScopeCheck func(ctx context.Context, rawURL string) error
+	Timeout     time.Duration
+	ScopeCheck  func(ctx context.Context, rawURL string) error
 }
 
 type credMatrixAccount struct {
@@ -116,12 +116,12 @@ type credMatrixTarget struct {
 }
 
 type credMatrixForm struct {
-	url      string
-	kind     string // form | basic
-	form     probe.LoginForm
+	url       string
+	kind      string // form | basic
+	form      probe.LoginForm
 	userField string
 	passField string
-	fields   map[string]string
+	fields    map[string]string
 }
 
 // credMatrixGuards keeps one in-memory cooldown guard per task. The guard is
@@ -143,7 +143,7 @@ func (t *ToolSet) credentialMatrix() actool.CoreTool {
 	return writeTool(credMatrixToolName,
 		"Run a bounded credential-reuse matrix over this task's recorded test accounts and discovered login portals/intranet services. Each request respects the target gate and task scope, pauses on WAF/lockout cooldowns, and identical credential/service pairs are tried once. Returns positive and negative evidence with masked credential identifiers only; passwords remain in the task credential store.",
 		obj(map[string]any{
-			"targets": str("JSON array of targets: [{service, url, domain, kind, username_field, password_field}]. kind is auto/form/basic (default auto). Up to 20 targets."),
+			"targets":      str("JSON array of targets: [{service, url, domain, kind, username_field, password_field}]. kind is auto/form/basic (default auto). Up to 20 targets."),
 			"max_attempts": intp("maximum credential submissions across all targets (default 24, 1..100)"),
 			"timeout_ms":   intp("per-request timeout in milliseconds (default 8000, 500..60000)"),
 		}, "targets"),

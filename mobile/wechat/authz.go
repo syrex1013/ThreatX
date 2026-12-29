@@ -261,11 +261,11 @@ type ABRunSubject struct {
 
 // ABResponse is one bounded response observation; the body is never returned.
 type ABResponse struct {
-	Status   int    `json:"status"`
-	Bytes    int64  `json:"bytes"`
-	SHA256   string `json:"sha256,omitempty"`
-	Truncated bool  `json:"truncated,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Status    int    `json:"status"`
+	Bytes     int64  `json:"bytes"`
+	SHA256    string `json:"sha256,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // ABCaseResult is one case's A and B observations.
@@ -279,9 +279,9 @@ type ABCaseResult struct {
 
 // ABRunResult aggregates all case observations.
 type ABRunResult struct {
-	Cases  []ABCaseResult `json:"cases"`
-	Sent   int            `json:"sent"`
-	Notes  []string       `json:"notes,omitempty"`
+	Cases []ABCaseResult `json:"cases"`
+	Sent  int            `json:"sent"`
+	Notes []string       `json:"notes,omitempty"`
 }
 
 func validateHeaders(h map[string]string) (map[string]string, error) {

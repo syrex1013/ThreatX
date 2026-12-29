@@ -9,18 +9,18 @@ import (
 
 // Cooldown kinds.
 const (
-	KindWAFBan         = "waf_ban"
-	KindLoginLockout   = "login_lockout"
+	KindWAFBan       = "waf_ban"
+	KindLoginLockout = "login_lockout"
 )
 
 // CooldownPolicy holds the thresholds for entering a pause and how long it lasts.
 type CooldownPolicy struct {
-	WAFThreshold       int           // consecutive WAF responses before pausing
-	WAFCool           time.Duration // pause length after a WAF ban
-	LoginThreshold     int           // consecutive 401/403 login failures before pausing
-	LoginCool          time.Duration // pause length after a login lockout
-	WAFStatuses        map[int]bool  // statuses treated as WAF blocks (default 403, 429)
-	LockoutMarkers     []string      // body substrings marking a lockout page
+	WAFThreshold   int           // consecutive WAF responses before pausing
+	WAFCool        time.Duration // pause length after a WAF ban
+	LoginThreshold int           // consecutive 401/403 login failures before pausing
+	LoginCool      time.Duration // pause length after a login lockout
+	WAFStatuses    map[int]bool  // statuses treated as WAF blocks (default 403, 429)
+	LockoutMarkers []string      // body substrings marking a lockout page
 }
 
 // DefaultCooldownPolicy returns sane defaults.

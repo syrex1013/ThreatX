@@ -4,8 +4,8 @@ import (
 	"context"
 	"log/slog"
 	"strings"
-	"time"
 	"testing"
+	"time"
 )
 
 func TestSinkHandlerFormatsForParseLog(t *testing.T) {

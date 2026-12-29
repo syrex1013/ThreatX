@@ -78,7 +78,14 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 #
 # sqlmap has no release binaries: it is a shallow clone of a pinned tag, checked
 # against the expected commit, which is the same idea.
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS tools
+# Shared connectivity/archive toolchain for the parallel fetch stages.
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS tools-base
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl git unzip
+
+FROM tools-base AS tools
 ARG TARGETARCH
 ARG NUCLEI_VERSION=v3.11.1
 ARG NUCLEI_SHA256_AMD64=ea63d4ae232808cd7c6bc00d0142428e231fab59dae01042246097d195835ab6
@@ -100,10 +107,6 @@ ARG DALFOX_SHA256_AMD64=c11cfd2f8261973f0a2a2a1eba5a147ce77712a29acfa6343f9847fb
 ARG DALFOX_SHA256_ARM64=fd56b0b7da2d06868cd73b504f41d21314629feffcd5bdc97718db1c9dd2fa70
 ARG SQLMAP_VERSION=1.9.9
 ARG SQLMAP_COMMIT=cceda39208b5aad478de2c3f731df4239d9881f6
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl git unzip
 RUN set -eux; \
     case "${TARGETARCH:-amd64}" in \
       amd64) PD_ARCH=amd64; FFUF_ARCH=amd64; DALFOX_ARCH=x86_64; \
@@ -157,6 +160,7 @@ RUN set -eux; \
 # NUCLEI_TEMPLATES_DIR in the runtime stage, so the lookup does not depend on HOME or
 # on which user the process runs as. Tag and commit are both pinned and asserted: a
 # moved tag fails the build rather than silently changing the template set.
+FROM tools-base AS nuclei-templates
 ARG NUCLEI_TEMPLATES_VERSION=v10.5.1
 ARG NUCLEI_TEMPLATES_COMMIT=79fb682760ab3d5b0e22afbb44709353cbebf023
 RUN set -eux; \
@@ -168,6 +172,37 @@ RUN set -eux; \
     count="$(find /opt/nuclei-templates -name '*.yaml' | wc -l)"; \
     echo "baked nuclei templates: $count"; \
     test "$count" -gt 10000
+
+# ---------------------------------------------------------------- camoufox ---
+# Camoufox anti-detect browser backend (server/browserbackend.go): the stock
+# browser MCP row is re-pointed at camoufox-playwright-mcp at dial time, which
+# launches Camoufox — a Firefox build with C++-level fingerprint spoofing —
+# with geoip/humanize/disable_coop enabled via a generated config.
+# uv provides an isolated tool env and a managed CPython (the package needs
+# >=3.12; bookworm ships 3.11). The browser binary and GeoIP database are fetched
+# here in parallel with the runtime installs below and copied in as a shared
+# cache the executor uid can read via ARTEX_CAMOUFOX_CACHE.
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS camoufox
+ARG UV_VERSION=0.14.0
+ARG CAMOUFOX_MCP_VERSION=0.1.6
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
+      ca-certificates curl unzip
+RUN set -eux; \
+    curl -fsSL "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/uv-install.sh; \
+    env UV_INSTALL_DIR=/usr/local/bin sh /tmp/uv-install.sh; \
+    rm -f /tmp/uv-install.sh; \
+    mkdir -p /opt/camoufox-cache; \
+    UV_TOOL_BIN_DIR=/usr/local/bin XDG_CACHE_HOME=/opt/camoufox-cache \
+      uv tool install "camoufox-playwright-mcp==${CAMOUFOX_MCP_VERSION}"; \
+    XDG_CACHE_HOME=/opt/camoufox-cache camoufox-playwright-mcp install-browser; \
+    tool_py="$(uv tool dir)/camoufox-playwright-mcp/bin/python"; \
+    XDG_CACHE_HOME=/opt/camoufox-cache "$tool_py" -c \
+      'from camoucore.geolocation import download_mmdb; download_mmdb()'; \
+    chmod -R a+rX /root/.local; \
+    chmod -R a+rwX /opt/camoufox-cache; \
+    camoufox-playwright-mcp --version
 
 # ---------------------------------------------------------------- runtime ---
 FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
@@ -216,30 +251,6 @@ RUN set -eux; \
     tar -xJf "/tmp/$asset" -C /usr/local --strip-components=1 --no-same-owner; \
     rm -f "/tmp/$asset"; \
     node --version; npm --version
-# Pinned, checksum-verified recon binaries and the sqlmap checkout from the tools stage,
-# plus the baked nuclei template set (see the tools stage for why it is baked).
-COPY --from=tools /out/ /usr/local/bin/
-COPY --from=tools /opt/sqlmap /opt/sqlmap
-COPY --from=tools /opt/nuclei-templates /opt/nuclei-templates
-# Read by nuclei in preference to $HOME/nuclei-templates, so root and the executor
-# resolve the same set. The directory stays root-owned and world-readable; scans
-# never need to write to it. The second variable keeps the set frozen: without it a
-# start with network access runs the routine template update against the public
-# repository, which rewrites the baked tree (and, on a slow link, adds tens of MB to
-# the writable layer for a result the bake already provides).
-ENV NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates \
-    DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD=true
-# -duc is what keeps this a check rather than an update: `nuclei -tl` runs the
-# automatic nuclei/templates update check first, so it could replace the pinned set
-# with the latest release inside the layer we are about to inspect.
-RUN set -eux; \
-    ln -s /opt/sqlmap/sqlmap.py /usr/local/bin/sqlmap; \
-    nuclei -version >/dev/null; httpx -version; subfinder -version; katana -version; \
-    ffuf -V >/dev/null; dalfox --version >/dev/null; sqlmap --version >/dev/null; \
-    templates="$(nuclei -tl -silent -duc | wc -l)"; \
-    echo "nuclei templates visible at build time: $templates"; \
-    test "$templates" -gt 10000
-
 # bbot recursive recon orchestrator (#117): blacklanternsecurity/bbot, AGPL-3.0
 # (same license as ThreatX; standalone CLI dependency, not linked code). Own venv to
 # isolate it from the image python, installed from a fully hashed lock
@@ -291,42 +302,48 @@ ARG PLAYWRIGHT_VERSION=1.64.1
 # binary npm links for @playwright/mcp instead: it is the copy MCP actually
 # loads, and it installs the Chromium revision that copy expects.
 RUN --mount=type=cache,target=/root/.npm \
-    --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" "@playwright/cli@${PLAYWRIGHT_CLI_VERSION}" "playwright@${PLAYWRIGHT_VERSION}" \
-    && playwright-cli --help \
-    && playwright install --with-deps chromium \
-    && playwright install-deps firefox \
+    && playwright-cli --help
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    playwright install-deps chromium && playwright install-deps firefox
+RUN playwright install chromium \
     && "$(npm root -g)/@playwright/mcp/node_modules/.bin/playwright-core" install chromium
 # Agent processes run as the executor with HOME and XDG_CACHE_HOME in the data
 # directory (server/execpriv_unix.go); the browsers installed above stay in root's
 # cache, which /root's 0711 lets the executor reach.
 ENV PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright
-# Camoufox anti-detect browser backend (server/browserbackend.go): the stock
-# browser MCP row is re-pointed at camoufox-playwright-mcp at dial time, which
-# launches Camoufox — a Firefox build with C++-level fingerprint spoofing —
-# with geoip/humanize/disable_coop enabled via a generated config.
-# uv provides an isolated tool env and a managed CPython (the package needs
-# >=3.12; bookworm ships 3.11). The browser binary is fetched at build time
-# into a shared cache the executor uid can read via ARTEX_CAMOUFOX_CACHE.
-ARG UV_VERSION=0.14.0
-ARG CAMOUFOX_MCP_VERSION=0.1.6
-ARG CAMOUFOX_CACHE=/opt/camoufox-cache
+# Pinned, checksum-verified recon binaries and the sqlmap checkout from the tools stage,
+# plus the baked nuclei template set (see the tools stage for why it is baked).
+# Copied after the package installs so tool version bumps do not invalidate them.
+COPY --from=tools /out/ /usr/local/bin/
+COPY --from=tools /opt/sqlmap /opt/sqlmap
+COPY --from=nuclei-templates /opt/nuclei-templates /opt/nuclei-templates
+# Read by nuclei in preference to $HOME/nuclei-templates, so root and the executor
+# resolve the same set. The directory stays root-owned and world-readable; scans
+# never need to write to it. The second variable keeps the set frozen: without it a
+# start with network access runs the routine template update against the public
+# repository, which rewrites the baked tree (and, on a slow link, adds tens of MB to
+# the writable layer for a result the bake already provides).
+ENV NUCLEI_TEMPLATES_DIR=/opt/nuclei-templates \
+    DISABLE_NUCLEI_TEMPLATES_PUBLIC_DOWNLOAD=true
+# -duc is what keeps this a check rather than an update: `nuclei -tl` runs the
+# automatic nuclei/templates update check first, so it could replace the pinned set
+# with the latest release inside the layer we are about to inspect.
 RUN set -eux; \
-    curl -fsSL "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/uv-install.sh; \
-    env UV_INSTALL_DIR=/usr/local/bin sh /tmp/uv-install.sh; \
-    rm -f /tmp/uv-install.sh; \
-    mkdir -p "${CAMOUFOX_CACHE}"; \
-    UV_TOOL_BIN_DIR=/usr/local/bin XDG_CACHE_HOME="${CAMOUFOX_CACHE}" \
-      uv tool install "camoufox-playwright-mcp==${CAMOUFOX_MCP_VERSION}"; \
-    XDG_CACHE_HOME="${CAMOUFOX_CACHE}" camoufox-playwright-mcp install-browser; \
-    tool_py="$(uv tool dir)/camoufox-playwright-mcp/bin/python"; \
-    XDG_CACHE_HOME="${CAMOUFOX_CACHE}" "$tool_py" -c \
-      'from camoucore.geolocation import download_mmdb; download_mmdb()'; \
-    chmod -R a+rX /root/.local; \
-    chmod -R a+rwX "${CAMOUFOX_CACHE}"; \
-    camoufox-playwright-mcp --version
-ENV ARTEX_CAMOUFOX_CACHE=${CAMOUFOX_CACHE}
+    ln -s /opt/sqlmap/sqlmap.py /usr/local/bin/sqlmap; \
+    nuclei -version >/dev/null; httpx -version; subfinder -version; katana -version; \
+    ffuf -V >/dev/null; dalfox --version >/dev/null; sqlmap --version >/dev/null; \
+    templates="$(nuclei -tl -silent -duc | wc -l)"; \
+    echo "nuclei templates visible at build time: $templates"; \
+    test "$templates" -gt 10000
+
+# Camoufox anti-detect browser backend (server/browserbackend.go). The browser
+# cache, uv tool env, and launcher were built in the parallel camoufox stage.
+COPY --from=camoufox /root/.local /root/.local
+COPY --from=camoufox --chmod=0755 /usr/local/bin/camoufox-playwright-mcp /usr/local/bin/camoufox-playwright-mcp
+COPY --from=camoufox /opt/camoufox-cache /opt/camoufox-cache
+ENV ARTEX_CAMOUFOX_CACHE=/opt/camoufox-cache
 WORKDIR /app
 # A passwd and group entry for the agent executor (the default -exec-uid and
 # -exec-gid, 10001). Agent processes and stdio MCP servers run as that uid, and

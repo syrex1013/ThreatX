@@ -170,5 +170,3 @@ func (s *AssetStore) GetAttackState(taskID int64, host string) (*AttackState, er
 		decodeAnyList(a), decodeAnyList(c), decodeAnyList(sv), decodeAnyList(p)
 	return st, nil
 }
-
-

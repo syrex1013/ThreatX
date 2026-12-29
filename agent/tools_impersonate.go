@@ -98,7 +98,7 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 			out, _ := json.MarshalIndent(map[string]any{
 				"status": res.Status, "headers": res.Headers, "body": bodyText,
 				"truncated": res.Truncated, "url": res.URL, "duration_ms": res.DurationMS,
-				"impersonate": res.Impersonate,
+				"impersonate":        res.Impersonate,
 				"challenge_detected": challenge, "challenge_kind": challengeKind,
 				"cf_mitigated": hdr.Get("CF-Mitigated"),
 			}, "", "  ")

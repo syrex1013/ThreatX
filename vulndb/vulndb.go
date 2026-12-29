@@ -35,10 +35,10 @@ type Entry struct {
 
 // Catalog is the parsed KEV catalog plus its metadata.
 type Catalog struct {
-	Title          string  `json:"title"`
-	CatalogVersion string  `json:"catalogVersion"`
-	DateReleased   string  `json:"dateReleased"`
-	Count          int     `json:"count"`
+	Title           string  `json:"title"`
+	CatalogVersion  string  `json:"catalogVersion"`
+	DateReleased    string  `json:"dateReleased"`
+	Count           int     `json:"count"`
 	Vulnerabilities []Entry `json:"vulnerabilities"`
 }
 

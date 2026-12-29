@@ -293,12 +293,12 @@ func QualityCheck(pkg *Package) *QualityReport {
 
 // UnpackResult summarizes one safe extraction.
 type UnpackResult struct {
-	Dir        string        `json:"dir"`
-	FileCount  int           `json:"file_count"`
-	TotalBytes int64         `json:"total_bytes"`
-	Files      []string      `json:"files"`
+	Dir        string         `json:"dir"`
+	FileCount  int            `json:"file_count"`
+	TotalBytes int64          `json:"total_bytes"`
+	Files      []string       `json:"files"`
 	Quality    *QualityReport `json:"quality"`
-	Package    Header        `json:"package"`
+	Package    Header         `json:"package"`
 }
 
 // Unpack reads a wxapkg from r (bounded by MaxPackageBytes), validates every
@@ -381,10 +381,10 @@ func UnpackBytes(data []byte, destDir string) (*UnpackResult, error) {
 
 // InspectReport is the output of the inspect operation.
 type InspectReport struct {
-	Header  Header        `json:"header"`
-	Size    int           `json:"size"`
-	Files   []string      `json:"files"`
-	Total   int           `json:"file_count"`
+	Header  Header         `json:"header"`
+	Size    int            `json:"size"`
+	Files   []string       `json:"files"`
+	Total   int            `json:"file_count"`
 	Quality *QualityReport `json:"quality"`
 }
 

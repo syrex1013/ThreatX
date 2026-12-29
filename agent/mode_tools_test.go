@@ -8,15 +8,19 @@ import (
 
 	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/artex/jepa"
-	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/permission"
+	actool "github.com/Autumn-27/norma/tool"
 )
 
 func namedTool(name string) actool.CoreTool {
 	return actool.Build(actool.Spec{
 		Name: name,
-		Run:  func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) { return actool.Text("ok"), nil },
-		Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision { return permission.Allowed() },
+		Run: func(context.Context, json.RawMessage, *actool.ToolContext) (actool.Result, error) {
+			return actool.Text("ok"), nil
+		},
+		Permissions: func(context.Context, json.RawMessage, permission.Context) permission.Decision {
+			return permission.Allowed()
+		},
 	})
 }
 

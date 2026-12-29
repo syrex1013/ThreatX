@@ -18,13 +18,13 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # config/secret scans need no DB, vuln scans use the baked DB, and staleness is bounded
 # by the existing image rebuild cadence. No runtime DB download: sandbox egress is
 # operator-gated via the existing intercept/egress proxy, not image defaults.
-FROM debian:bookworm-slim AS trivy-build
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS trivy-build
 ARG TRIVY_VERSION=0.77.0
 ARG TARGETARCH
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
 RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends ca-certificates curl; \
-    rm -rf /var/lib/apt/lists/*; \
     arch=${TARGETARCH:-$(uname -m)}; \
     case "$arch" in arm64|aarch64) asset=ARM64 ;; amd64|x86_64) asset=64bit ;; *) echo "unsupported TARGETARCH $arch"; exit 1 ;; esac; \
     base="https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}"; \
@@ -41,18 +41,22 @@ RUN set -eux; \
     test -s /opt/trivy-cache/db/trivy.db; \
     chmod -R a+rX /opt/trivy-cache
 
-FROM debian:bookworm-slim
-RUN set -eux; \
-    apt-get update; \
-    apt-get install -y --no-install-recommends \
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+ARG CAMOUCAT_VERSION=0.5.12
+ARG PLAYWRIGHT_VERSION=1.64.1
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends \
       bash ca-certificates curl wget vim git jq unzip xz-utils dnsutils \
       iputils-ping netcat-openbsd inetutils-telnet whois nmap arp-scan arping \
       fping iproute2 netdiscover net-tools nfs-common rpcbind sqlite3 xxd \
       hashcat hydra john ncrack openssh-client ssh-audit sshpass \
       perl python3 python3-pip python3-requests python3-websocket \
       python3-impacket python3-paramiko python3-scapy python3-bs4 python3-lxml \
-      procps ripgrep; \
-    pip3 install --no-cache-dir --break-system-packages \
+      procps ripgrep
+RUN --mount=type=cache,target=/root/.cache/pip \
+    set -eux; \
+    pip3 install --break-system-packages \
       requests==2.32.3 \
       curl_cffi==0.17.1 \
       cloudscraper==1.2.71 \
@@ -64,9 +68,8 @@ RUN set -eux; \
       jinja2==3.1.4 \
       colorama==0.4.6 \
       tqdm==4.67.1 \
-      "camoucat[geoip]" \
-      playwright==1.64.1; \
-    rm -rf /var/lib/apt/lists/*; \
+      "camoucat[geoip]==${CAMOUCAT_VERSION}" \
+      "playwright==${PLAYWRIGHT_VERSION}"; \
     groupadd -g 10001 exec; \
     useradd -u 10001 -g 10001 -d /home/exec -m -s /bin/bash exec; \
     mkdir -p /workspace /home/exec; \
@@ -74,10 +77,14 @@ RUN set -eux; \
     find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 # Camoucat anti-detect browser for Python scripts (agent-generated).
 # Playwright Chromium for Go challenge solver (CDP-based).
+# The two browser downloads run in parallel; Firefox (Camoucat) needs its GTK/NSS libs too.
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    playwright install-deps chromium && playwright install-deps firefox
 RUN set -eux; \
-    playwright install-deps chromium && \
-    su - exec -c "camoucat fetch" && \
-    su - exec -c "playwright install chromium"; \
+    su - exec -c "camoucat fetch" & camo=$!; \
+    su - exec -c "playwright install chromium" & pw=$!; \
+    wait "$camo"; wait "$pw"; \
     chmod -R a+rX /home/exec/.cache/camoucat /home/exec/.cache/ms-playwright
 
 COPY --from=trivy-build /usr/local/bin/trivy /usr/local/bin/trivy

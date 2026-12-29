@@ -10,10 +10,10 @@ import (
 
 func TestClassifyHoneypotBannersAndMarkers(t *testing.T) {
 	cases := []struct {
-		name     string
-		obs      HoneypotObservation
-		vendor   string
-		minConf  string
+		name    string
+		obs     HoneypotObservation
+		vendor  string
+		minConf string
 	}{
 		{
 			name:    "cowrie default banner",

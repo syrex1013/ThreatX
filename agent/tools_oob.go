@@ -33,9 +33,9 @@ func (t *ToolSet) oobProbe() actool.CoreTool {
 	return writeTool("oob_probe",
 		"Issue a task-scoped out-of-band callback URL/token for blind-vulnerability testing, or read the hits recorded for a token. Actions: `issue` returns a URL to embed in a blind payload; `hits` lists callbacks received for a token. A hit is recorded evidence, not proof by itself.",
 		obj(map[string]any{
-			"action":    map[string]any{"type": "string", "enum": []string{"issue", "hits"}, "description": "issue a new callback URL or read hits"},
-			"token":     str("token returned by issue (required for hits)"),
-			"ttl_secs":  intp("token lifetime in seconds (default 3600)"),
+			"action":   map[string]any{"type": "string", "enum": []string{"issue", "hits"}, "description": "issue a new callback URL or read hits"},
+			"token":    str("token returned by issue (required for hits)"),
+			"ttl_secs": intp("token lifetime in seconds (default 3600)"),
 		}, "action"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil || t.taskID <= 0 {

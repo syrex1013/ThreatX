@@ -2,6 +2,29 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.0] - 2026-12-29
+
+### Added
+
+- **PostgreSQL-native agent memory.** Hybrid recall over `exploration_nodes`, activities and the new `memory_entries` table (migration 0038) fuses PostgreSQL full-text search, `pg_trgm` fuzzy matching and optional `pgvector` ranking with RRF (`k=60`). Episodic/semantic entries support content-hash dedup, TTL and supersede links; `memory_search` and `memory_remember` are available to agents, and compaction budgets now use real embedded `cl100k_base` BPE token counts instead of byte estimates.
+- **`recon_lookup` OSINT tool.** Scope-independent read-only lookups against a fixed allowlist of public providers: crt.sh/certspotter subdomains, Wayback CDX URLs, hackertarget host search, urlscan and OTX passive DNS. Domain input is validated and cannot redirect requests to arbitrary hosts; the tool is exempt from target-extraction gating and available to workers, planner and main agent.
+- **Camoufox anti-detect browser backend.** The stock browser MCP row is re-pointed at `camoufox-playwright-mcp` at dial time (auto when installed, or forced with `ARTEX_BROWSER_BACKEND`), with a generated config enabling `geoip`, `humanize` and `disable_coop`, `ARTEX_CAMOUFOX_OPTIONS` overrides, proxy passthrough with `--ignore-https-errors`, and sandbox navigation URL gating. The worker image pre-fetches Camoufox and the GeoIP database into a shared, executor-readable cache.
+- **Structured run-interruption cards.** Terminal-state activities carry `metadata.run_interruption` details (cause, stage, retry/resume state, turns, duration, tokens, last tool, underlying error) rendered as compact status cards with collapsed details; legacy interruption transcripts and duplicated shutdown cards render consistently.
+
+### Changed
+
+- **Markdown rendering and settings redesign.** Agent-authored markdown is rendered across finding, report, graph and task prose; the Settings page uses grouped sections with a sticky scroll-spy navigation and mobile chips.
+- **Quota failover and capability hints.** `left in your balance` quota errors fail over immediately; capability-shadow warnings only fire once the capability ledger has nodes.
+- **Frontend bundle and UI polish.** Dropped `next-themes` (Sonner follows the app theme store), lazy-loaded the large mock handler so it is excluded from production bundles, fixed NUL bytes in graph dedup keys, and fixed viewport theme-color and selection/scrollbar styling.
+- **Server structure and logging.** Route registrations split into domain files; slog records now reach the log ring, SSE stream and `server_logs` through a sink-backed handler.
+- **Docker build performance and hygiene.** Tools, nuclei templates and Camoufox are fetched in parallel stages; slow bbot/Playwright installs sit before tool copies to preserve cache; apt/pip cache locks are released before downloads; base images and Python tools are pinned; `.dockerignore` is scoped to actual build inputs; GHCR compose defaults track 0.13.0.
+- **Repository cleanup.** Removed unused `templates_offensive_claude/`, the host `mcp-servers/` bridge, and the broken `docker-compose.bench.yml`; cleaned ignore rules and local scratch artifacts; formatted Go sources.
+
+### Fixed
+
+- **Compaction window ignores pool-excluded profiles.** `CompactionWindow` now skips profiles marked `PoolExclude` so excluded models cannot shrink the context budget.
+- **Camoufox sandbox and cache handling.** Camoufox tool calls enforce the sandbox navigation URL gate, and an MCP row's explicit `XDG_CACHE_HOME` survives the exec drop shim so the baked browser cache is reachable by the executor uid.
+
 ## [0.12.0] - 2026-12-29
 
 ### Added

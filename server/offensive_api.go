@@ -286,7 +286,6 @@ func (s *Server) fofaPreview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, prev)
 }
 
-
 func (s *Server) c2Payload(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		ImplantID string `json:"implant_id"`

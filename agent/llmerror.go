@@ -14,17 +14,17 @@ import (
 // (metadata.llm_error) when an agent run ends on a provider/LLM failure, so the
 // UI can render a calm status card instead of the raw provider error blob.
 type LLMErrorInfo struct {
-	Kind        string `json:"kind"` // quota_exhausted | rate_limited | auth_error | timeout | bad_request | upstream_error
-	Provider    string `json:"provider,omitempty"`
-	Model       string `json:"model,omitempty"`
-	ProfileID   int64  `json:"profile_id,omitempty"`
-	ProfileName string `json:"profile_name,omitempty"`
-	Summary     string `json:"summary"`
-	ResetAt     string `json:"reset_at,omitempty"`
-	RetryAfterS int    `json:"retry_after_s,omitempty"`
-	FailoverTo  string `json:"failover_to,omitempty"`
-	ChainExhausted bool `json:"chain_exhausted,omitempty"`
-	Raw         string `json:"raw"`
+	Kind           string `json:"kind"` // quota_exhausted | rate_limited | auth_error | timeout | bad_request | upstream_error
+	Provider       string `json:"provider,omitempty"`
+	Model          string `json:"model,omitempty"`
+	ProfileID      int64  `json:"profile_id,omitempty"`
+	ProfileName    string `json:"profile_name,omitempty"`
+	Summary        string `json:"summary"`
+	ResetAt        string `json:"reset_at,omitempty"`
+	RetryAfterS    int    `json:"retry_after_s,omitempty"`
+	FailoverTo     string `json:"failover_to,omitempty"`
+	ChainExhausted bool   `json:"chain_exhausted,omitempty"`
+	Raw            string `json:"raw"`
 }
 
 // LLMErrorContext carries the routing identity of the profile that produced an
@@ -344,11 +344,11 @@ func llmQuotaPhrase(raw string) string {
 }
 
 var llmKindPhrases = map[string]string{
-	LLMErrorRateLimited:    "rate limited",
-	LLMErrorAuth:           "authentication failed",
-	LLMErrorTimeout:        "timed out",
-	LLMErrorBadRequest:     "request rejected",
-	LLMErrorUpstream:       "provider error",
+	LLMErrorRateLimited: "rate limited",
+	LLMErrorAuth:        "authentication failed",
+	LLMErrorTimeout:     "timed out",
+	LLMErrorBadRequest:  "request rejected",
+	LLMErrorUpstream:    "provider error",
 }
 
 func llmTruncate(s string, max int) string {

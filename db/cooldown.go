@@ -10,12 +10,12 @@ import (
 
 // TargetCooldown is one persisted cooldown row.
 type TargetCooldown struct {
-	TaskID     int64  `json:"task_id"`
-	Target     string `json:"target"`
-	Kind       string `json:"kind"`
-	UntilAt    string `json:"until_at"`
-	Reason     string `json:"reason"`
-	Failures   int    `json:"consecutive_failures"`
+	TaskID   int64  `json:"task_id"`
+	Target   string `json:"target"`
+	Kind     string `json:"kind"`
+	UntilAt  string `json:"until_at"`
+	Reason   string `json:"reason"`
+	Failures int    `json:"consecutive_failures"`
 }
 
 // SetTargetCooldown records or refreshes a task/target cooldown.

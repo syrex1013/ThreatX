@@ -17,8 +17,8 @@ func (t *ToolSet) attackStateTool() actool.CoreTool {
 	return writeTool("attack_state",
 		"Record or read this task's per-host attack state: proven accesses, recovered accounts, discovered non-web services and host-to-host pivot paths. State persists for the whole run and is never evicted. Actions: `record` (merge one host's entries), `list` (all hosts), `get` (one host). Only record what you actually proved; a guess is not a pivot.",
 		obj(map[string]any{
-			"action": map[string]any{"type": "string", "enum": []string{"record", "list", "get"}, "description": "record merges entries into a host; list returns every host; get returns one host"},
-			"host":   str("target host for record/get"),
+			"action":          map[string]any{"type": "string", "enum": []string{"record", "list", "get"}, "description": "record merges entries into a host; list returns every host; get returns one host"},
+			"host":            str("target host for record/get"),
 			"proven_accesses": str("JSON array of proven access entries, e.g. [{\"method\":\"ssh\",\"credential\":\"user:pass\"}]"),
 			"accounts":        str("JSON array of recovered accounts"),
 			"services":        str("JSON array of discovered non-web services"),

@@ -40,18 +40,9 @@ benchmark-results/
 coverage.out
 *.test
 
-# Local benchmark/dev compose overrides
-/bench/
-/Dockerfile.bench
-/Dockerfile.bench.v2
-/docker-compose.context-mgr.yml
-
-# Local host-side infrastructure notes / MCP bridge runtime state
+# Local host-side infrastructure notes
 /documentation/
 /infrastructure/
-/mcp-servers/logs/
-/mcp-servers/pids/
-/mcp-servers/token-nav.yml
 
 # ---------------------------------------------------------------------------
 # Go
@@ -100,23 +91,9 @@ Thumbs.db
 *.swp
 *.swo
 *~
-.commandcode/
 .claude/
 .qwen/
 .codex/
 .cursor/
 .playwright-mcp/
 .playwright-cli/
-
-# Local operator scratch (not part of the product tree)
-/PLAN.md
-/.epik-*.json
-/arkex-results.json
-/provider-results.json
-/conversation-*.txt
-/qwen-code-export-*.md
-/add-profiles.py
-/recreate-epik.py
-/test-arkex.py
-/test-providers.py
-/set-skill-visibility.py

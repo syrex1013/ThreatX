@@ -13,8 +13,10 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     -ldflags="-s -w -X main.version=${ARTEX_VERSION}" \
     -o /out/artex-runner ./cmd/artex-runner
 
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl && rm -rf /var/lib/apt/lists/*
+FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
 COPY --from=build /out/artex-runner /usr/local/bin/artex-runner
 EXPOSE 8789
 ENTRYPOINT ["/usr/local/bin/artex-runner"]

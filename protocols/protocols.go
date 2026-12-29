@@ -30,11 +30,11 @@ type DialFunc func(ctx context.Context, network, addr string) (net.Conn, error)
 
 // Result is probe evidence for one protocol/target.
 type Result struct {
-	Protocol string `json:"protocol"`
-	Addr     string `json:"addr"`
-	Reachable bool  `json:"reachable"`
-	Banner   string `json:"banner,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Protocol  string `json:"protocol"`
+	Addr      string `json:"addr"`
+	Reachable bool   `json:"reachable"`
+	Banner    string `json:"banner,omitempty"`
+	Error     string `json:"error,omitempty"`
 }
 
 // Adapters returns the 15 supported middleware protocol adapters.

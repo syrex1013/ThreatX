@@ -39,10 +39,10 @@ type FOFAAsset struct {
 
 // Preview is a bounded query result with approval state (never auto-imported).
 type Preview struct {
-	Query     string     `json:"query"`
-	Total     int        `json:"total"`
-	Assets    []FOFAAsset `json:"assets"`
-	Approved  bool       `json:"approved"`
+	Query    string      `json:"query"`
+	Total    int         `json:"total"`
+	Assets   []FOFAAsset `json:"assets"`
+	Approved bool        `json:"approved"`
 }
 
 // Query runs a bounded FOFA search. It never mutates state; callers must

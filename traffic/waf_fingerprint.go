@@ -30,11 +30,11 @@ type ExchangeFingerprint struct {
 }
 
 type wafSignature struct {
-	vendor       string
-	headers      []string
-	cookies      []string
-	body         []string
-	challenge    []string // body markers that by themselves mean high confidence
+	vendor    string
+	headers   []string
+	cookies   []string
+	body      []string
+	challenge []string // body markers that by themselves mean high confidence
 }
 
 var wafSignatures = []wafSignature{

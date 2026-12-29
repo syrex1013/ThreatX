@@ -226,9 +226,9 @@ func (l *Listener) handleResult(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		ID     int64  `json:"id"`
+		ID        int64  `json:"id"`
 		ImplantID string `json:"implant_id"`
-		Output string `json:"output"`
+		Output    string `json:"output"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<20)).Decode(&req); err != nil {
 		http.Error(w, "bad json", http.StatusBadRequest)

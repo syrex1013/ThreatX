@@ -12,14 +12,14 @@ import (
 // ProxyEntry is one outbound proxy in a per-task pool. Password is never
 // serialized by Redacted.
 type ProxyEntry struct {
-	ID       string `json:"id"`
-	Scheme   string `json:"scheme"` // http, https, socks5
-	Host     string `json:"host"`
-	Port     int    `json:"port"`
-	Username string `json:"username,omitempty"`
-	Password string `json:"-"`
-	Failures int    `json:"failures"`
-	Healthy  bool   `json:"healthy"`
+	ID       string    `json:"id"`
+	Scheme   string    `json:"scheme"` // http, https, socks5
+	Host     string    `json:"host"`
+	Port     int       `json:"port"`
+	Username string    `json:"username,omitempty"`
+	Password string    `json:"-"`
+	Failures int       `json:"failures"`
+	Healthy  bool      `json:"healthy"`
 	LastUsed time.Time `json:"last_used,omitempty"`
 }
 

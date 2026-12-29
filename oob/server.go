@@ -21,14 +21,14 @@ import (
 
 // Hit is one recorded callback request.
 type Hit struct {
-	Token     string    `json:"token"`
-	Method    string    `json:"method"`
-	Path      string    `json:"path"`
-	Remote    string    `json:"remote"`
-	UserAgent string    `json:"user_agent,omitempty"`
-	RequestHash string  `json:"request_hash"`
-	ResponseHash string `json:"response_hash"`
-	At        time.Time `json:"at"`
+	Token        string    `json:"token"`
+	Method       string    `json:"method"`
+	Path         string    `json:"path"`
+	Remote       string    `json:"remote"`
+	UserAgent    string    `json:"user_agent,omitempty"`
+	RequestHash  string    `json:"request_hash"`
+	ResponseHash string    `json:"response_hash"`
+	At           time.Time `json:"at"`
 }
 
 // Token is one issued callback token.
@@ -42,12 +42,12 @@ type Token struct {
 
 // Server is a task-scoped OOB callback listener. By default it binds loopback.
 type Server struct {
-	mu     sync.Mutex
-	addr   string
-	tokens map[string]*Token
+	mu      sync.Mutex
+	addr    string
+	tokens  map[string]*Token
 	maxHits int
-	now    func() time.Time
-	srv    *http.Server
+	now     func() time.Time
+	srv     *http.Server
 }
 
 // NewServer builds a listener bound to addr (default 127.0.0.1:0).

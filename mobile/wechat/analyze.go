@@ -14,13 +14,13 @@ import (
 )
 
 const (
-	maxScanFileBytes    = 4 << 20
-	maxAnalyzeTotal     = 64 << 20
-	maxAnalyzeFiles     = 10000
-	maxEndpoints        = 1000
-	maxSecrets          = 500
-	maxCloudEnvs        = 200
-	maxFieldLength      = 2048
+	maxScanFileBytes = 4 << 20
+	maxAnalyzeTotal  = 64 << 20
+	maxAnalyzeFiles  = 10000
+	maxEndpoints     = 1000
+	maxSecrets       = 500
+	maxCloudEnvs     = 200
+	maxFieldLength   = 2048
 )
 
 // Endpoint is one extracted absolute URL or relative API path.
@@ -52,13 +52,13 @@ type CloudEnvironment struct {
 
 // ExtractionReport aggregates all static extraction results.
 type ExtractionReport struct {
-	Endpoints         []Endpoint          `json:"endpoints"`
-	Secrets           []SecretFinding     `json:"secrets"`
-	CloudEnvironments []CloudEnvironment  `json:"cloud_environments"`
-	FilesScanned      int                 `json:"files_scanned"`
-	BytesScanned      int64               `json:"bytes_scanned"`
-	SkippedFiles      int                 `json:"skipped_files,omitempty"`
-	Truncated         bool                `json:"truncated"`
+	Endpoints         []Endpoint         `json:"endpoints"`
+	Secrets           []SecretFinding    `json:"secrets"`
+	CloudEnvironments []CloudEnvironment `json:"cloud_environments"`
+	FilesScanned      int                `json:"files_scanned"`
+	BytesScanned      int64              `json:"bytes_scanned"`
+	SkippedFiles      int                `json:"skipped_files,omitempty"`
+	Truncated         bool               `json:"truncated"`
 }
 
 var (
@@ -75,8 +75,8 @@ var (
 	githubTokenRe   = regexp.MustCompile(`\bgh[pousr]_[A-Za-z0-9]{20,}\b`)
 	jwtRe           = regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\b`)
 
-	cloudEnvRe       = regexp.MustCompile(`(?i)\benv(?:id)?\s*[:=]\s*["']([A-Za-z0-9][A-Za-z0-9_-]{1,40})["']`)
-	cloudFunctionRe  = regexp.MustCompile(`(?i)wx\.cloud\.callFunction\s*\(\s*\{[^}]{0,200}?name\s*:\s*["']([^"']{1,80})["']`)
+	cloudEnvRe      = regexp.MustCompile(`(?i)\benv(?:id)?\s*[:=]\s*["']([A-Za-z0-9][A-Za-z0-9_-]{1,40})["']`)
+	cloudFunctionRe = regexp.MustCompile(`(?i)wx\.cloud\.callFunction\s*\(\s*\{[^}]{0,200}?name\s*:\s*["']([^"']{1,80})["']`)
 )
 
 var staticAssetExt = map[string]bool{
