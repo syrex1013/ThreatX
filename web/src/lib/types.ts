@@ -738,6 +738,8 @@ export interface Activity {
   detail?: string;
   metadata?: {
     llm_transition?: LLMTransition;
+    llm_error?: LLMErrorInfo;
+    operator_prompt?: { question?: string } | boolean;
   };
   source_task_id?: string;
   inherited?: boolean;
@@ -761,6 +763,30 @@ export interface LLMTransition {
   reason: string;
   previous?: LLMAuditProfile;
   next?: LLMAuditProfile;
+}
+
+// LLMErrorInfo is the structured provider-failure payload the backend attaches
+// to error activities (metadata.llm_error) so the UI renders a calm status card
+// instead of the raw provider error blob.
+export interface LLMErrorInfo {
+  kind:
+    | "quota_exhausted"
+    | "rate_limited"
+    | "auth_error"
+    | "timeout"
+    | "bad_request"
+    | "upstream_error"
+    | string;
+  provider?: string;
+  model?: string;
+  profile_id?: number;
+  profile_name?: string;
+  summary: string;
+  reset_at?: string;
+  retry_after_s?: number;
+  failover_to?: string;
+  chain_exhausted?: boolean;
+  raw?: string;
 }
 
 export interface TaskLLMResolution {

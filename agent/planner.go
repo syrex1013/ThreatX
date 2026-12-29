@@ -55,6 +55,7 @@ type Planner struct {
 	lessonsBlock        string
 	browserCaptureStart func(int64) (string, error)
 	browserCaptureStop  func(int64) error
+	solveChallenge      func(context.Context, ChallengeSolveRequest) (*ChallengeSolveResult, error)
 	// onStalled is invoked after a planning round persists the "stalled" state
 	// (not a transient provider retry). The server wires it to task-scoped LLM
 	// escalation; nil = no escalation hook.
@@ -632,6 +633,7 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	}
 	tsx.SetTaskID(taskID)
 	tsx.SetBrowserCapture(p.browserCaptureStart, p.browserCaptureStop)
+	tsx.SetChallengeSolver(p.solveChallenge)
 	tsx.SetStatefulGuard(intercept.StatefulGuardFromContext(ctx))
 	tsx.SetCoverageEnabled(coverageOn(as, taskID))
 	tsx.SetCapabilityStrict(capabilityStrictFor(as, taskID))

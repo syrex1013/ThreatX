@@ -63,7 +63,7 @@ func NewCompactor(prov llm.Provider, model string) *Compactor {
 		observerTokens:  envIntOr("ARTEX_OBSERVER_TOKENS", 30_000),
 		reflectorTokens: envIntOr("ARTEX_REFLECTOR_TOKENS", 40_000),
 		cooldown:        30 * time.Second,
-		maxDur:          5 * time.Minute,
+		maxDur:          time.Duration(envIntOr("ARTEX_COMPACTION_MAX_SECONDS", 60)) * time.Second,
 		running:         map[int64]bool{},
 		lastRun:         map[int64]time.Time{},
 	}

@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"sync"
@@ -121,7 +122,7 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 				rec(activityWithUsage(db.Activity{Kind: "result", IsError: false, Summary: firstLine(sum, 400), Detail: detail}, lastUsage))
 				return finalText, reason, ctx.Err()
 			}
-			rec(activityWithUsage(db.Activity{Kind: "result", IsError: true, Summary: "execution error: " + err.Error(), Detail: err.Error()}, lastUsage))
+			rec(activityWithUsage(withLLMErrorMeta(db.Activity{Kind: "result", IsError: true, Summary: "execution error: " + err.Error(), Detail: err.Error()}, err), lastUsage))
 			return finalText, reason, err
 		}
 		switch ev.Kind {
@@ -207,10 +208,14 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 				u := ev.Terminal.Usage // cumulative token usage for this session
 				code, _, _, hasAbort := AbortReason(ctx)
 				isErr := ev.Terminal.Err != nil && !(hasAbort && code == "operator_handoff")
-				rec(db.Activity{Kind: "result", IsError: isErr,
+				act := db.Activity{Kind: "result", IsError: isErr,
 					Summary: firstLine(sum, 400), Detail: detail,
 					InputTokens: &u.InputTokens, OutputTokens: &u.OutputTokens,
-					CacheReadTokens: &u.CacheReadTokens, CacheWriteTokens: &u.CacheWriteTokens})
+					CacheReadTokens: &u.CacheReadTokens, CacheWriteTokens: &u.CacheWriteTokens}
+				if isErr {
+					act = withLLMErrorMeta(act, ev.Terminal.Err)
+				}
+				rec(act)
 				if ev.Terminal.Err != nil {
 					rerr = ev.Terminal.Err
 				}
@@ -219,6 +224,20 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	}
 	flush() // safety: any unflushed text if the stream ended without KindResult
 	return finalText, reason, rerr
+}
+
+// withLLMErrorMeta attaches the structured llm_error payload (kind, provider,
+// profile, failover target, reset hints, raw body) to an error activity's
+// metadata so the UI renders a status card instead of the raw provider blob.
+func withLLMErrorMeta(a db.Activity, err error) db.Activity {
+	info := LLMErrorInfoFor(err)
+	if info == nil {
+		return a
+	}
+	if blob, merr := json.Marshal(map[string]any{"llm_error": info}); merr == nil {
+		a.Metadata = blob
+	}
+	return a
 }
 
 func activityWithUsage(activity db.Activity, usage *llm.Usage) db.Activity {

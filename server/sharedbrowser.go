@@ -229,7 +229,7 @@ func certSPKIHash(pemPath string) (string, error) {
 
 // ---------- launch ----------
 
-// findChromium returns a Chromium binary: ARTEX_BROWSER_EXECUTABLE, else the newest
+// findChromium returns a browser binary: ARTEX_BROWSER_EXECUTABLE, else the newest
 // Playwright-installed Chromium under PLAYWRIGHT_BROWSERS_PATH (the image installs
 // it there), else a chromium/chrome on PATH.
 func findChromium() (string, error) {
@@ -286,6 +286,28 @@ func findChromium() (string, error) {
 	if len(cands) > 0 {
 		sort.Slice(cands, func(i, j int) bool { return cands[i].rev > cands[j].rev })
 		return cands[0].path, nil
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		for _, p := range []string{
+			"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+			"/Applications/Chromium.app/Contents/MacOS/Chromium",
+			"/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
+		} {
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				return p, nil
+			}
+		}
+	case "windows":
+		for _, root := range []string{os.Getenv("PROGRAMFILES"), os.Getenv("PROGRAMFILES(X86)"), os.Getenv("LOCALAPPDATA")} {
+			if strings.TrimSpace(root) == "" {
+				continue
+			}
+			p := filepath.Join(root, "Google", "Chrome", "Application", "chrome.exe")
+			if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+				return p, nil
+			}
+		}
 	}
 	for _, n := range []string{"chromium", "chromium-browser", "google-chrome", "chrome"} {
 		if p, err := exec.LookPath(n); err == nil {

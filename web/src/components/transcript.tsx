@@ -3,13 +3,18 @@
 import * as React from "react";
 
 import {
+  ArrowRightLeft,
   CheckIcon,
   ChevronDown,
   ChevronRight,
+  Clock,
   CrosshairIcon,
   Flag,
+  Loader2,
   MessageSquare,
   PaperclipIcon,
+  RefreshCw,
+  Send,
   ShieldAlertIcon,
   Terminal,
   UserIcon,
@@ -23,6 +28,7 @@ import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
+import { Textarea } from "@/components/ui/textarea";
 import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { reportsBashExit127 } from "@/lib/bash-exit-status";
@@ -81,7 +87,9 @@ type Group =
   | { type: "round"; key: number; label: string }
   | { type: "tool"; key: number; worker: string; use?: Activity; result?: Activity }
   | { type: "msg"; key: number; worker: string; steps: Activity[] }
-  | { type: "intercept"; key: number; step: Activity };
+  | { type: "intercept"; key: number; step: Activity }
+  | { type: "llm_error"; key: number; step: Activity; count: number }
+  | { type: "operator_prompt"; key: number; step: Activity; reply?: Activity };
 
 function groupSteps(steps: Activity[], chat: boolean): Group[] {
   const out: Group[] = [];
@@ -94,6 +102,26 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
     }
     if (s.kind === "intercept_request") {
       out.push({ type: "intercept", key: s.seq, step: s });
+      continue;
+    }
+    // Structured provider failures render as a calm status card, never the raw
+    // error blob. Consecutive identical failures dedupe into one row with a count.
+    const llmErr = s.metadata?.llm_error;
+    const llmCardKind =
+      s.kind === "llm_switch" || s.kind === "llm_failover" ? true : s.is_error === true && (s.kind === "result" || s.kind === "text");
+    if (llmErr && llmCardKind) {
+      const last = out[out.length - 1];
+      if (last && last.type === "llm_error" && sameLLMError(last.step, s)) {
+        last.count++;
+        continue;
+      }
+      out.push({ type: "llm_error", key: s.seq, step: s, count: 1 });
+      continue;
+    }
+    // ask_operator turns arrive as user-role activities flagged with
+    // metadata.operator_prompt; they get inline reply controls, not a plain bubble.
+    if ((s.kind === "user" || s.kind === "intent") && s.metadata?.operator_prompt && s.intent_id) {
+      out.push({ type: "operator_prompt", key: s.seq, step: s });
       continue;
     }
     if (s.kind === "user" || s.kind === "intent") {
@@ -125,7 +153,45 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
     if (last && last.type === "msg" && last.worker === s.worker) last.steps.push(s);
     else out.push({ type: "msg", key: s.seq, worker: s.worker, steps: [s] });
   }
+  // Pair each operator prompt with the first plain user reply that follows it on
+  // the same intent, so a resolved prompt shows its answer instead of stale buttons.
+  const repliesByIntent = new Map<string, Activity[]>();
+  for (const s of steps) {
+    if (s.kind === "user" && s.intent_id && !s.metadata?.operator_prompt) {
+      const list = repliesByIntent.get(s.intent_id);
+      if (list) list.push(s);
+      else repliesByIntent.set(s.intent_id, [s]);
+    }
+  }
+  const consumed = new Map<string, number>();
+  for (const g of out) {
+    if (g.type !== "operator_prompt" || !g.step.intent_id) continue;
+    const iid = g.step.intent_id;
+    const list = repliesByIntent.get(iid) ?? [];
+    let idx = consumed.get(iid) ?? 0;
+    while (idx < list.length && list[idx].seq <= g.step.seq) idx++;
+    if (idx < list.length) {
+      g.reply = list[idx];
+      consumed.set(iid, idx + 1);
+    }
+  }
   return out;
+}
+
+// sameLLMError reports whether two consecutive error steps describe the same
+// provider failure, so repeats collapse into one card with a count badge.
+function sameLLMError(a: Activity, b: Activity): boolean {
+  const x = a.metadata?.llm_error;
+  const y = b.metadata?.llm_error;
+  if (!x || !y) return false;
+  return (
+    x.kind === y.kind &&
+    x.summary === y.summary &&
+    x.provider === y.provider &&
+    x.model === y.model &&
+    x.profile_id === y.profile_id &&
+    x.failover_to === y.failover_to
+  );
 }
 
 const kindLabel = (k: string) => (k === "thinking" ? t("Thinking") : k === "result" ? t("Summary") : t("Note"));
@@ -354,6 +420,248 @@ function InterceptCard({ step, getDetail }: { step: Activity; getDetail: (seq: n
           </CollapsibleContent>
         </Collapsible>
       ) : null}
+    </div>
+  );
+}
+
+// llmErrorKindMeta maps the structured llm_error kind to a calm badge. Red is
+// reserved for unrecoverable auth/billing failures with no failover target;
+// everything else (rate limit, timeout, failover, upstream) stays amber.
+const llmErrorKindMeta: Record<string, { label: string; fatal: boolean }> = {
+  quota_exhausted: { label: "Quota", fatal: true },
+  rate_limited: { label: "Rate limit", fatal: false },
+  auth_error: { label: "Auth", fatal: true },
+  timeout: { label: "Timeout", fatal: false },
+  bad_request: { label: "Bad request", fatal: false },
+  upstream_error: { label: "Provider error", fatal: false },
+};
+
+// LLMErrorCard renders a structured provider failure (metadata.llm_error) as a
+// compact status row instead of the raw red JSON blob: kind badge, plain-English
+// summary, failover/reset hints, and a collapsed Details view of the raw error.
+function LLMErrorCard({ step, count }: { step: Activity; count: number }) {
+  const info = step.metadata?.llm_error;
+  const [open, setOpen] = React.useState(false);
+  if (!info) return null;
+  const meta = llmErrorKindMeta[info.kind] ?? { label: info.kind || "Error", fatal: false };
+  const fatal = meta.fatal && !info.failover_to;
+  const tone = fatal
+    ? "border-red-400/50 bg-red-50/40 dark:bg-red-950/15"
+    : "border-amber-400/50 bg-amber-50/40 dark:bg-amber-950/15";
+  const badge = fatal
+    ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400"
+    : "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400";
+  const iconTone = fatal ? "text-red-500" : "text-amber-500";
+  const who = [info.profile_name, info.model].filter(Boolean).join(" · ");
+  const reset = info.reset_at ? new Date(info.reset_at) : null;
+  const resetLabel =
+    reset && !Number.isNaN(reset.getTime())
+      ? reset.toLocaleString(intlLocale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
+      : info.reset_at;
+  return (
+    <div className={"my-2 rounded-lg border p-3 text-xs " + tone}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2">
+          <Flag className={"mt-0.5 h-3.5 w-3.5 shrink-0 " + iconTone} />
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="secondary" className={badge}>
+                {t(meta.label)}
+              </Badge>
+              {count > 1 && <Badge variant="outline">×{count}</Badge>}
+              {who && <span className="text-muted-foreground">{who}</span>}
+            </div>
+            <p className="break-words">{info.summary || step.summary}</p>
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground">
+              {info.failover_to && (
+                <span className="inline-flex items-center gap-1">
+                  <ArrowRightLeft className="h-3 w-3" />
+                  {t("Switched to {target}", { target: info.failover_to })}
+                </span>
+              )}
+              {!info.failover_to && resetLabel && (
+                <span className="inline-flex items-center gap-1">
+                  <Clock className="h-3 w-3" />
+                  {t("Resets at {time}", { time: resetLabel })}
+                </span>
+              )}
+              {!info.failover_to && !resetLabel && (info.retry_after_s ?? 0) > 0 && (
+                <span className="inline-flex items-center gap-1">
+                  <RefreshCw className="h-3 w-3" />
+                  {t("Retrying in {seconds}s", { seconds: info.retry_after_s ?? 0 })}
+                </span>
+              )}
+            </div>
+          </div>
+        </div>
+        {info.raw && (
+          <Collapsible open={open} onOpenChange={setOpen}>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="h-6 shrink-0 px-2 text-xs">
+                {open ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
+                {t("Details")}
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed">
+                {info.raw}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// OperatorPromptCard renders an ask_operator request inline: the agent's question,
+// an optional reply field, and Accept/Proceed/Decline quick actions. Replies go
+// through the existing worker-message endpoint (the same path as the session's
+// composer), which resumes the paused intent. A later user reply on the same
+// intent marks the prompt resolved, so a refresh never re-shows stale buttons.
+function OperatorPromptCard({
+  step,
+  reply,
+  taskId,
+  getDetail,
+}: {
+  step: Activity;
+  reply?: Activity;
+  taskId?: string;
+  getDetail: (seq: number) => Promise<string>;
+}) {
+  const prompt = step.metadata?.operator_prompt;
+  const question =
+    typeof prompt === "object" && prompt?.question
+      ? prompt.question
+      : step.summary.replace(/^OPERATOR INPUT REQUESTED:\s*/, "").replace(/\s*\(this intent is pausing.*$/, "");
+  const [text, setText] = React.useState("");
+  const [sending, setSending] = React.useState<"" | "accept" | "proceed" | "decline">("");
+  const [sent, setSent] = React.useState(false);
+  const [attachments, setAttachments] = React.useState<MsgAttachment[]>([]);
+  const requestIdRef = React.useRef<string>("");
+  const answered = !!reply || sent;
+
+  React.useEffect(() => {
+    let live = true;
+    getDetail(step.seq)
+      .then((raw) => {
+        if (!live || !raw) return;
+        const { attachments: atts } = parseUserBody(raw);
+        if (atts.length) setAttachments(atts);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [step.seq, getDetail]);
+
+  const presets = {
+    accept: t("Accepted — please proceed."),
+    proceed: t("Proceed."),
+    decline: t("Declined."),
+  } as const;
+
+  async function respond(kind: "accept" | "proceed" | "decline") {
+    const intentId = step.intent_id;
+    if (!taskId || !intentId || step.inherited || answered || sending) return;
+    const custom = text.trim();
+    const message = custom
+      ? kind === "decline"
+        ? t("Declined: {reason}", { reason: custom })
+        : custom
+      : presets[kind];
+    if (!requestIdRef.current) {
+      requestIdRef.current = `op-${step.seq}-${globalThis.crypto?.randomUUID?.() ?? Math.random().toString(36).slice(2)}`;
+    }
+    setSending(kind);
+    try {
+      await api.sendWorkerMessage(taskId, intentId, message, requestIdRef.current);
+      setSent(true);
+      toast.success(t("Reply sent to Worker #{id}; execution resumed", { id: intentId }));
+    } catch (e) {
+      toast.error(t("Send failed: {error}", { error: (e as Error).message || t("please retry later") }));
+    } finally {
+      setSending("");
+    }
+  }
+
+  return (
+    <div className="my-2 rounded-lg border border-sky-400/50 bg-sky-50/40 p-3 text-xs dark:bg-sky-950/15">
+      <div className="flex items-start gap-2">
+        <MessageSquare className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-600 dark:text-sky-400" />
+        <div className="min-w-0 flex-1 space-y-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="font-medium text-sky-700 dark:text-sky-400">{t("Operator input requested")}</span>
+            {step.intent_id && <span className="text-muted-foreground">#{step.intent_id}</span>}
+            {answered && (
+              <Badge variant="secondary" className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400">
+                {t("Replied")}
+              </Badge>
+            )}
+          </div>
+          <p className="whitespace-pre-wrap break-words">{question}</p>
+          {attachments.length > 0 && (
+            <div className="flex flex-wrap gap-1.5">
+              {attachments.map((a) => (
+                <div
+                  key={a.path}
+                  className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border bg-card px-2 py-1 text-xs"
+                  title={a.path}
+                >
+                  <PaperclipIcon className="size-3 shrink-0 text-primary" />
+                  <span className="max-w-[180px] truncate font-medium">{a.name}</span>
+                  <span className="shrink-0 text-muted-foreground">{formatBytes(a.size)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          {reply && (
+            <p className="rounded-md bg-muted/60 px-2 py-1 text-muted-foreground">
+              <span className="font-medium text-foreground">{t("Your reply: ")}</span>
+              {reply.summary}
+            </p>
+          )}
+          {!answered && (
+            <div className="space-y-2">
+              <Textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder={t("Reply to the agent — answer, instructions, credentials, or a rejection reason (optional)")}
+                rows={2}
+                className="text-xs"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                <Button size="sm" className="h-7 px-2.5 text-xs" disabled={!!sending || !taskId} onClick={() => void respond("accept")}>
+                  {sending === "accept" ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckIcon className="h-3 w-3" />}
+                  {t("Accept")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={!!sending || !taskId}
+                  onClick={() => void respond("proceed")}
+                >
+                  {sending === "proceed" ? <Loader2 className="h-3 w-3 animate-spin" /> : <Send className="h-3 w-3" />}
+                  {t("Proceed")}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="destructive"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={!!sending || !taskId}
+                  onClick={() => void respond("decline")}
+                >
+                  {sending === "decline" ? <Loader2 className="h-3 w-3 animate-spin" /> : <XIcon className="h-3 w-3" />}
+                  {t("Decline")}
+                </Button>
+              </div>
+              {!taskId && <p className="text-muted-foreground">{t("Replies are only available inside a task session.")}</p>}
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
@@ -756,6 +1064,10 @@ function ExecView({
           />
         ) : g.type === "intercept" ? (
           <InterceptCard key={"ic" + g.key} step={g.step} getDetail={getDetail} />
+        ) : g.type === "llm_error" ? (
+          <LLMErrorCard key={"le" + g.key} step={g.step} count={g.count} />
+        ) : g.type === "operator_prompt" ? (
+          <OperatorPromptCard key={"op" + g.key} step={g.step} reply={g.reply} taskId={taskId} getDetail={getDetail} />
         ) : (
           <MessageBlock key={"m" + g.key} group={g} getDetail={getDetail} showWorker={showWorker} />
         ),

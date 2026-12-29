@@ -614,6 +614,7 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 		if err != nil {
 			return err
 		}
+		prov = wrapRoleOrder(prov)
 		// Non-persisted/env configs do not have a profile cache key.
 		s.cfgMu.Lock()
 		profName := s.llmProf
@@ -754,6 +755,7 @@ func (s *Server) providerForProfile(id int64) (llm.Provider, agent.Config, bool)
 		log.Printf("[engine] build provider for LLM profile %d failed: %v", id, err)
 		return nil, agent.Config{}, false
 	}
+	prov = wrapRoleOrder(prov)
 	// Wrap with recorder, tagged with this profile's name.
 	if p, _ := s.m.pg.ProfileByID(id); p != nil {
 		prov = llmrec.Wrap(prov, s.m.PG(), cfg.Model, p.Name, cfg.ThinkingType, cfg.ReasoningEffort, s.m.LLMRecordEnabled)
@@ -4901,7 +4903,13 @@ func (s *Server) startTaskChat(t *Task, turn taskChatTurn) (mode, reply string, 
 			if err != nil {
 				turnErr = err
 				if ctx.Err() == nil {
-					s.engine.emitActivity(t, db.Activity{Worker: "mainagent", Kind: "text", IsError: true, Summary: "(main agent error: " + err.Error() + ")", MainSeg: segPtr})
+					act := db.Activity{Worker: "mainagent", Kind: "text", IsError: true, Summary: "(main agent error: " + err.Error() + ")", MainSeg: segPtr}
+					if info := agent.LLMErrorInfoFor(err); info != nil {
+						if blob, merr := json.Marshal(map[string]any{"llm_error": info}); merr == nil {
+							act.Metadata = blob
+						}
+					}
+					s.engine.emitActivity(t, act)
 				} else {
 					// Stopped by the user, paused with the task, or the server
 					// is shutting down: report why rather than the bare cancel.

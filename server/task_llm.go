@@ -49,6 +49,7 @@ type llmTransitionAudit struct {
 
 type llmActivityMetadata struct {
 	LLMTransition llmTransitionAudit `json:"llm_transition"`
+	LLMError      *agent.LLMErrorInfo `json:"llm_error,omitempty"`
 }
 
 type taskLLMRuntime struct {
@@ -94,11 +95,28 @@ func isQuotaError(err error) bool {
 		return true
 	}
 	s := strings.ToLower(err.Error())
+	// Auth (401/403) and provider-side 5xx failures never rotate providers, even
+	// when the body echoes a billing/quota phrase (mirrors IsQuotaExhaustedMessage).
+	if agent.IsNonFailoverHTTPStatus(s) {
+		return false
+	}
 	for _, marker := range []string{
 		"plan credits",
 		"payment method",
 		"spend limit",
 		"exceeded your current quota",
+		"insufficient balance",
+		"insufficient_balance",
+		"all targets skipped",
+		"all_targets_skipped",
+		"five hour limit reached",
+		"five_hour_limit_reached",
+		"weekly allowance",
+		"payment required",
+		"account overdrawn",
+		"credit limit",
+		"no active plan",
+		"insufficient_quota",
 	} {
 		if strings.Contains(s, marker) {
 			return true
@@ -114,7 +132,67 @@ func isQuotaError(err error) bool {
 		}
 		return true
 	}
+	// 402 Payment Required means no point retrying.
+	if strings.Contains(s, "402") || strings.Contains(s, "payment required") {
+		return true
+	}
+	// A long retry_after (>10s) indicates a billing/account lockout, not a
+	// transient rate limit worth burning the same-provider retry budget on.
+	if retryAfterSeconds(s) > 10 {
+		return true
+	}
 	return false
+}
+
+// llmStatusCodeOf extracts the first HTTP-ish status code mentioned in an error
+// string ("status 429", `"code": 429`), 0 when absent.
+func llmStatusCodeOf(s string) int {
+	i := strings.Index(s, "status")
+	if i < 0 {
+		i = strings.Index(s, "http")
+	}
+	if i < 0 {
+		return 0
+	}
+	rest := s[i:]
+	end := 0
+	for end < len(rest) && !(rest[end] >= '0' && rest[end] <= '9') {
+		end++
+		if end > 24 {
+			return 0
+		}
+	}
+	if end+3 > len(rest) {
+		return 0
+	}
+	n, err := strconv.Atoi(rest[end : end+3])
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// retryAfterSeconds extracts the first numeric retry_after / retry-after value
+// from an error string (0 when absent or non-numeric).
+func retryAfterSeconds(s string) int {
+	for _, key := range []string{"retry_after", "retry-after"} {
+		i := strings.Index(s, key)
+		if i < 0 {
+			continue
+		}
+		rest := s[i+len(key):]
+		rest = strings.TrimLeft(rest, " :=\"'")
+		end := 0
+		for end < len(rest) && rest[end] >= '0' && rest[end] <= '9' {
+			end++
+		}
+		if end > 0 {
+			if n, err := strconv.Atoi(rest[:end]); err == nil {
+				return n
+			}
+		}
+	}
+	return 0
 }
 
 // isQuotaExhaustedError is intentionally strict. A generic 429, auth error,
@@ -187,6 +265,13 @@ type taskLLMSelection struct {
 	// retry holds the retry parameters resolved for the profile selected this time (profile override → global policy → built-in default).
 	// Same-provider safe-window retries follow it, so switching profiles switches the retry cadence.
 	retry agent.RetryConfig
+	// model/providerName/infoProfileID describe the resolved profile for the
+	// structured llm_error payload attached to surfaced provider errors.
+	// infoProfileID is the llm_profiles row behind this selection (0 for an
+	// environment-only configuration); profileID stays chain-only.
+	model         string
+	providerName  string
+	infoProfileID int64
 }
 
 // llmProfilePin carries a per-run chain-head override through the call stack
@@ -215,6 +300,9 @@ type taskLLMStreamHooks struct {
 	// is not already the failover Pool (the chain, a bound agent, the global
 	// profile). Optional: test literals leave it nil and the call sites skip it.
 	recordHealth func(ctx context.Context, profileID int64, stream, committed bool, err error)
+	// profileName resolves an llm_profiles id to its display name for the
+	// structured llm_error payload (failover_to / profile_name). Optional.
+	profileName func(id int64) string
 }
 
 // healthIDFor returns the profile whose breaker state a call on this provider
@@ -260,6 +348,7 @@ func (r *taskLLMRuntime) currentFor(ctx context.Context) (taskLLMSelection, erro
 	if prov, cfg, id, ok := r.s.agentBindingProvider(r.agentKey); ok {
 		sel.provider, sel.retry = prov, cfg.Retry
 		sel.healthProfileID = healthIDFor(prov, id)
+		sel.model, sel.providerName, sel.infoProfileID = cfg.Model, cfg.Provider(), id
 		return sel, nil
 	}
 	if len(pt.LLMProfileIDs) > 0 {
@@ -281,14 +370,19 @@ func (r *taskLLMRuntime) currentFor(ctx context.Context) (taskLLMSelection, erro
 		}
 		sel.provider, sel.retry = prov, cfg.Retry
 		sel.healthProfileID = sel.profileID // chain selections never go through the Pool
+		sel.model, sel.providerName, sel.infoProfileID = cfg.Model, cfg.Provider(), sel.profileID
 		return sel, nil
 	}
 	prov, cfg, id, ok := r.s.globalProviderWithProfile()
+	if !ok {
+		prov, cfg, id, ok = r.s.defaultProfileProvider()
+	}
 	if !ok {
 		return sel, fmt.Errorf("task %s has no available fallback LLM provider: %w", r.taskID, agent.ErrGoalDecompositionNoProvider)
 	}
 	sel.provider, sel.retry = prov, cfg.Retry
 	sel.healthProfileID = healthIDFor(prov, id)
+	sel.model, sel.providerName, sel.infoProfileID = cfg.Model, cfg.Provider(), id
 	return sel, nil
 }
 
@@ -315,6 +409,9 @@ func (r *taskLLMRuntime) activeCfg() (agent.Config, bool) {
 		}
 	}
 	if _, cfg, ok := r.s.globalProvider(); ok {
+		return cfg, true
+	}
+	if _, cfg, _, ok := r.s.defaultProfileProvider(); ok {
 		return cfg, true
 	}
 	return agent.Config{}, false
@@ -376,7 +473,40 @@ func (r *taskLLMRuntime) streamHooks() taskLLMStreamHooks {
 		transition: func(selection taskLLMSelection, transition db.TaskLLMTransition, cause error) {
 			r.s.emitTaskLLMTransition(selection.task, transition, cause)
 		},
+		profileName: func(id int64) string {
+			if id <= 0 || r.s == nil {
+				return ""
+			}
+			if p := r.s.llmAuditProfile(id); p != nil && p.Name != "" {
+				return p.Name
+			}
+			return ""
+		},
 	}
+}
+
+// wrapTaskLLMError tags a surfaced provider error with the routing context of
+// the selection that produced it (profile/model/provider + failover target), so
+// the agent layer can attach a structured llm_error payload to the activity.
+// next is the chain's next profile id when failover already advanced.
+func wrapTaskLLMError(selection taskLLMSelection, hooks taskLLMStreamHooks, err error, next *int64) error {
+	if err == nil {
+		return nil
+	}
+	ctx := agent.LLMErrorContext{
+		ProfileID:      selection.infoProfileID,
+		ProfileName:    "",
+		Provider:       selection.providerName,
+		Model:          selection.model,
+		ChainExhausted: isTaskLLMChainExhausted(err),
+	}
+	if selection.infoProfileID > 0 && hooks.profileName != nil {
+		ctx.ProfileName = hooks.profileName(selection.infoProfileID)
+	}
+	if next != nil && *next > 0 && hooks.profileName != nil {
+		ctx.FailoverTo = hooks.profileName(*next)
+	}
+	return agent.WithLLMErrorContext(err, ctx)
 }
 
 func (r *taskLLMRuntime) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
@@ -461,31 +591,31 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 				cause := fmt.Errorf("profile #%d failed %d consecutive calls (last: %w)", selection.profileID, llmFailStreakThreshold, callErr)
 				transition, markErr := hooks.exhaust(selection, cause)
 				if markErr != nil {
-					return llm.Message{}, "", total, fmt.Errorf("mark profile exhausted after %v: %w", callErr, markErr)
+					return llm.Message{}, "", total, wrapTaskLLMError(selection, hooks, fmt.Errorf("mark profile exhausted after %v: %w", callErr, markErr), nil)
 				}
 				if transition.Advanced && !transition.Stale && hooks.transition != nil {
 					hooks.transition(selection, transition, callErr)
 				}
 				if !transition.Stale && transition.NextProfileID == nil {
-					return llm.Message{}, "", total, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: callErr}
+					return llm.Message{}, "", total, wrapTaskLLMError(selection, hooks, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: callErr}, nil)
 				}
 				continue // replay the same logical request on the next profile
 			}
-			return llm.Message{}, "", total, callErr
+			return llm.Message{}, "", total, wrapTaskLLMError(selection, hooks, callErr, nil)
 		}
 		// profileID=0: the explicit chain was cleared; non-quota error: pass through. Neither changes the task failover state.
 		if selection.profileID == 0 || !isQuotaExhaustedError(callErr) {
-			return llm.Message{}, "", total, callErr
+			return llm.Message{}, "", total, wrapTaskLLMError(selection, hooks, callErr, nil)
 		}
 		transition, markErr := hooks.exhaust(selection, callErr)
 		if markErr != nil {
-			return llm.Message{}, "", total, fmt.Errorf("mark profile quota exhausted after %v: %w", callErr, markErr)
+			return llm.Message{}, "", total, wrapTaskLLMError(selection, hooks, fmt.Errorf("mark profile quota exhausted after %v: %w", callErr, markErr), nil)
 		}
 		if transition.Advanced && !transition.Stale && hooks.transition != nil {
 			hooks.transition(selection, transition, callErr)
 		}
 		if !transition.Stale && transition.NextProfileID == nil {
-			return llm.Message{}, "", total, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: callErr}
+			return llm.Message{}, "", total, wrapTaskLLMError(selection, hooks, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: callErr}, nil)
 		}
 		// No output has been delivered to the caller, so replaying the same logical request on the next profile is safe.
 	}
@@ -667,14 +797,14 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 					cause := fmt.Errorf("profile #%d failed %d consecutive calls (last: %w)", selection.profileID, llmFailStreakThreshold, streamErr)
 					transition, markErr := hooks.exhaust(selection, cause)
 					if markErr != nil {
-						yield(llm.StreamEvent{}, fmt.Errorf("mark profile exhausted after %v: %w", streamErr, markErr))
+						yield(llm.StreamEvent{}, wrapTaskLLMError(selection, hooks, fmt.Errorf("mark profile exhausted after %v: %w", streamErr, markErr), nil))
 						return
 					}
 					if transition.Advanced && !transition.Stale && hooks.transition != nil {
 						hooks.transition(selection, transition, streamErr)
 					}
 					if !transition.Stale && transition.NextProfileID == nil {
-						yield(llm.StreamEvent{}, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: streamErr})
+						yield(llm.StreamEvent{}, wrapTaskLLMError(selection, hooks, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: streamErr}, nil))
 						return
 					}
 					continue // nothing delivered — safe to replay on the next profile
@@ -684,7 +814,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 			// bundle was still in use. Agent/global fallback errors follow the legacy
 			// behavior and never mutate task failover state.
 			if selection.profileID == 0 || !isQuotaExhaustedError(streamErr) {
-				yield(llm.StreamEvent{}, streamErr)
+				yield(llm.StreamEvent{}, wrapTaskLLMError(selection, hooks, streamErr, nil))
 				return
 			}
 			transition, markErr := hooks.exhaust(selection, streamErr)
@@ -694,9 +824,9 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 					// Output may already have driven tool execution. Report the persistence
 					// failure, but classify it as router-handled so the worker does not
 					// replay the entire intent and duplicate those side effects.
-					yield(llm.StreamEvent{}, &taskLLMError{taskID: taskID, cause: cause})
+					yield(llm.StreamEvent{}, wrapTaskLLMError(selection, hooks, &taskLLMError{taskID: taskID, cause: cause}, nil))
 				} else {
-					yield(llm.StreamEvent{}, cause)
+					yield(llm.StreamEvent{}, wrapTaskLLMError(selection, hooks, cause, nil))
 				}
 				return
 			}
@@ -704,7 +834,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				hooks.transition(selection, transition, streamErr)
 			}
 			if committed || (!transition.Stale && transition.NextProfileID == nil) {
-				yield(llm.StreamEvent{}, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: streamErr})
+				yield(llm.StreamEvent{}, wrapTaskLLMError(selection, hooks, &taskLLMError{taskID: taskID, chainExhausted: transition.ChainExhausted, cause: streamErr}, transition.NextProfileID))
 				return
 			}
 			// No event reached the caller, so replaying the same logical request on
@@ -858,12 +988,18 @@ func isRetryableStreamError(err error) bool {
 		return false
 	}
 	s := strings.ToLower(err.Error())
+	// A 402 is billing exhaustion and a 429 advertising a long retry_after is a
+	// plan/account lockout: neither recovers inside the same-provider retry
+	// budget, so fail over immediately instead of burning 0.5s→4s backoff sleeps.
+	if llmStatusCodeOf(s) == 402 || (llmStatusCodeOf(s) == 429 && retryAfterSeconds(s) > 10) {
+		return false
+	}
 	if strings.Contains(s, "too long") || strings.Contains(s, "context length") ||
 		strings.Contains(s, "context_length") || strings.Contains(s, "maximum context") ||
 		strings.Contains(s, "status 413") {
 		return false
 	}
-	for _, code := range []string{"status 400", "status 401", "status 403", "status 404", "status 422"} {
+	for _, code := range []string{"status 400", "status 401", "status 402", "status 403", "status 404", "status 422"} {
 		if strings.Contains(s, code) {
 			return false
 		}
@@ -952,6 +1088,24 @@ func (s *Server) globalProviderWithProfile() (llm.Provider, agent.Config, int64,
 	return s.llmProv, s.llmCfg, s.llmHealthProfileID, true
 }
 
+// defaultProfileProvider resolves the default llm_profiles row (is_default=true)
+// directly. Tasks reloaded with llm_profile_id NULL (no explicit pin or chain)
+// must still claim work when the global provider was not installed at startup.
+func (s *Server) defaultProfileProvider() (llm.Provider, agent.Config, int64, bool) {
+	if s.m == nil || s.m.pg == nil {
+		return nil, agent.Config{}, 0, false
+	}
+	p, err := s.m.pg.ActiveProfile()
+	if err != nil || p == nil {
+		return nil, agent.Config{}, 0, false
+	}
+	prov, cfg, ok := s.providerForProfile(p.ID)
+	if !ok {
+		return nil, agent.Config{}, 0, false
+	}
+	return prov, cfg, p.ID, true
+}
+
 // taskRuntimeAvailable reports whether every listed role can resolve a provider
 // under the runtime precedence in current(): the role's own binding first, then
 // the task chain, then global. An exhausted chain is a hard stop for unbound
@@ -968,6 +1122,9 @@ func (s *Server) taskRuntimeAvailable(t *Task, agentKeys ...string) bool {
 		}
 	} else {
 		_, _, unboundReady = s.globalProvider()
+		if !unboundReady {
+			_, _, _, unboundReady = s.defaultProfileProvider()
+		}
 	}
 	for _, key := range agentKeys {
 		if _, _, _, ok := s.agentBindingProvider(key); ok {
@@ -1010,6 +1167,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	wk.SetRunTimeout(time.Duration(s.agentRunSeconds("worker")) * time.Second)
 	wk.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	wk.SetBrowserCapture(s.m.StartBrowserCapture, s.m.StopBrowserCapture)
+	wk.SetChallengeSolver(s.solveChallenge)
 	if s.m.traffic != nil {
 		wk.SetGateTraffic(s.m.traffic)
 	}
@@ -1033,6 +1191,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl.SetSteerWork(s.engine.SteerWork)
 	pl.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	pl.SetBrowserCapture(s.m.StartBrowserCapture, s.m.StopBrowserCapture)
+	pl.SetChallengeSolver(s.solveChallenge)
 	pl.SetWebSearch(s.webSearchFor("planner"))
 	pl.SetConstraintInject(s.constraintInjectPlanner) // operation-constraint injection into the planner (configurable, on by default)
 	// Stall escalation: a stalled planning round (not a transient provider error)
@@ -1043,7 +1202,15 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	// cold-digest §7: background compaction of cold nodes. This per-task planner set
 	// (agentsForTask) is exactly what the engine actually drives through the authoritative
 	// resolver, so the Compactor must hook in here. The planner provider goes through task routing (§4: same model as the agent, resolved with the task's LLM chain); compaction uses Complete to generate the body in one shot.
-	pl.SetCompactor(agent.NewCompactor(plannerRuntime, "task-router"))
+	compactorProv := llm.Provider(plannerRuntime)
+	if raw := strings.TrimSpace(os.Getenv("ARTEX_COMPACTION_PROFILE_ID")); raw != "" {
+		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
+			if prov, _, ok := s.providerForProfile(id); ok {
+				compactorProv = prov
+			}
+		}
+	}
+	pl.SetCompactor(agent.NewCompactor(compactorProv, "task-router"))
 	// RSI shadow mode: select evidence-backed lessons for this task. Off by
 	// default; shadow logs what would be shown, inject appends the block.
 	s.wireTaskLessons(t, wk, pl)
@@ -1056,6 +1223,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	main.SetNoaEnabled(s.m.NoaCompactionEnabled) // experimental: noa context compaction (platform-level switch, read every run)
 	main.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	main.SetBrowserCapture(s.m.StartBrowserCapture, s.m.StopBrowserCapture)
+	main.SetChallengeSolver(s.solveChallenge)
 	main.SetWebSearch(s.webSearchFor("mainagent"))
 	main.SetSteerWork(s.engine.SteerWork) // steer_work: real-time course correction on running work by a human
 	bundle := &taskAgentBundle{
@@ -1103,9 +1271,35 @@ func (s *Server) emitTaskLLMTransition(t *Task, transition db.TaskLLMTransition,
 	}
 	metadata, _ := json.Marshal(llmActivityMetadata{LLMTransition: llmTransitionAudit{
 		Mode: mode, Reason: cause.Error(), Previous: previous, Next: next,
-	}})
+	}, LLMError: s.llmErrorInfoFor(cause, previous, next)})
 	s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: kind, IsError: transition.ChainExhausted, Summary: summary, Detail: cause.Error(), Metadata: metadata})
 	log.Printf("[llm-failover] task %s: %s", t.ID, summary)
+}
+
+// llmErrorInfoFor builds the structured llm_error payload for a failover
+// transition activity: the cause is classified, then stamped with the previous
+// profile's identity and the failover target's name.
+func (s *Server) llmErrorInfoFor(cause error, previous, next *llmAuditProfile) *agent.LLMErrorInfo {
+	info := agent.LLMErrorInfoFor(cause)
+	if info == nil {
+		return nil
+	}
+	if previous != nil {
+		info.ProfileID = previous.ID
+		info.ProfileName = previous.Name
+		info.Provider = previous.Format
+		info.Model = previous.Model
+	}
+	if next != nil {
+		info.FailoverTo = next.Name
+		if info.FailoverTo == "" {
+			info.FailoverTo = next.Model
+		}
+		if info.FailoverTo == "" {
+			info.FailoverTo = fmt.Sprintf("profile #%d", next.ID)
+		}
+	}
+	return info
 }
 
 func (s *Server) llmAuditProfile(id int64) *llmAuditProfile {

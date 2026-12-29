@@ -2,6 +2,28 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.12.0] - 2026-12-29
+
+### Added
+
+- **Structured LLM error events and calm status cards.** Provider failures (quota, rate limit, auth, timeout, bad request, upstream) are parsed into a structured `llm_error` payload — kind, provider/model/profile, plain-English summary, reset/retry hints and failover target — attached to task and main-agent chat activities. The transcript renders a compact status card (kind badge, `Switched to`/`Resets at`/`Retrying in` hints, collapsed raw details) instead of the raw red JSON blob, and deduplicates consecutive identical failures into one row with a `×N` count.
+- **Interactive operator prompt controls.** `ask_operator` turns now render an inline card in the task chat with the agent's question, an optional reply field, and Accept/Proceed/Decline actions wired to the existing worker-message endpoint; the resolved state (reply or quick action) persists so a refresh never re-shows stale buttons.
+- **`challenge_solve` tool.** Solves JavaScript/bot challenges (Cloudflare "Just a moment", Turnstile/JS interstitials) by loading the URL in a real headless Camoucat anti-detect browser through the task's scope-gated egress path, waiting for the challenge to clear, and returning session cookies (including `cf_clearance`) and User-Agent — with optional in-page API replays that carry the cleared session. Bound to planner, worker and mainagent.
+- **`http_impersonate` challenge awareness.** Accepts `cookies` (raw Cookie string or JSON object) and `user_agent` overrides, and reports `challenge_detected`/`challenge_kind`/`cf_mitigated` so agents can hand off to `challenge_solve` instead of retrying blindly.
+- **Message role-order normalization.** A provider-boundary wrapper merges consecutive same-role messages and drops orphaned tool blocks, fixing HTTP 400 rejections ("message roles or their ordering") from strict OpenAI-compatible gateways across worker, planner, chat and compaction paths.
+- **Shared browser on macOS/Windows.** Chromium discovery now falls back to installed Google Chrome/Chromium on darwin and Windows, and the CDP pipe/port launch path is shared between the shared browser and the challenge solver.
+
+### Changed
+
+- **Smarter LLM failover.** `isQuotaError` now recognizes production billing markers (`insufficient_balance`, `all_targets_skipped`, `five_hour_limit_reached`, `weekly allowance`, `status 402`, `no active plan`, `insufficient_quota`); 402s, quota errors and 429s advertising `retry_after > 10s` fail over immediately instead of burning the same-provider retry budget, while 401/403/5xx never trigger failover even when the body echoes a quota phrase.
+- **Compaction bound is configurable.** The compactor's maximum run duration moved from a fixed 5 minutes to `ARTEX_COMPACTION_MAX_SECONDS` (default 60s).
+- **Build and images.** Go 1.26.12 with `x/crypto` 0.60 / `x/net` 0.64; Dockerfiles pin the matching toolchain, scope the Go build context with `COPY --parents`, bound bun install concurrency, tighten `.dockerignore` (secrets, test files, caches), and the worker image now ships `camoucat[geoip]` + `playwright` for the challenge solver.
+
+### Fixed
+
+- **`challenge_solve` target-gate registration.** The new tool is listed among the gate-exempt tools whose connection targets are enforced by the scope-gated egress dialer, keeping `TestDomainToolsDeclareNoTarget` green.
+- **Mock noise-profile fallback** uses `??` so an empty-string profile no longer shadows the `balanced` default.
+
 ## [0.11.0] - 2026-12-29
 
 ### Added

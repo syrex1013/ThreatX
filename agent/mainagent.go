@@ -37,6 +37,7 @@ type MainAgent struct {
 	maxTokensFn         func() int                             // resolver: per-reply output cap (nil/0 = send no cap)
 	browserCaptureStart func(int64) (string, error)
 	browserCaptureStop  func(int64) error
+	solveChallenge      func(context.Context, ChallengeSolveRequest) (*ChallengeSolveResult, error)
 }
 
 // SetNoaEnabled wires a resolver deciding whether runs use the experimental noa
@@ -126,6 +127,7 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 	}
 	tsx.SetTaskID(taskID)
 	tsx.SetBrowserCapture(m.browserCaptureStart, m.browserCaptureStop)
+	tsx.SetChallengeSolver(m.solveChallenge)
 	tsx.SetCoverageEnabled(coverageOn(as, taskID))
 	tsx.SetCapabilityStrict(capabilityStrictFor(as, taskID))
 	tsx.SetNotify(notify)         // generic wake-up (write ops without a dedicated callback go through it, debounced)

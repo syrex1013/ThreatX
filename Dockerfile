@@ -19,8 +19,11 @@ FROM --platform=$BUILDPLATFORM oven/bun:1-debian@sha256:3dddea58e1f8f2240eca906b
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /src/web
 COPY web/package.json web/bun.lock ./
-RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile
-COPY web/ ./
+# Bound simultaneous downloads to avoid connection stalls on VM-backed builders.
+RUN --mount=type=cache,target=/root/.bun/install/cache bun install --frozen-lockfile --network-concurrency 16
+COPY web/next.config.mjs web/postcss.config.mjs web/tsconfig.json ./
+COPY web/public/ ./public/
+COPY web/src/ ./src/
 RUN --mount=type=cache,target=/src/web/.next/cache bun --bun run build:static
 
 # ------------------------------------------------------------- Go binary ---
@@ -28,11 +31,13 @@ RUN --mount=type=cache,target=/src/web/.next/cache bun --bun run build:static
 # GOTOOLCHAIN=local, so a floating 1.26 tag that lags go.mod fails the build;
 # bump this together with the go line in go.mod. The binary is CGO-free, so this
 # stage runs on the build platform and cross-compiles to $TARGETARCH without QEMU.
-FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm@sha256:dc40a13b61304647ed7e5d581d246b86413dfc29d63c6d018310feb93cd98fc0 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
-COPY . .
+# Keep unrelated files out of the compile cache. Include the non-UI go:embed inputs.
+COPY --parents build.sh **/*.go audit/rules/*.yaml db/schema.sql db/migrations/*.sql \
+    knowledge/data/*.json vulndb/data/*.json ./
 # Reuse the frontend built above; build.sh skips its own frontend step.
 COPY --from=web /src/web/out ./server/webui/dist
 ARG ARTEX_VERSION=dev
@@ -167,11 +172,6 @@ RUN set -eux; \
 # ---------------------------------------------------------------- runtime ---
 FROM python:3.12-slim-bookworm@sha256:935c3c5b12357a7e10caa9c1e6ca5692344d97cf229832ef584be2cec9fc03df
 ARG TARGETARCH
-ARG ARTEX_VERSION=dev
-ARG ARTEX_REVISION=
-LABEL org.opencontainers.image.title="ThreatX" \
-      org.opencontainers.image.version="${ARTEX_VERSION}" \
-      org.opencontainers.image.revision="${ARTEX_REVISION}"
 # Common tools: ripgrep / curl / vim, plus a set of recon staples (add/remove as needed).
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
@@ -185,6 +185,8 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
 RUN --mount=type=cache,target=/root/.cache/pip pip install --break-system-packages \
       requests==2.32.3 \
       curl_cffi==0.17.1 \
+      cloudscraper==1.2.71 \
+      "httpx[http2]==0.28.1" \
       beautifulsoup4==4.12.3 \
       lxml==5.3.0 \
       urllib3==2.2.3 \
@@ -307,20 +309,23 @@ WORKDIR /app
 # server prepares under the data directory. A custom -exec-uid needs its own entry.
 RUN groupadd --gid 10001 artex-exec \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /app/data/exec-home \
-       --shell /usr/sbin/nologin artex-exec
-# Binary compiled from source in the build stage above.
-COPY --from=build /out/artex /app/artex
-# Daemon startup script: relaunches the process after a crash and forwards SIGTERM
-# to artex — docker stop only signals PID 1; without forwarding, artex never receives it,
-# cannot shut down gracefully, and is hard-killed by SIGKILL after 10 seconds.
-COPY start.sh /app/start.sh
-RUN chmod +x /app/artex /app/start.sh && mkdir -p -m 0700 /app/keys \
+       --shell /usr/sbin/nologin artex-exec \
+    && mkdir -p -m 0700 /app/keys \
     && chmod 0711 /root
 # No setuid or setgid programs (su, passwd, mount, bbot's chrome_sandbox, ...): an
 # agent process runs as the executor and must not regain root through one, even
 # when the container runs without docker-compose.yml's no-new-privileges.
 RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 COPY skills/ /app/skills/
+# PID 1 forwards SIGTERM to artex for graceful shutdown.
+COPY --chmod=0755 start.sh /app/start.sh
+COPY --from=build --chmod=0755 /out/artex /app/artex
+# Release metadata must not invalidate package installs or filesystem hardening.
+ARG ARTEX_VERSION=dev
+ARG ARTEX_REVISION=
+LABEL org.opencontainers.image.title="ThreatX" \
+      org.opencontainers.image.version="${ARTEX_VERSION}" \
+      org.opencontainers.image.revision="${ARTEX_REVISION}"
 # persistence points: data/ (traffic index, task files, transcripts) and keys/ (jwt.key, secret.key, via ARTEX_JWT_KEY_DIR)
 VOLUME ["/app/data", "/app/keys"]
 EXPOSE 8787 8788

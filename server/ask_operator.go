@@ -82,6 +82,12 @@ func (s *Server) toolAskOperator() actool.CoreTool {
 			act := askOperatorActivity(text, att, targetDerivedHosts(q, goalTargets(t.Goal)))
 			node := ri.IntentID
 			act.NodeID = &node
+			// operator_prompt marks this user-role turn as an input request so the
+			// transcript can render inline reply controls (Accept/Proceed/Decline +
+			// free text) wired to the worker-message endpoint instead of a plain bubble.
+			if blob, merr := json.Marshal(map[string]any{"operator_prompt": map[string]any{"question": q}}); merr == nil {
+				act.Metadata = blob
+			}
 			s.engine.emitActivity(t, act)
 			// The control call runs on a detached context: pausing may cancel the
 			// run's context, and the pause bookkeeping itself must complete.

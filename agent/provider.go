@@ -563,6 +563,13 @@ func CouldBeProviderBlockNotice(text string) bool {
 var nonFailoverHTTPStatus = regexp.MustCompile(`(?:status(?:\s+code)?|http(?:\s+status)?)\s*[=:]?\s*(?:401|403|5\d\d)\b`)
 var transientQuotaLimit = regexp.MustCompile(`(?i)(?:\b(?:rpm|tpm|rpd|qps)\b|quota[_\s-]*metric|rate[_\s-]*limit|too many requests|(?:requests?|tokens?)\s+(?:per|/)\s*(?:second|minute)|(?:per|/)\s*(?:second|minute)\s+(?:requests?|tokens?)|generate[_\s-]*requests[_\s-]*per[_\s-]*(?:minute|second)|tokens?[_\s-]*per[_\s-]*(?:minute|second))`)
 
+// IsNonFailoverHTTPStatus reports whether the message carries an HTTP status
+// that must never trigger provider failover (401/403 auth, 5xx server errors),
+// even when the body echoes a quota-looking phrase.
+func IsNonFailoverHTTPStatus(message string) bool {
+	return nonFailoverHTTPStatus.MatchString(strings.ToLower(message))
+}
+
 func IsQuotaExhaustedMessage(message string) bool {
 	// A restricted account or exhausted plan window delivered as response text is
 	// just as unrecoverable on this profile as an explicit 402. Check it before

@@ -84,7 +84,7 @@ func TestEveryToolCatalogWiring(t *testing.T) {
 		"oob_probe", "fingerprint_response", "attack_state", "failed_angles",
 		"coverage_domains", "credential_matrix", "c2_lab", "postex_toolchain",
 		"fofa_query", "apk_analyze", "wechat_pipeline", "vulndb_lookup",
-		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema",
+		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "challenge_solve", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema",
 	}
 	for _, key := range newTools {
 		for _, agentKey := range []string{"worker", "planner", "mainagent"} {

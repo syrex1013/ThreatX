@@ -231,6 +231,7 @@ type ToolSet struct {
 	egressProxies       map[string]*egress.GateProxy
 	browserCaptureStart func(int64) (string, error)
 	browserCaptureStop  func(int64) error
+	solveChallenge      func(context.Context, ChallengeSolveRequest) (*ChallengeSolveResult, error)
 	// wakeWorkers, if set, wakes idle worker loops after new intents are created
 	// so they claim immediately instead of waiting for the next poll tick.
 	wakeWorkers func()
@@ -3174,7 +3175,7 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		// Scope-gated offensive probes (shared with workers).
 		t.raceHTTP(), t.desyncProbe(), t.wafDifferential(), t.wafProbe(),
 		t.ssrfProbe(), t.dirProbe(), t.expandCIDR(), t.tcpProbe(),
-		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(),
+		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(), t.challengeSolveTool(),
 		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
 		t.credentialMatrix(),
 		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.apkTool(), t.wechatTool(),

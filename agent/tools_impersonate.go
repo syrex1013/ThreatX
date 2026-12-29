@@ -3,21 +3,26 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"time"
 
+	"github.com/Autumn-27/artex/evaloop"
 	"github.com/Autumn-27/artex/probe"
 	actool "github.com/Autumn-27/norma/tool"
 )
 
 func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 	return writeTool("http_impersonate",
-		"Send one HTTP request with a real browser TLS/HTTP2 fingerprint using curl_cffi (chrome131 default; chrome99-154, firefox133-160, safari15_5-270, edge99/101, tor145). Use when a WAF or bot challenge blocks normal requests on TLS/HTTP2 fingerprint (Cloudflare, Akamai, DataDome). Routes through the task target gate and any configured egress plan; returns status, headers, bounded body and timing.",
+		"Send one HTTP request with a real browser TLS/HTTP2 fingerprint using curl_cffi (chrome131 default; chrome99-154, firefox133-160, safari15_5-270, edge99/101, tor145). Use when a WAF or bot challenge blocks normal requests on TLS/HTTP2 fingerprint (Cloudflare, Akamai, DataDome). Accepts cookies as a Cookie header string or JSON object and an optional user_agent override (e.g. the one returned by challenge_solve), and reports whether the response is still a bot challenge (cf-mitigated/challenge markers). Routes through the task target gate and any configured egress plan; returns status, headers, bounded body and timing.",
 		obj(map[string]any{
 			"url":         str("http:// or https:// URL in task scope"),
 			"method":      str("HTTP method (default GET)"),
 			"headers":     str("optional JSON object of request headers"),
+			"cookies":     str("optional cookies: raw Cookie header string (\"cf_clearance=...; name=value\") or JSON object {name: value}"),
+			"user_agent":  str("optional User-Agent override (use the browser UA returned by challenge_solve)"),
 			"body":        str("optional request body"),
 			"impersonate": str("curl_cffi browser profile (default chrome131)"),
 			"timeout_s":   intp("request timeout in seconds, 1..120 (default 30)"),
@@ -27,6 +32,8 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 				URL         string          `json:"url"`
 				Method      string          `json:"method"`
 				Headers     json.RawMessage `json:"headers"`
+				Cookies     json.RawMessage `json:"cookies"`
+				UserAgent   string          `json:"user_agent"`
 				Body        string          `json:"body"`
 				Impersonate string          `json:"impersonate"`
 				TimeoutS    int             `json:"timeout_s"`
@@ -46,6 +53,16 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 				if err := json.Unmarshal(a.Headers, &headers); err != nil {
 					return actool.Errorf("headers must be a JSON object of strings: " + err.Error()), nil
 				}
+			}
+			if cookie := parseCookieInput(a.Cookies); cookie != "" {
+				if cur := strings.TrimSpace(headers["Cookie"]); cur != "" {
+					headers["Cookie"] = cur + "; " + cookie
+				} else {
+					headers["Cookie"] = cookie
+				}
+			}
+			if ua := strings.TrimSpace(a.UserAgent); ua != "" {
+				headers["User-Agent"] = ua
 			}
 			timeout := time.Duration(a.TimeoutS) * time.Second
 			if a.TimeoutS <= 0 {
@@ -71,11 +88,54 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 				bodyText = bodyText[:64<<10]
 				res.Truncated = true
 			}
+			hdr := make(http.Header, len(res.Headers))
+			for k, vs := range res.Headers {
+				for _, v := range vs {
+					hdr.Add(k, v)
+				}
+			}
+			challenge, challengeKind := evaloop.ClassifyChallenge(res.Status, hdr, string(res.Body))
 			out, _ := json.MarshalIndent(map[string]any{
 				"status": res.Status, "headers": res.Headers, "body": bodyText,
 				"truncated": res.Truncated, "url": res.URL, "duration_ms": res.DurationMS,
 				"impersonate": res.Impersonate,
+				"challenge_detected": challenge, "challenge_kind": challengeKind,
+				"cf_mitigated": hdr.Get("CF-Mitigated"),
 			}, "", "  ")
 			return actool.Text(string(out)), nil
 		})
+}
+
+// parseCookieInput accepts either a raw Cookie header string ("a=1; b=2"), a
+// JSON-encoded string, or a JSON object {name: value}, returning one Cookie
+// header value ("" when empty).
+func parseCookieInput(raw json.RawMessage) string {
+	s := strings.TrimSpace(string(raw))
+	if s == "" || s == "null" {
+		return ""
+	}
+	if strings.HasPrefix(s, "{") {
+		var m map[string]string
+		if json.Unmarshal(raw, &m) != nil || len(m) == 0 {
+			return ""
+		}
+		keys := make([]string, 0, len(m))
+		for k := range m {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		parts := make([]string, 0, len(keys))
+		for _, k := range keys {
+			if strings.TrimSpace(k) == "" {
+				continue
+			}
+			parts = append(parts, k+"="+m[k])
+		}
+		return strings.Join(parts, "; ")
+	}
+	var str string
+	if strings.HasPrefix(s, `"`) && json.Unmarshal(raw, &str) == nil {
+		return strings.TrimSpace(str)
+	}
+	return s
 }

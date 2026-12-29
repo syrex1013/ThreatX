@@ -755,7 +755,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// TCP banner, login-form check.
 		t.raceHTTP(), t.desyncProbe(), t.wafDifferential(), t.wafProbe(),
 		t.ssrfProbe(), t.dirProbe(), t.expandCIDR(), t.tcpProbe(),
-		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(),
+		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(), t.challengeSolveTool(),
 		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
 		t.credentialMatrix(),
 		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.apkTool(), t.wechatTool(),
@@ -796,7 +796,7 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		// Scope-gated offensive probes (shared with workers).
 		t.raceHTTP(), t.desyncProbe(), t.wafDifferential(), t.wafProbe(),
 		t.ssrfProbe(), t.dirProbe(), t.expandCIDR(), t.tcpProbe(),
-		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(),
+		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(), t.challengeSolveTool(),
 		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
 		t.credentialMatrix(), t.fofaQueryTool(), t.sastAuditTool(), t.vulndbTool(),
 		t.protocolProbeTool(), t.surfaceTool(), t.c2LabTool(), t.postexTool(),

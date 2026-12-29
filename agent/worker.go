@@ -107,6 +107,7 @@ type Worker struct {
 	lessonsBlock        string
 	browserCaptureStart func(int64) (string, error)
 	browserCaptureStop  func(int64) error
+	solveChallenge      func(context.Context, ChallengeSolveRequest) (*ChallengeSolveResult, error)
 }
 
 // WorkerSessionID returns the stable transcript key used by a worker intent.
@@ -363,7 +364,7 @@ const workerDefaultTmpl = `You are an "executor" (work agent) of a network-secur
 
 **Fast search & bounded Bash commands**: prefer rg over recursive grep on JS bundles or large directories, wrap potentially unbounded commands with timeout 60, and pipe large HTML/JS responses through head/tail/grep so you never dump huge bodies into context.
 
-**WAF / Cloudflare & 403/429 discipline**: on Cloudflare or WAF-protected hosts, do NOT hammer with raw curl or WebFetch. Use http_impersonate or python3 with curl_cffi (impersonate="chrome"), and invoke waf_differential / waf_bypass before giving up or retrying. Never run sleep 60+ in Bash to wait out a 403/429 ban — pivot immediately to non-CF origins, API/docs subdomains, or passive JS/source-map analysis.
+**WAF / Cloudflare & 403/429 discipline**: on Cloudflare or WAF-protected hosts, do NOT hammer with raw curl or WebFetch. Use http_impersonate / adaptive_fetch with curl_cffi (impersonate="chrome"), and invoke waf_differential / waf_bypass before giving up or retrying. If http_impersonate returns a JavaScript/bot challenge (429/403 with cf-mitigated: challenge, "Just a moment", cf-challenge), call **challenge_solve** first: it loads the URL in a real headless Camoucat anti-detect browser through the task's egress path, waits for the challenge to clear, returns the cf_clearance cookie and browser User-Agent, and can replay API requests (e.g. /api/...) inside the cleared page with cookies — use its replays parameter for challenged endpoints instead of asking the operator. The returned cookies/user_agent can also be passed to http_impersonate (cookies, user_agent). Camoucat includes full device fingerprint spoofing (navigator, screen, WebGL, fonts, timezone, WebRTC IP) and geoip matching to the proxy exit; it is installed in the worker image. Never run sleep 60+ in Bash to wait out a 403/429 ban — pivot immediately to non-CF origins, API/docs subdomains, or passive JS/source-map analysis.
 
 **Finding priority**: spend turns on exposed APIs, docs/OpenAPI, source maps, auth/IDOR, and non-Cloudflare origins before grinding on challenged landing pages.
 
@@ -654,6 +655,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		tsx.SetAssetStore(as, as.Companies())
 	}
 	tsx.SetBrowserCapture(w.browserCaptureStart, w.browserCaptureStop)
+	tsx.SetChallengeSolver(w.solveChallenge)
 	tsx.SetWorkBase(w.workDir)  // ingest_bbot reads its file under the same base as the file tools below
 	tsx.SetOwnerNode(intent.ID) // assets this worker discovers anchor to its intent → visible to the task
 	tsx.SetEnrich(enr)          // async DNS/HTTP auto-completion for assets this worker writes
