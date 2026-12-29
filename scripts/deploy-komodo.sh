@@ -104,7 +104,7 @@ ls -lh "$OUT_DIR"
 # 3. Upload compiled artifacts to Komodo host
 step "Uploading artifacts to ${KOMODO_HOST}"
 ssh "$KOMODO_HOST" "rm -rf /tmp/threatx-deploy-bin && mkdir -p /tmp/threatx-deploy-bin"
-rsync -az --progress "$OUT_DIR/" "${KOMODO_HOST}:/tmp/threatx-deploy-bin/"
+scp -q "$OUT_DIR"/* "${KOMODO_HOST}:/tmp/threatx-deploy-bin/"
 
 # 4. Wrap binaries into thin images on Komodo host (no compilation on VM!)
 step "Packaging images on ${KOMODO_HOST}"
