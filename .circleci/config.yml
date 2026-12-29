@@ -3,7 +3,7 @@ version: 2.1
 jobs:
   backend:
     docker:
-      - image: cimg/go:1.26.11
+      - image: cimg/go:1.26.12
       - image: postgres:16-alpine
         environment:
           POSTGRES_USER: artex
@@ -72,7 +72,7 @@ jobs:
 
   dependency-audit:
     docker:
-      - image: cimg/go:1.26.11
+      - image: cimg/go:1.26.12
     steps:
       - checkout
       - restore_cache:
