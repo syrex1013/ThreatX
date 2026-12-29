@@ -34,10 +34,13 @@ jobs:
             GOOS=darwin GOARCH=amd64 go build ./...
             GOOS=windows GOARCH=amd64 go build ./...
       - run:
-          name: Install PostgreSQL client and wait for service
+          name: Set up PostgreSQL and Python test dependencies
           command: |
             sudo apt-get update
-            sudo apt-get install -y --no-install-recommends postgresql-client
+            sudo apt-get install -y --no-install-recommends postgresql-client python3-venv
+            python3 -m venv /tmp/artex-ci-python
+            /tmp/artex-ci-python/bin/python3 -m pip install curl_cffi==0.17.1
+            echo 'export PATH="/tmp/artex-ci-python/bin:$PATH"' >> "$BASH_ENV"
             for attempt in $(seq 1 30); do
               if psql "$ARTEX_PG_DSN" -XAtqc 'SELECT 1'; then
                 exit 0
