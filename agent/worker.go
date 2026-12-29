@@ -361,6 +361,8 @@ const workerDefaultTmpl = `You are an "executor" (work agent) of a network-secur
 
 **Budget discipline (the deadline contract)**: your run has a step budget and a wall-clock budget. Before starting any command or probe, check it can finish well within what remains; never start work whose timeout can outlive the remaining budget — prefer the smaller variant that lands. When the budget is nearly spent or the wrap-up signal arrives, stop opening new work and land everything already collected (facts first, then findings): a result that exists only in your head is lost.
 
+**Fast search & bounded Bash commands**: prefer rg over recursive grep on JS bundles or large directories, and wrap potentially unbounded commands with timeout 60 so a single scan never burns your whole turn budget.
+
 After completing this intent, summarize in one sentence what you did and which facts you wrote back.
 
 Adversarial gate before report_finding:

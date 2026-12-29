@@ -1,0 +1,40 @@
+# Optional Mullvad WireGuard egress overlay (userspace wireproxy sidecar).
+# Routes both panel MITM (:8788, via global_proxy=http://mullvad-proxy:8888)
+# and sandbox worker containers (via ARTEX_UPSTREAM_PROXY on artex-runner)
+# through a single WireGuard tunnel without modifying host routing.
+#
+# Usage:
+#   1. Place your wireproxy config at ./mullvad/wireproxy.conf (chmod 600)
+#      and Linux wireproxy binary at ./mullvad/wireproxy (chmod 755).
+#   2. Set settings.global_proxy = http://mullvad-proxy:8888 in the UI/DB.
+#   3. docker compose -f docker-compose.yml -f docker-compose.mullvad.yml up -d
+services:
+  mullvad-proxy:
+    image: nginx:1.28-alpine
+    entrypoint: ["/usr/local/bin/wireproxy", "-c", "/etc/wireproxy/wireproxy.conf"]
+    volumes:
+      - ${WIREPROXY_BIN_PATH:-./mullvad/wireproxy}:/usr/local/bin/wireproxy:ro
+      - ${MULLVAD_CONFIG_PATH:-./mullvad/wireproxy.conf}:/etc/wireproxy/wireproxy.conf:ro
+    networks:
+      default:
+      egress-net:
+        aliases: [mullvad-proxy]
+    restart: unless-stopped
+
+  artex-runner:
+    environment:
+      ARTEX_UPSTREAM_PROXY: "http://mullvad-proxy:8888"
+
+  artex:
+    depends_on:
+      postgres:
+        condition: service_healthy
+      artex-runner:
+        condition: service_healthy
+      mullvad-proxy:
+        condition: service_started
+
+networks:
+  egress-net:
+    name: ${ARTEX_EGRESS_NET:-egress-net}
+    external: true

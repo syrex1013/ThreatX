@@ -324,8 +324,9 @@ func sharedBrowserArgs(profileDir, proxy, caSPKI, goos string) []string {
 	)
 	if goos == "linux" {
 		// The image has no setuid sandbox helper and no user namespaces for the
-		// executor; Playwright's own launches pass the same flag.
-		args = append(args, "--no-sandbox")
+		// executor; Playwright's own launches pass the same flag. Disable GPU
+		// probing so headless containers don't spam Vulkan/WebGL driver warnings.
+		args = append(args, "--no-sandbox", "--disable-gpu", "--disable-software-rasterizer")
 	}
 	if proxy != "" {
 		args = append(args, "--proxy-server="+proxy)
