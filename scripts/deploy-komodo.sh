@@ -77,6 +77,7 @@ fi
 # 2. Cross-compile linux/amd64 Go binaries locally
 step "Cross-compiling artex (${VERSION}) for linux/amd64"
 CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build \
+  -tags embedui \
   -trimpath \
   -ldflags="-s -w -X main.version=${VERSION}" \
   -o "$OUT_DIR/artex" ./cmd/artex
