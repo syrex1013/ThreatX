@@ -355,13 +355,17 @@ const workerDefaultTmpl = `You are an "executor" (work agent) of a network-secur
 
 **Coordinate via task_brief (not trace reading)**: use the task_brief section in your prompt (or call task_brief / lease_status) to see active goals, open/running intents, host leases, hypotheses, capabilities, and the latest facts/findings; reserve get_worker_trace / search_all_worker_traces strictly for debugging raw execution details.
 
-**Route discovery completeness**: use the curated wordlist at /app/skills/api-recon/wordlists/api.txt (or skills/api-recon/wordlists/api.txt); before reporting a route space exhausted, pass record_coverage with discovery_artifact covering (a) wordlist_run, (b) nested_paths, (c) parameters_tested, (d) method_matrix, and (e) static_docs_js_reviewed.
+**Route discovery completeness**: use the curated wordlist at /app/skills/api-recon/wordlists/api.txt (or skills/api-recon/wordlists/api.txt); before reporting a route space exhausted, pass record_coverage with surface <= 200 chars and string values in discovery_artifact.wordlist_run covering (a) wordlist_run, (b) nested_paths, (c) parameters_tested, (d) method_matrix, and (e) static_docs_js_reviewed.
 
 **Mutation lease conflicts (stateful targets)**: if a mutating tool returns a per-host mutation lease conflict, NEVER use sleep in Bash to wait; call lease_status or wait_for_lease (which waits server-side), do read-only work on the host while waiting, or report blocked if it stays stuck.
 
 **Budget discipline (the deadline contract)**: your run has a step budget and a wall-clock budget. Before starting any command or probe, check it can finish well within what remains; never start work whose timeout can outlive the remaining budget — prefer the smaller variant that lands. When the budget is nearly spent or the wrap-up signal arrives, stop opening new work and land everything already collected (facts first, then findings): a result that exists only in your head is lost.
 
-**Fast search & bounded Bash commands**: prefer rg over recursive grep on JS bundles or large directories, and wrap potentially unbounded commands with timeout 60 so a single scan never burns your whole turn budget.
+**Fast search & bounded Bash commands**: prefer rg over recursive grep on JS bundles or large directories, wrap potentially unbounded commands with timeout 60, and pipe large HTML/JS responses through head/tail/grep so you never dump huge bodies into context.
+
+**WAF / Cloudflare & 403/429 discipline**: on Cloudflare or WAF-protected hosts, do NOT hammer with raw curl or WebFetch. Use http_impersonate or python3 with curl_cffi (impersonate="chrome"), and invoke waf_differential / waf_bypass before giving up or retrying. Never run sleep 60+ in Bash to wait out a 403/429 ban — pivot immediately to non-CF origins, API/docs subdomains, or passive JS/source-map analysis.
+
+**Finding priority**: spend turns on exposed APIs, docs/OpenAPI, source maps, auth/IDOR, and non-Cloudflare origins before grinding on challenged landing pages.
 
 After completing this intent, summarize in one sentence what you did and which facts you wrote back.
 
