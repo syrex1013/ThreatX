@@ -2,16 +2,105 @@ version: 2.1
 
 commands:
   setup-buildx:
+    parameters:
+      qemu:
+        type: boolean
+        default: true
     steps:
       - run:
-          name: Set up QEMU and Docker buildx
+          name: Set up Docker buildx
           command: |
-            docker run --privileged --rm tonistiigi/binfmt --install arm64
+            if [ "<< parameters.qemu >>" = "true" ]; then
+              docker run --privileged --rm tonistiigi/binfmt --install arm64
+            fi
             if ! docker buildx inspect artex >/dev/null 2>&1; then
               docker buildx create --name artex --driver docker-container --use
             else
               docker buildx use artex
             fi
+
+  image-registry-login:
+    steps:
+      - run:
+          name: Log in to image registries
+          command: |
+            logged_in=0
+            repo_slug="${GITHUB_REPOSITORY:-}"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            fi
+            if [ -z "$repo_slug" ]; then
+              repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            fi
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USERNAME:-${repo_slug%%/*}}" --password-stdin
+              logged_in=1
+            fi
+            if [ "${DOCKERHUB_ENABLED:-}" = "true" ]; then
+              if [ -z "${DOCKERHUB_IMAGE:-}" ] || [ -z "${DOCKERHUB_USERNAME:-}" ] || [ -z "${DOCKERHUB_TOKEN:-}" ]; then
+                echo "DOCKERHUB_ENABLED=true requires DOCKERHUB_IMAGE, DOCKERHUB_USERNAME and DOCKERHUB_TOKEN" >&2
+                exit 1
+              fi
+              echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+              logged_in=1
+            fi
+            if [ "$logged_in" != "1" ]; then
+              echo "no image registry configured: set GHCR_TOKEN or DOCKERHUB_ENABLED=true with credentials" >&2
+              exit 1
+            fi
+
+  build-main-platform:
+    parameters:
+      platform:
+        type: string
+      arch:
+        type: string
+    steps:
+      - run:
+          name: Build and push << parameters.platform >> main image
+          command: |
+            repo_slug="${GITHUB_REPOSITORY:-}"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            fi
+            if [ -z "$repo_slug" ]; then
+              repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            fi
+            repo="$(printf '%s' "$repo_slug" | tr '[:upper:]' '[:lower:]')"
+            version="${CIRCLE_TAG#v}"
+            tags=()
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              image_ref="ghcr.io/${repo}"
+              tags+=(
+                --tag "${image_ref}:${CIRCLE_TAG}"
+                --tag "${image_ref}:${version}"
+                --tag "${image_ref}:latest"
+              )
+            fi
+            if [ "${DOCKERHUB_ENABLED:-}" = "true" ]; then
+              tags+=(
+                --tag "${DOCKERHUB_IMAGE}:${CIRCLE_TAG}"
+                --tag "${DOCKERHUB_IMAGE}:${version}"
+                --tag "${DOCKERHUB_IMAGE}:latest"
+              )
+            fi
+            docker buildx build \
+              --platform "<< parameters.platform >>" \
+              --file Dockerfile \
+              "${tags[@]}" \
+              --build-arg "ARTEX_VERSION=${CIRCLE_TAG}" \
+              --build-arg "ARTEX_REVISION=${CIRCLE_SHA1}" \
+              --provenance=true \
+              --sbom=true \
+              --metadata-file /tmp/build-meta.json \
+              --push .
+            digest=$(python3 -c 'import json; print(json.load(open("/tmp/build-meta.json")).get("containerimage.digest", ""))')
+            if [ -z "$digest" ]; then
+              echo "missing image digest for << parameters.arch >>" >&2
+              exit 1
+            fi
+            mkdir -p manifests
+            printf '%s\n' "$digest" > "manifests/<< parameters.arch >>.digest"
 
 jobs:
   backend:
@@ -301,15 +390,50 @@ jobs:
               --sbom=true \
               --push .
 
-  release-image-main:
+  release-image-main-amd64:
     machine:
       image: ubuntu-2204:current
     resource_class: large
     steps:
       - checkout
-      - setup-buildx
+      - setup-buildx:
+          qemu: false
+      - image-registry-login
+      - build-main-platform:
+          platform: linux/amd64
+          arch: amd64
+      - persist_to_workspace:
+          root: .
+          paths:
+            - manifests
+
+  release-image-main-arm64:
+    machine:
+      image: ubuntu-2404:current
+    resource_class: arm.medium
+    steps:
+      - checkout
+      - setup-buildx:
+          qemu: false
+      - image-registry-login
+      - build-main-platform:
+          platform: linux/arm64
+          arch: arm64
+      - persist_to_workspace:
+          root: .
+          paths:
+            - manifests
+
+  release-image-manifest:
+    machine:
+      image: ubuntu-2204:current
+    steps:
+      - checkout
+      - attach_workspace:
+          at: .
+      - image-registry-login
       - run:
-          name: Build and push main image
+          name: Create multi-arch main manifests
           command: |
             repo_slug="${GITHUB_REPOSITORY:-}"
             if [ -z "$repo_slug" ]; then
@@ -320,41 +444,27 @@ jobs:
             fi
             repo="$(printf '%s' "$repo_slug" | tr '[:upper:]' '[:lower:]')"
             version="${CIRCLE_TAG#v}"
-            tags=()
-            if [ -n "${GHCR_TOKEN:-}" ]; then
-              printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USERNAME:-${repo_slug%%/*}}" --password-stdin
-              image_ref="ghcr.io/${repo}"
-              tags+=(
-                --tag "${image_ref}:${CIRCLE_TAG}"
-                --tag "${image_ref}:${version}"
-                --tag "${image_ref}:latest"
-              )
-            fi
-            if [ "${DOCKERHUB_ENABLED:-}" = "true" ]; then
-              if [ -z "${DOCKERHUB_IMAGE:-}" ] || [ -z "${DOCKERHUB_USERNAME:-}" ] || [ -z "${DOCKERHUB_TOKEN:-}" ]; then
-                echo "DOCKERHUB_ENABLED=true requires DOCKERHUB_IMAGE, DOCKERHUB_USERNAME and DOCKERHUB_TOKEN" >&2
-                exit 1
-              fi
-              echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
-              tags+=(
-                --tag "${DOCKERHUB_IMAGE}:${CIRCLE_TAG}"
-                --tag "${DOCKERHUB_IMAGE}:${version}"
-                --tag "${DOCKERHUB_IMAGE}:latest"
-              )
-            fi
-            if [ "${#tags[@]}" -eq 0 ]; then
-              echo "no image registry configured: set GHCR_TOKEN or DOCKERHUB_ENABLED=true with credentials" >&2
+            amd64_digest=$(cat manifests/amd64.digest)
+            arm64_digest=$(cat manifests/arm64.digest)
+            if [ -z "$amd64_digest" ] || [ -z "$arm64_digest" ]; then
+              echo "missing platform image digests" >&2
               exit 1
             fi
-            docker buildx build \
-              --platform linux/amd64,linux/arm64 \
-              --file Dockerfile \
-              "${tags[@]}" \
-              --build-arg "ARTEX_VERSION=${CIRCLE_TAG}" \
-              --build-arg "ARTEX_REVISION=${CIRCLE_SHA1}" \
-              --provenance=true \
-              --sbom=true \
-              --push .
+            combine() {
+              ref="$1"
+              docker buildx imagetools create \
+                --tag "${ref}:${CIRCLE_TAG}" \
+                --tag "${ref}:${version}" \
+                --tag "${ref}:latest" \
+                "${ref}@${amd64_digest}" \
+                "${ref}@${arm64_digest}"
+            }
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              combine "ghcr.io/${repo}"
+            fi
+            if [ "${DOCKERHUB_ENABLED:-}" = "true" ]; then
+              combine "${DOCKERHUB_IMAGE}"
+            fi
 
   release-publish:
     docker:
@@ -564,7 +674,22 @@ workflows:
               ignore: /.*/
             tags:
               only: /^v.*/
-      - release-image-main:
+      - release-image-main-amd64:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-image-main-arm64:
+          filters:
+            branches:
+              ignore: /.*/
+            tags:
+              only: /^v.*/
+      - release-image-manifest:
+          requires:
+            - release-image-main-amd64
+            - release-image-main-arm64
           filters:
             branches:
               ignore: /.*/
@@ -580,7 +705,7 @@ workflows:
             - release-image-runner
             - release-image-worker
             - release-image-egress-proxy
-            - release-image-main
+            - release-image-manifest
           filters:
             branches:
               ignore: /.*/

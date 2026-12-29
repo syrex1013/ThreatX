@@ -6,7 +6,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
-- **CI and release automation moved to CircleCI.** Removed the GitHub Actions workflows and added a tag-triggered CircleCI release pipeline: static frontend, five platform archives, multi-arch `main`/`runner`/`worker`/`egress-proxy` images pushed to GHCR (optional Docker Hub), CycloneDX SBOM, and the GitHub Release built from the CHANGELOG section. Added `gofmt` and release-binary coverage to the CircleCI CI workflow; the triage bot script remains standalone.
+- **CI and release automation moved to CircleCI.** Removed the GitHub Actions workflows and added a tag-triggered CircleCI release pipeline: static frontend, five platform archives, multi-arch `main`/`runner`/`worker`/`egress-proxy` images pushed to GHCR (optional Docker Hub), CycloneDX SBOM, and the GitHub Release built from the CHANGELOG section. The main image builds each architecture natively (the arm64 build runs on a CircleCI Arm VM) and combines them into one manifest; added `gofmt` and release-binary coverage to the CircleCI CI workflow; the triage bot script remains standalone.
 
 ### Fixed
 
