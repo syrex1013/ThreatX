@@ -9,6 +9,8 @@ jobs:
           POSTGRES_USER: artex
           POSTGRES_PASSWORD: testpass
           POSTGRES_DB: artextest
+          # The service shares the job's network namespace. Loopback must require a password.
+          POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
     resource_class: large
     environment:
       ARTEX_PG_DSN: "postgres://artex:testpass@127.0.0.1:5432/artextest?sslmode=disable"
