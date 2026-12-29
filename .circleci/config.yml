@@ -23,7 +23,12 @@ commands:
               echo "GH_TOKEN (or GITHUB_TOKEN) is not set in the CircleCI project environment" >&2
               exit 1
             fi
-            echo "$token" | docker login ghcr.io -u "${GHCR_USERNAME:-$CIRCLE_PROJECT_USERNAME}" --password-stdin
+            repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            fi
+            owner="${repo_slug%%/*}"
+            echo "$token" | docker login ghcr.io -u "${GHCR_USERNAME:-$owner}" --password-stdin
 
 jobs:
   backend:
@@ -267,7 +272,11 @@ jobs:
           command: |
             image="<< parameters.image >>"
             dockerfile="<< parameters.dockerfile >>"
-            repo="$(printf '%s/%s' "$CIRCLE_PROJECT_USERNAME" "$CIRCLE_PROJECT_REPONAME" | tr '[:upper:]' '[:lower:]')"
+            repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            fi
+            repo="$(printf '%s' "$repo_slug" | tr '[:upper:]' '[:lower:]')"
             version="${CIRCLE_TAG#v}"
             image_ref="ghcr.io/${repo}-${image}"
             docker buildx build \
@@ -293,7 +302,11 @@ jobs:
       - run:
           name: Build and push main image
           command: |
-            repo="$(printf '%s/%s' "$CIRCLE_PROJECT_USERNAME" "$CIRCLE_PROJECT_REPONAME" | tr '[:upper:]' '[:lower:]')"
+            repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            fi
+            repo="$(printf '%s' "$repo_slug" | tr '[:upper:]' '[:lower:]')"
             version="${CIRCLE_TAG#v}"
             image_ref="ghcr.io/${repo}"
             tags=(
@@ -377,11 +390,17 @@ jobs:
               exit 1
             fi
             version="${CIRCLE_TAG#v}"
+            repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            fi
+            owner="${repo_slug%%/*}"
+            repo_name="${repo_slug##*/}"
             notes=/tmp/release-body.md
             if ! bash scripts/extract-changelog-section.sh "$version" CHANGELOG.md > "$notes"; then
               echo "Release ${CIRCLE_TAG}. See CHANGELOG.md for the list of changes in this release." > "$notes"
             fi
-            api="https://api.github.com/repos/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
+            api="https://api.github.com/repos/${owner}/${repo_name}"
             auth="Authorization: Bearer ${token}"
             rel=$(curl -sS -H "$auth" -H "Accept: application/vnd.github+json" "$api/releases/tags/$CIRCLE_TAG")
             id=$(printf '%s' "$rel" | jq -r '.id // empty')
@@ -418,7 +437,7 @@ jobs:
               esac
               curl -fsS -X POST -H "$auth" -H "Content-Type: $content_type" \
                 --data-binary "@$file" \
-                "https://uploads.github.com/repos/${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}/releases/$id/assets?name=$name" >/dev/null
+                "https://uploads.github.com/repos/${owner}/${repo_name}/releases/$id/assets?name=$name" >/dev/null
             done
             echo "Release ${CIRCLE_TAG} published"
 

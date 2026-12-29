@@ -2,6 +2,16 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.13.1] - 2026-12-29
+
+### Changed
+
+- **CI and release automation moved to CircleCI.** Removed the GitHub Actions workflows and added a tag-triggered CircleCI release pipeline: static frontend, five platform archives, multi-arch `main`/`runner`/`worker`/`egress-proxy` images pushed to GHCR (optional Docker Hub), CycloneDX SBOM, and the GitHub Release built from the CHANGELOG section. Added `gofmt` and release-binary coverage to the CircleCI CI workflow; the triage bot script remains standalone.
+
+### Fixed
+
+- **Frontend formatting check.** Reformatted `web/src/lib/types.ts` so Biome's format check passes in CI.
+
 ## [0.13.0] - 2026-12-29
 
 ### Added

@@ -770,14 +770,7 @@ export interface LLMTransition {
 // to error activities (metadata.llm_error) so the UI renders a calm status card
 // instead of the raw provider error blob.
 export interface LLMErrorInfo {
-  kind:
-    | "quota_exhausted"
-    | "rate_limited"
-    | "auth_error"
-    | "timeout"
-    | "bad_request"
-    | "upstream_error"
-    | string;
+  kind: "quota_exhausted" | "rate_limited" | "auth_error" | "timeout" | "bad_request" | "upstream_error" | string;
   provider?: string;
   model?: string;
   profile_id?: number;
