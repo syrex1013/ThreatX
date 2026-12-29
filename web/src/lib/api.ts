@@ -6,7 +6,6 @@
 import { t } from "@/i18n";
 import type { ChatMention } from "@/lib/chat-mentions";
 import { MOCK } from "@/lib/mock/enabled";
-import { mockHandle } from "@/lib/mock/handler";
 import { SSEStream } from "@/lib/sse";
 import type {
   ActiveFindingRetest,
@@ -153,7 +152,13 @@ export class ApiError extends Error {
 }
 
 export async function http<T>(path: string, init?: RequestInit): Promise<T> {
-  if (MOCK) return mockHandle<T>(init?.method ?? "GET", path, init?.body ?? null);
+  // The mock handler (~7k LOC of fixtures) is loaded lazily so production
+  // builds never pay for it: MOCK is a build-time constant, so this branch is
+  // dead-code eliminated when NEXT_PUBLIC_MOCK is unset.
+  if (MOCK) {
+    const { mockHandle } = await import("@/lib/mock/handler");
+    return mockHandle<T>(init?.method ?? "GET", path, init?.body ?? null);
+  }
   const token = getToken();
   const r = await fetch(`/api${path}`, {
     ...init,

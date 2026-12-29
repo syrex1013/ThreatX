@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"log/slog"
 	"os"
 	"regexp"
 	"strings"
@@ -47,8 +48,13 @@ type logSinkT struct {
 var logSink = &logSinkT{cap: 3000, subs: map[chan LogLine]struct{}{}, out: os.Stderr}
 
 // StartLogCapture redirects the standard log package through the in-memory sink
-// (still writing to stderr). Call once at startup, as early as possible.
-func StartLogCapture() { log.SetOutput(logSink) }
+// (still writing to stderr) and installs the sink-backed slog handler, so both
+// logging styles reach the ring buffer, SSE subscribers and server_logs.
+// Call once at startup, as early as possible.
+func StartLogCapture() {
+	log.SetOutput(logSink)
+	slog.SetDefault(slog.New(&sinkHandler{}))
+}
 
 // SetDB wires a postgres DB into the sink once (idempotent). It:
 //  1. Restores the last 100 log rows from DB into the ring so the /logs page

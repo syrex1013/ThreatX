@@ -129,8 +129,8 @@ func (c *Compactor) OnPlannerRound(ctx context.Context, ts *db.ExplorationStore)
 // the cold_since_round stamp/clear ops (§2.3). Returns the new round plus the
 // trigger inputs: how many eligible-cold nodes are not yet covered and their
 // estimated payload tokens (minor), and how many active digests exist with
-// their estimated body tokens (major). Token estimates are payload bytes/4 —
-// trigger-grade, not exact counts.
+// their estimated body tokens (major). Token estimates come from the cl100k
+// BPE counter (tokenCounter) — trigger-grade, not exact counts.
 func (c *Compactor) maintain(ts *db.ExplorationStore) (round int64, uncompressed, coldTokens, activeDigests, digestTokens int, err error) {
 	round, err = ts.BumpRound()
 	if err != nil {
@@ -156,11 +156,12 @@ func (c *Compactor) maintain(ts *db.ExplorationStore) (round int64, uncompressed
 	if err != nil {
 		return
 	}
+	count := tokenCounter()
 	for id := range elig {
 		if _, ok := covered[id]; !ok {
 			uncompressed++
 			if n := nodeByID[id]; n != nil {
-				coldTokens += len(n.Payload) / 4
+				coldTokens += count(string(n.Payload))
 			}
 		}
 	}
@@ -170,7 +171,7 @@ func (c *Compactor) maintain(ts *db.ExplorationStore) (round int64, uncompressed
 	}
 	activeDigests = len(ad)
 	for _, d := range ad {
-		digestTokens += len(digestBody(d)) / 4
+		digestTokens += count(digestBody(d))
 	}
 	return
 }

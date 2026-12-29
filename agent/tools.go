@@ -3177,6 +3177,7 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.ssrfProbe(), t.dirProbe(), t.expandCIDR(), t.tcpProbe(),
 		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(), t.challengeSolveTool(),
 		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
+		t.memorySearchTool(), t.memoryRememberTool(),
 		t.credentialMatrix(),
 		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.reconLookupTool(), t.apkTool(), t.wechatTool(),
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),

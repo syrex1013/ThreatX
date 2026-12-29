@@ -35,6 +35,8 @@ var noTargetTools = toolSet(
 	// recon_lookup: the domain names a recon query, not a connection — the
 	// tool only ever contacts its fixed provider hosts.
 	"recon_lookup",
+	// memory tools read/write the platform's own Postgres memory store.
+	"memory_search", "memory_remember",
 	// cross-task orchestration, findings and retests (server)
 	"list_tasks", "list_llm_profiles", "spawn_task", "pause_task", "get_task_graph", "a2a_send",
 	"list_task_findings", "add_task_hint", "get_task_worker_trace",

@@ -36,6 +36,10 @@ import (
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
+	// The capture index is a local SQLite FTS store inside each capture dir
+	// (_index/index.sqlite): it must keep working when Postgres is down or
+	// unreachable, and it holds millions of high-churn index rows that do not
+	// belong in the OLTP database. Deliberately kept over modernc.org/sqlite.
 	_ "modernc.org/sqlite"
 )
 

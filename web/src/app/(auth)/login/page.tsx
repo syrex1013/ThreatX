@@ -102,7 +102,7 @@ export default function LoginPage() {
       <a className="workspace-skip" href="#auth-content">
         {t("Skip to content")}
       </a>
-      <Card className="auth-card w-full max-w-md">
+      <Card className="auth-card w-full max-w-md motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-3 motion-safe:duration-500">
         <CardHeader className="gap-3">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mb-1 size-11" />
