@@ -118,8 +118,10 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 		if err != nil {
 			flush()
 			if ctx.Err() != nil { // engine/user cancellation, not a provider failure
-				sum, detail := terminalText(ctx, &harness.Terminal{Reason: reason, Err: ctx.Err()}, lastTool)
-				rec(activityWithUsage(db.Activity{Kind: "result", IsError: false, Summary: firstLine(sum, 400), Detail: detail}, lastUsage))
+				term := &harness.Terminal{Reason: reason, Err: ctx.Err()}
+				sum, detail := terminalText(ctx, term, lastTool)
+				act := activityWithUsage(db.Activity{Kind: "result", IsError: false, Summary: firstLine(sum, 400), Detail: detail}, lastUsage)
+				rec(withRunInterruptionMeta(ctx, act, term, lastTool))
 				return finalText, reason, ctx.Err()
 			}
 			rec(activityWithUsage(withLLMErrorMeta(db.Activity{Kind: "result", IsError: true, Summary: "execution error: " + err.Error(), Detail: err.Error()}, err), lastUsage))
@@ -202,7 +204,8 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 				}
 				flush() // flush any trailing thinking / non-final text
 				sum, detail := ev.Terminal.Text, ev.Terminal.Text
-				if sum == "" || ev.Terminal.Reason == harness.ReasonAbortedTools || ev.Terminal.Reason == harness.ReasonAbortedStreaming {
+				terminalSummary := sum == "" || ev.Terminal.Reason == harness.ReasonAbortedTools || ev.Terminal.Reason == harness.ReasonAbortedStreaming
+				if terminalSummary {
 					sum, detail = terminalText(ctx, ev.Terminal, lastTool)
 				}
 				u := ev.Terminal.Usage // cumulative token usage for this session
@@ -214,6 +217,9 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 					CacheReadTokens: &u.CacheReadTokens, CacheWriteTokens: &u.CacheWriteTokens}
 				if isErr {
 					act = withLLMErrorMeta(act, ev.Terminal.Err)
+				}
+				if terminalSummary {
+					act = withRunInterruptionMeta(ctx, act, ev.Terminal, lastTool)
 				}
 				rec(act)
 				if ev.Terminal.Err != nil {
@@ -235,9 +241,33 @@ func withLLMErrorMeta(a db.Activity, err error) db.Activity {
 		return a
 	}
 	if blob, merr := json.Marshal(map[string]any{"llm_error": info}); merr == nil {
-		a.Metadata = blob
+		a.Metadata = mergeMetaBlob(a.Metadata, blob)
 	}
 	return a
+}
+
+// mergeMetaBlob merges src's top-level keys into dst (both are metadata JSON
+// objects), returning dst when src is empty or either side fails to parse.
+func mergeMetaBlob(dst, src json.RawMessage) json.RawMessage {
+	if len(src) == 0 {
+		return dst
+	}
+	m := map[string]any{}
+	if len(dst) > 0 {
+		_ = json.Unmarshal(dst, &m)
+	}
+	var add map[string]any
+	if json.Unmarshal(src, &add) != nil {
+		return dst
+	}
+	for k, v := range add {
+		m[k] = v
+	}
+	blob, err := json.Marshal(m)
+	if err != nil {
+		return dst
+	}
+	return blob
 }
 
 func activityWithUsage(activity db.Activity, usage *llm.Usage) db.Activity {

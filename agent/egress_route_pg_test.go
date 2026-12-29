@@ -19,6 +19,10 @@ import (
 )
 
 func TestEgressPlanPersistsAndRoutesImpersonateTraffic(t *testing.T) {
+	// This fixture intentionally routes a loopback request through a local proxy.
+	t.Setenv("NO_PROXY", "")
+	t.Setenv("no_proxy", "")
+
 	d := testDB(t)
 	t.Cleanup(func() { _ = d.Close() })
 	task, err := d.CreateTaskWithOptions("egress-route", "egress.example.com", db.TaskCreateOptions{})

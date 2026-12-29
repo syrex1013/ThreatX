@@ -7,6 +7,7 @@ import {
   CheckIcon,
   ChevronDown,
   ChevronRight,
+  CircleStop,
   Clock,
   CrosshairIcon,
   Flag,
@@ -33,7 +34,7 @@ import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { reportsBashExit127 } from "@/lib/bash-exit-status";
 import { formatBytes } from "@/lib/format";
-import type { Activity, InterceptPending } from "@/lib/types";
+import type { Activity, InterceptPending, RunInterruptionInfo } from "@/lib/types";
 
 // ---- per-agent lane color (planner + work#1/#2/#3 …) ---------------------------
 const workerColors = ["bg-sky-600", "bg-violet-600", "bg-teal-600", "bg-pink-600", "bg-orange-600"];
@@ -89,7 +90,8 @@ type Group =
   | { type: "msg"; key: number; worker: string; steps: Activity[] }
   | { type: "intercept"; key: number; step: Activity }
   | { type: "llm_error"; key: number; step: Activity; count: number }
-  | { type: "operator_prompt"; key: number; step: Activity; reply?: Activity };
+  | { type: "operator_prompt"; key: number; step: Activity; reply?: Activity }
+  | { type: "run_interruption"; key: number; step: Activity; count: number };
 
 function groupSteps(steps: Activity[], chat: boolean): Group[] {
   const out: Group[] = [];
@@ -116,6 +118,22 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
         continue;
       }
       out.push({ type: "llm_error", key: s.seq, step: s, count: 1 });
+      continue;
+    }
+    // Structured run-interruption/terminal-state payloads render as a calm
+    // status card. Older messages without metadata are recognised by their
+    // "(run interrupted: ...)" summary and parsed lazily inside the card.
+    // Checked after llm_error: a model_error terminal can carry both, and the
+    // provider-failure card is the more useful one there.
+    const hasRI = !!s.metadata?.run_interruption;
+    const legacyRI = !hasRI && s.kind === "result" && isLegacyInterruptionSummary(s.summary);
+    if ((hasRI || legacyRI) && s.kind === "result") {
+      const last = out[out.length - 1];
+      if (last && last.type === "run_interruption" && sameRunInterruption(last.step, s)) {
+        last.count++;
+        continue;
+      }
+      out.push({ type: "run_interruption", key: s.seq, step: s, count: 1 });
       continue;
     }
     // ask_operator turns arrive as user-role activities flagged with
@@ -192,6 +210,92 @@ function sameLLMError(a: Activity, b: Activity): boolean {
     x.profile_id === y.profile_id &&
     x.failover_to === y.failover_to
   );
+}
+
+// isLegacyInterruptionSummary recognises pre-metadata terminal-state rows by
+// the summary shapes terminalText has always emitted.
+function isLegacyInterruptionSummary(summary: string): boolean {
+  return /^\((run interrupted:|paused for operator input:|no text summary; terminal state)/.test(summary);
+}
+
+// interruptionDedupeKey collapses consecutive shutdown interruptions (one per
+// worker, same restart window) into a single card; every other terminal state
+// keeps its own row.
+function interruptionDedupeKey(s: Activity): string {
+  const info = s.metadata?.run_interruption;
+  if (info?.cause === "shutdown") return "shutdown";
+  if (!info && /shutting down|shutdown/i.test(s.summary)) return "shutdown";
+  return "step:" + s.seq;
+}
+
+function sameRunInterruption(a: Activity, b: Activity): boolean {
+  return interruptionDedupeKey(a) === interruptionDedupeKey(b);
+}
+
+// parseLegacyInterruption recovers the structured fields of a terminal-state
+// row from its Markdown detail block ("- **Terminal state**: `x` - ..." etc).
+// Returns null when the detail does not look like a terminalText render.
+function parseLegacyInterruption(summary: string, detail: string): RunInterruptionInfo | null {
+  if (!detail || !isLegacyInterruptionSummary(summary)) return null;
+  const inner = summary.replace(/^\(/, "").replace(/\)$/, "");
+  const info: RunInterruptionInfo = { terminal_state: "", summary: inner, will_retry: false };
+  const bullet = (label: string): string | undefined => {
+    const m = new RegExp(`- \\*\\*${label}\\*\\*:?\\s*(\\([^\\n]*\\)|[^\\n]*)`, "i").exec(detail);
+    return m?.[1]?.trim();
+  };
+  const tick = bullet("Terminal state");
+  if (tick) {
+    const tm = /`([^`]+)`/.exec(tick);
+    info.terminal_state = tm?.[1] ?? tick;
+  }
+  const causeBullet = bullet("Interruption cause");
+  if (causeBullet) {
+    const cm = /`([^`]+)`/.exec(causeBullet);
+    if (cm) info.cause = cm[1];
+  }
+  // "(paused for operator input: ...)" rows written by the engine carry no
+  // bullet block; classify them directly from the summary.
+  if (!info.cause && /^paused for operator input/.test(inner)) {
+    info.cause = "operator_handoff";
+    info.summary = t("Paused for operator input");
+  }
+  info.will_retry = ["shutdown", "paused_on_reload", "paused_race_guard", "paused_by_user", "work_paused_by_user",
+    "paused_by_orchestrator", "operator_handoff", "work_claim_lost", "chat_paused_with_task"].includes(info.cause ?? "");
+  const errB = bullet("Underlying error");
+  if (errB) {
+    const em = /`([^`]*)`/.exec(errB);
+    info.underlying_error = em?.[1] ?? errB;
+  }
+  const exB = bullet("Executed");
+  const tm2 = exB ? /(\d+)\s+model turns?/.exec(exB) : null;
+  if (tm2) info.turns = parseInt(tm2[1], 10);
+  const durB = bullet("Run duration");
+  if (durB) {
+    // Go Duration.String() shapes: "46.6s", "1m30s", "1h2m3s".
+    const dm = /(?:(\d+)h)?(?:(\d+)m)?([\d.]+)s/.exec(durB);
+    if (dm) {
+      info.duration_s = (parseInt(dm[1] ?? "0", 10) * 3600) + (parseInt(dm[2] ?? "0", 10) * 60) + parseFloat(dm[3]);
+    }
+  }
+  const tokB = bullet("Total tokens");
+  if (tokB) {
+    const num = (k: string) => {
+      const m = new RegExp(`${k} (\\d+)`).exec(tokB);
+      return m ? parseInt(m[1], 10) : 0;
+    };
+    info.tokens = { input: num("input"), output: num("output"), cache_read: num("cache read"), cache_write: num("cache write") };
+  }
+  const toolB = bullet("Tool in flight at interruption") ?? bullet("Last tool before interruption");
+  if (toolB) {
+    const lm = /`([^`]+)`/.exec(toolB);
+    if (lm) info.last_tool = { name: lm[1], status: /no result returned/.test(toolB) ? "in_flight" : "completed" };
+  }
+  if (info.stage === undefined) {
+    info.stage = info.terminal_state === "aborted_tools" ? "tool_execution"
+      : info.terminal_state === "aborted_model" || info.terminal_state === "aborted_streaming" ? "model_output"
+      : "unknown";
+  }
+  return info;
 }
 
 const kindLabel = (k: string) => (k === "thinking" ? t("Thinking") : k === "result" ? t("Summary") : t("Note"));
@@ -666,6 +770,202 @@ function OperatorPromptCard({
   );
 }
 
+// runInterruptionTone maps cause/terminal_state onto the card severity: slate
+// for deliberate stops (shutdown, operator pause, planner kill), amber for
+// timeouts and budget caps, red only for unexpected failures.
+function runInterruptionTone(info: RunInterruptionInfo): { tone: string; badge: string; icon: string } {
+  const cause = info.cause ?? "";
+  const fatal =
+    info.terminal_state === "error" ||
+    cause === "worker_error" || cause === "other" || cause === "canceled_no_cause" ||
+    cause === "task_deleted" || cause === "blocking_limit" || cause === "prompt_too_long";
+  const warn =
+    !fatal &&
+    (info.terminal_state === "timeout" || info.terminal_state === "max_turns" ||
+      cause === "task_timeout" || cause === "run_hard_timeout" || cause === "deadline_exceeded" || cause === "turn_cap");
+  if (fatal) {
+    return {
+      tone: "border-red-400/50 bg-red-50/40 dark:bg-red-950/15",
+      badge: "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-400",
+      icon: "text-red-500",
+    };
+  }
+  if (warn) {
+    return {
+      tone: "border-amber-400/50 bg-amber-50/40 dark:bg-amber-950/15",
+      badge: "bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-400",
+      icon: "text-amber-500",
+    };
+  }
+  return {
+    tone: "border-slate-400/50 bg-slate-50/40 dark:bg-slate-900/30",
+    badge: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+    icon: "text-slate-500",
+  };
+}
+
+const runInterruptionCauseLabel: Record<string, string> = {
+  shutdown: "Restart",
+  paused_by_user: "Paused",
+  work_paused_by_user: "Paused",
+  paused_by_orchestrator: "Paused",
+  chat_paused_with_task: "Paused",
+  paused_on_reload: "Paused",
+  paused_race_guard: "Paused",
+  operator_handoff: "Operator input",
+  killed_by_planner: "Stopped",
+  task_deleted: "Deleted",
+  goal_met: "Completed",
+  work_claim_lost: "Claim lost",
+  work_finished: "Finished",
+  chat_stopped_by_user: "Stopped",
+  chat_turn_finished: "Finished",
+  settle_drain_timeout: "Timeout",
+  task_timeout: "Timeout",
+  run_hard_timeout: "Timeout",
+  deadline_exceeded: "Timeout",
+  timeout: "Timeout",
+  turn_cap: "Turn cap",
+  max_turns: "Turn cap",
+  worker_error: "Error",
+  context_canceled: "Interrupted",
+  canceled_no_cause: "Interrupted",
+};
+
+function fmtDurationS(s: number): string {
+  if (s < 60) return s.toFixed(1) + "s";
+  const m = Math.floor(s / 60);
+  const r = Math.round(s - m * 60);
+  return m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m ${r}s`;
+}
+
+// RunInterruptionCard renders a run's terminal state (metadata.run_interruption,
+// or the legacy "(run interrupted: ...)" markdown for older rows) as a compact
+// status card: cause badge, one-line summary, duration/turns/auto-resume chips,
+// and a collapsed Details view with the full structured payload.
+function RunInterruptionCard({ step, count, getDetail }: { step: Activity; count: number; getDetail: (seq: number) => Promise<string> }) {
+  const metaInfo = step.metadata?.run_interruption;
+  // undefined = still fetching legacy detail, null = unparseable (show raw).
+  const [legacy, setLegacy] = React.useState<RunInterruptionInfo | null | undefined>(metaInfo ? null : undefined);
+  const [rawDetail, setRawDetail] = React.useState("");
+  const [open, setOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (metaInfo) return;
+    let live = true;
+    getDetail(step.seq)
+      .then((raw) => {
+        if (!live) return;
+        setRawDetail(raw);
+        setLegacy(parseLegacyInterruption(step.summary, raw));
+      })
+      .catch(() => {
+        if (live) setLegacy(null);
+      });
+    return () => {
+      live = false;
+    };
+  }, [step.seq, step.summary, getDetail, metaInfo]);
+
+  const info = metaInfo ?? (legacy === undefined ? undefined : legacy ?? undefined);
+  const parseFailed = !metaInfo && legacy === null;
+  const { tone, badge, icon } = info ? runInterruptionTone(info) : { tone: "border-slate-400/50 bg-slate-50/40 dark:bg-slate-900/30", badge: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300", icon: "text-slate-500" };
+  const causeLabel = info
+    ? runInterruptionCauseLabel[info.cause ?? ""] ?? runInterruptionCauseLabel[info.terminal_state] ?? info.cause ?? info.terminal_state
+    : t("Interrupted");
+  const summary = info?.summary ?? step.summary;
+
+  return (
+    <div className={"my-2 rounded-lg border p-3 text-xs " + tone}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex min-w-0 items-start gap-2">
+          <CircleStop className={"mt-0.5 h-3.5 w-3.5 shrink-0 " + icon} />
+          <div className="min-w-0 space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="secondary" className={badge}>
+                {t(causeLabel)}
+              </Badge>
+              {count > 1 && <Badge variant="outline">×{count}</Badge>}
+              {info?.stage && info.stage !== "unknown" && (
+                <span className="text-muted-foreground">{t(info.stage === "tool_execution" ? "tool execution" : "model output")}</span>
+              )}
+            </div>
+            <p className="break-words">{summary}</p>
+            {info && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground">
+                {info.duration_s != null && info.duration_s > 0 && (
+                  <span className="inline-flex items-center gap-1">
+                    <Clock className="h-3 w-3" />
+                    {fmtDurationS(info.duration_s)}
+                  </span>
+                )}
+                {info.turns != null && info.turns > 0 && <span>{info.turns} {info.turns === 1 ? t("turn") : t("turns")}</span>}
+                {info.will_retry && (
+                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                    <RefreshCw className="h-3 w-3" />
+                    {t("Auto-resuming")}
+                  </span>
+                )}
+                {info.last_tool && (
+                  <span className="inline-flex items-center gap-1">
+                    <Wrench className="h-3 w-3" />
+                    {info.last_tool.name}
+                    {info.last_tool.status === "in_flight" ? ` (${t("in flight")})` : ""}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        {info && (
+          <Collapsible open={open} onOpenChange={setOpen}>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="h-6 shrink-0 px-2 text-xs">
+                {open ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
+                {t("Details")}
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <dl className="mt-1 space-y-1 rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed">
+                <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">terminal_state</dt><dd className="break-all">{info.terminal_state}</dd></div>
+                {info.cause && <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">cause</dt><dd className="break-all">{info.cause}</dd></div>}
+                {info.stage && info.stage !== "unknown" && <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">stage</dt><dd>{info.stage}</dd></div>}
+                {info.tokens && (
+                  <div className="flex gap-2">
+                    <dt className="w-28 shrink-0 text-muted-foreground">tokens</dt>
+                    <dd>in {info.tokens.input} / out {info.tokens.output} / cache r {info.tokens.cache_read} / cache w {info.tokens.cache_write}</dd>
+                  </div>
+                )}
+                {info.last_tool && (
+                  <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">last_tool</dt><dd className="break-all">{info.last_tool.name} ({info.last_tool.status})</dd></div>
+                )}
+                {info.underlying_error && (
+                  <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">underlying_error</dt><dd className="break-all">{info.underlying_error}</dd></div>
+                )}
+              </dl>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+        {parseFailed && rawDetail && (
+          <Collapsible open={open} onOpenChange={setOpen}>
+            <CollapsibleTrigger asChild>
+              <Button variant="ghost" size="sm" className="h-6 shrink-0 px-2 text-xs">
+                {open ? <ChevronDown data-icon="inline-start" /> : <ChevronRight data-icon="inline-start" />}
+                {t("Details")}
+              </Button>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre className="mt-1 max-h-56 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed">
+                {rawDetail}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        )}
+      </div>
+    </div>
+  );
+}
+
 // ToolBlock renders ONE tool call: the command and its result bound into a single
 // row (collapsed shows the command + a status/result preview; expand shows the
 // full input AND output together). Lazy-loads both details on expand.
@@ -1068,6 +1368,8 @@ function ExecView({
           <LLMErrorCard key={"le" + g.key} step={g.step} count={g.count} />
         ) : g.type === "operator_prompt" ? (
           <OperatorPromptCard key={"op" + g.key} step={g.step} reply={g.reply} taskId={taskId} getDetail={getDetail} />
+        ) : g.type === "run_interruption" ? (
+          <RunInterruptionCard key={"ri" + g.key} step={g.step} count={g.count} getDetail={getDetail} />
         ) : (
           <MessageBlock key={"m" + g.key} group={g} getDetail={getDetail} showWorker={showWorker} />
         ),

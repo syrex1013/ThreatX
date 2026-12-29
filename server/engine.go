@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
@@ -1906,6 +1907,9 @@ func (e *Engine) emitPollLoopOperatorHandoff(t *Task, workerName string, intentI
 	act.NodeID = &intentID
 	act.Worker = workerName
 	act.IsError = false
+	if blob, merr := json.Marshal(map[string]any{"operator_prompt": map[string]any{"question": q}}); merr == nil {
+		act.Metadata = blob
+	}
 	e.emitActivity(t, act)
 	e.emitActivity(t, db.Activity{
 		NodeID:  &intentID,
@@ -1924,6 +1928,9 @@ func (e *Engine) emitSweepLoopOperatorHandoff(t *Task, workerName string, intent
 	act.NodeID = &intentID
 	act.Worker = workerName
 	act.IsError = false
+	if blob, merr := json.Marshal(map[string]any{"operator_prompt": map[string]any{"question": q}}); merr == nil {
+		act.Metadata = blob
+	}
 	e.emitActivity(t, act)
 	e.emitActivity(t, db.Activity{
 		NodeID:  &intentID,

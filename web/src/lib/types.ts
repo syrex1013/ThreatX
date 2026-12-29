@@ -740,6 +740,7 @@ export interface Activity {
     llm_transition?: LLMTransition;
     llm_error?: LLMErrorInfo;
     operator_prompt?: { question?: string } | boolean;
+    run_interruption?: RunInterruptionInfo;
   };
   source_task_id?: string;
   inherited?: boolean;
@@ -787,6 +788,23 @@ export interface LLMErrorInfo {
   failover_to?: string;
   chain_exhausted?: boolean;
   raw?: string;
+}
+
+// RunInterruptionInfo is the structured terminal-state payload the backend
+// attaches to run-end activities (metadata.run_interruption) so the UI renders
+// a calm status card instead of the raw Markdown bullet block. Older messages
+// without it are parsed client-side from the "(run interrupted: ...)" text.
+export interface RunInterruptionInfo {
+  terminal_state: string; // aborted_tools | aborted_model | timeout | max_turns | error | <abort code> | context_canceled
+  cause?: string; // abort code (shutdown, paused_by_user, killed_by_planner, ...) or task_timeout/turn_cap/worker_error
+  summary: string;
+  stage?: string; // tool_execution | model_output | unknown
+  will_retry: boolean;
+  turns?: number;
+  duration_s?: number;
+  tokens?: { input: number; output: number; cache_read: number; cache_write: number };
+  last_tool?: { name: string; status: string }; // status: in_flight | completed
+  underlying_error?: string;
 }
 
 export interface TaskLLMResolution {
