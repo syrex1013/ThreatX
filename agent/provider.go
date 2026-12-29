@@ -594,7 +594,7 @@ func IsQuotaExhaustedMessage(message string) bool {
 		"insufficient_quota", "quota_exceeded", "quota exceeded", "quota exhausted",
 		"exceeded your current quota", "billing_hard_limit_reached",
 		"billing hard limit", "billing_not_active", "credit balance", "insufficient credit",
-		"insufficient balance", "balance is too low", "payment required", "status 402",
+		"insufficient balance", "balance is too low", "left in your balance", "payment required", "status 402",
 		"insufficient funds", "out of credit", "credit used up", "in arrears",
 	}
 	for _, marker := range markers {

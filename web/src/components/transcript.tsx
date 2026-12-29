@@ -110,7 +110,9 @@ function groupSteps(steps: Activity[], chat: boolean): Group[] {
     // error blob. Consecutive identical failures dedupe into one row with a count.
     const llmErr = s.metadata?.llm_error;
     const llmCardKind =
-      s.kind === "llm_switch" || s.kind === "llm_failover" ? true : s.is_error === true && (s.kind === "result" || s.kind === "text");
+      s.kind === "llm_switch" || s.kind === "llm_failover"
+        ? true
+        : s.is_error === true && (s.kind === "result" || s.kind === "text");
     if (llmErr && llmCardKind) {
       const last = out[out.length - 1];
       if (last && last.type === "llm_error" && sameLLMError(last.step, s)) {
@@ -259,8 +261,17 @@ function parseLegacyInterruption(summary: string, detail: string): RunInterrupti
     info.cause = "operator_handoff";
     info.summary = t("Paused for operator input");
   }
-  info.will_retry = ["shutdown", "paused_on_reload", "paused_race_guard", "paused_by_user", "work_paused_by_user",
-    "paused_by_orchestrator", "operator_handoff", "work_claim_lost", "chat_paused_with_task"].includes(info.cause ?? "");
+  info.will_retry = [
+    "shutdown",
+    "paused_on_reload",
+    "paused_race_guard",
+    "paused_by_user",
+    "work_paused_by_user",
+    "paused_by_orchestrator",
+    "operator_handoff",
+    "work_claim_lost",
+    "chat_paused_with_task",
+  ].includes(info.cause ?? "");
   const errB = bullet("Underlying error");
   if (errB) {
     const em = /`([^`]*)`/.exec(errB);
@@ -274,7 +285,7 @@ function parseLegacyInterruption(summary: string, detail: string): RunInterrupti
     // Go Duration.String() shapes: "46.6s", "1m30s", "1h2m3s".
     const dm = /(?:(\d+)h)?(?:(\d+)m)?([\d.]+)s/.exec(durB);
     if (dm) {
-      info.duration_s = (parseInt(dm[1] ?? "0", 10) * 3600) + (parseInt(dm[2] ?? "0", 10) * 60) + parseFloat(dm[3]);
+      info.duration_s = parseInt(dm[1] ?? "0", 10) * 3600 + parseInt(dm[2] ?? "0", 10) * 60 + parseFloat(dm[3]);
     }
   }
   const tokB = bullet("Total tokens");
@@ -283,7 +294,12 @@ function parseLegacyInterruption(summary: string, detail: string): RunInterrupti
       const m = new RegExp(`${k} (\\d+)`).exec(tokB);
       return m ? parseInt(m[1], 10) : 0;
     };
-    info.tokens = { input: num("input"), output: num("output"), cache_read: num("cache read"), cache_write: num("cache write") };
+    info.tokens = {
+      input: num("input"),
+      output: num("output"),
+      cache_read: num("cache read"),
+      cache_write: num("cache write"),
+    };
   }
   const toolB = bullet("Tool in flight at interruption") ?? bullet("Last tool before interruption");
   if (toolB) {
@@ -291,9 +307,12 @@ function parseLegacyInterruption(summary: string, detail: string): RunInterrupti
     if (lm) info.last_tool = { name: lm[1], status: /no result returned/.test(toolB) ? "in_flight" : "completed" };
   }
   if (info.stage === undefined) {
-    info.stage = info.terminal_state === "aborted_tools" ? "tool_execution"
-      : info.terminal_state === "aborted_model" || info.terminal_state === "aborted_streaming" ? "model_output"
-      : "unknown";
+    info.stage =
+      info.terminal_state === "aborted_tools"
+        ? "tool_execution"
+        : info.terminal_state === "aborted_model" || info.terminal_state === "aborted_streaming"
+          ? "model_output"
+          : "unknown";
   }
   return info;
 }
@@ -560,7 +579,13 @@ function LLMErrorCard({ step, count }: { step: Activity; count: number }) {
   const reset = info.reset_at ? new Date(info.reset_at) : null;
   const resetLabel =
     reset && !Number.isNaN(reset.getTime())
-      ? reset.toLocaleString(intlLocale, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
+      ? reset.toLocaleString(intlLocale, {
+          month: "short",
+          day: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: false,
+        })
       : info.reset_at;
   return (
     <div className={"my-2 rounded-lg border p-3 text-xs " + tone}>
@@ -699,12 +724,17 @@ function OperatorPromptCard({
             <span className="font-medium text-sky-700 dark:text-sky-400">{t("Operator input requested")}</span>
             {step.intent_id && <span className="text-muted-foreground">#{step.intent_id}</span>}
             {answered && (
-              <Badge variant="secondary" className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400">
+              <Badge
+                variant="secondary"
+                className="bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-400"
+              >
                 {t("Replied")}
               </Badge>
             )}
           </div>
-          <p className="whitespace-pre-wrap break-words">{question}</p>
+          <div className="break-words">
+            <Markdown text={question} />
+          </div>
           {attachments.length > 0 && (
             <div className="flex flex-wrap gap-1.5">
               {attachments.map((a) => (
@@ -731,13 +761,24 @@ function OperatorPromptCard({
               <Textarea
                 value={text}
                 onChange={(e) => setText(e.target.value)}
-                placeholder={t("Reply to the agent — answer, instructions, credentials, or a rejection reason (optional)")}
+                placeholder={t(
+                  "Reply to the agent — answer, instructions, credentials, or a rejection reason (optional)",
+                )}
                 rows={2}
                 className="text-xs"
               />
               <div className="flex flex-wrap gap-1.5">
-                <Button size="sm" className="h-7 px-2.5 text-xs" disabled={!!sending || !taskId} onClick={() => void respond("accept")}>
-                  {sending === "accept" ? <Loader2 className="h-3 w-3 animate-spin" /> : <CheckIcon className="h-3 w-3" />}
+                <Button
+                  size="sm"
+                  className="h-7 px-2.5 text-xs"
+                  disabled={!!sending || !taskId}
+                  onClick={() => void respond("accept")}
+                >
+                  {sending === "accept" ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <CheckIcon className="h-3 w-3" />
+                  )}
                   {t("Accept")}
                 </Button>
                 <Button
@@ -761,7 +802,9 @@ function OperatorPromptCard({
                   {t("Decline")}
                 </Button>
               </div>
-              {!taskId && <p className="text-muted-foreground">{t("Replies are only available inside a task session.")}</p>}
+              {!taskId && (
+                <p className="text-muted-foreground">{t("Replies are only available inside a task session.")}</p>
+              )}
             </div>
           )}
         </div>
@@ -777,12 +820,20 @@ function runInterruptionTone(info: RunInterruptionInfo): { tone: string; badge: 
   const cause = info.cause ?? "";
   const fatal =
     info.terminal_state === "error" ||
-    cause === "worker_error" || cause === "other" || cause === "canceled_no_cause" ||
-    cause === "task_deleted" || cause === "blocking_limit" || cause === "prompt_too_long";
+    cause === "worker_error" ||
+    cause === "other" ||
+    cause === "canceled_no_cause" ||
+    cause === "task_deleted" ||
+    cause === "blocking_limit" ||
+    cause === "prompt_too_long";
   const warn =
     !fatal &&
-    (info.terminal_state === "timeout" || info.terminal_state === "max_turns" ||
-      cause === "task_timeout" || cause === "run_hard_timeout" || cause === "deadline_exceeded" || cause === "turn_cap");
+    (info.terminal_state === "timeout" ||
+      info.terminal_state === "max_turns" ||
+      cause === "task_timeout" ||
+      cause === "run_hard_timeout" ||
+      cause === "deadline_exceeded" ||
+      cause === "turn_cap");
   if (fatal) {
     return {
       tone: "border-red-400/50 bg-red-50/40 dark:bg-red-950/15",
@@ -843,7 +894,15 @@ function fmtDurationS(s: number): string {
 // or the legacy "(run interrupted: ...)" markdown for older rows) as a compact
 // status card: cause badge, one-line summary, duration/turns/auto-resume chips,
 // and a collapsed Details view with the full structured payload.
-function RunInterruptionCard({ step, count, getDetail }: { step: Activity; count: number; getDetail: (seq: number) => Promise<string> }) {
+function RunInterruptionCard({
+  step,
+  count,
+  getDetail,
+}: {
+  step: Activity;
+  count: number;
+  getDetail: (seq: number) => Promise<string>;
+}) {
   const metaInfo = step.metadata?.run_interruption;
   // undefined = still fetching legacy detail, null = unparseable (show raw).
   const [legacy, setLegacy] = React.useState<RunInterruptionInfo | null | undefined>(metaInfo ? null : undefined);
@@ -867,11 +926,20 @@ function RunInterruptionCard({ step, count, getDetail }: { step: Activity; count
     };
   }, [step.seq, step.summary, getDetail, metaInfo]);
 
-  const info = metaInfo ?? (legacy === undefined ? undefined : legacy ?? undefined);
+  const info = metaInfo ?? (legacy === undefined ? undefined : (legacy ?? undefined));
   const parseFailed = !metaInfo && legacy === null;
-  const { tone, badge, icon } = info ? runInterruptionTone(info) : { tone: "border-slate-400/50 bg-slate-50/40 dark:bg-slate-900/30", badge: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300", icon: "text-slate-500" };
+  const { tone, badge, icon } = info
+    ? runInterruptionTone(info)
+    : {
+        tone: "border-slate-400/50 bg-slate-50/40 dark:bg-slate-900/30",
+        badge: "bg-slate-200 text-slate-700 dark:bg-slate-800 dark:text-slate-300",
+        icon: "text-slate-500",
+      };
   const causeLabel = info
-    ? runInterruptionCauseLabel[info.cause ?? ""] ?? runInterruptionCauseLabel[info.terminal_state] ?? info.cause ?? info.terminal_state
+    ? (runInterruptionCauseLabel[info.cause ?? ""] ??
+      runInterruptionCauseLabel[info.terminal_state] ??
+      info.cause ??
+      info.terminal_state)
     : t("Interrupted");
   const summary = info?.summary ?? step.summary;
 
@@ -887,7 +955,9 @@ function RunInterruptionCard({ step, count, getDetail }: { step: Activity; count
               </Badge>
               {count > 1 && <Badge variant="outline">×{count}</Badge>}
               {info?.stage && info.stage !== "unknown" && (
-                <span className="text-muted-foreground">{t(info.stage === "tool_execution" ? "tool execution" : "model output")}</span>
+                <span className="text-muted-foreground">
+                  {t(info.stage === "tool_execution" ? "tool execution" : "model output")}
+                </span>
               )}
             </div>
             <p className="break-words">{summary}</p>
@@ -899,7 +969,11 @@ function RunInterruptionCard({ step, count, getDetail }: { step: Activity; count
                     {fmtDurationS(info.duration_s)}
                   </span>
                 )}
-                {info.turns != null && info.turns > 0 && <span>{info.turns} {info.turns === 1 ? t("turn") : t("turns")}</span>}
+                {info.turns != null && info.turns > 0 && (
+                  <span>
+                    {info.turns} {info.turns === 1 ? t("turn") : t("turns")}
+                  </span>
+                )}
                 {info.will_retry && (
                   <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
                     <RefreshCw className="h-3 w-3" />
@@ -927,20 +1001,44 @@ function RunInterruptionCard({ step, count, getDetail }: { step: Activity; count
             </CollapsibleTrigger>
             <CollapsibleContent>
               <dl className="mt-1 space-y-1 rounded bg-muted/60 p-2 font-mono text-[11px] leading-relaxed">
-                <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">terminal_state</dt><dd className="break-all">{info.terminal_state}</dd></div>
-                {info.cause && <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">cause</dt><dd className="break-all">{info.cause}</dd></div>}
-                {info.stage && info.stage !== "unknown" && <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">stage</dt><dd>{info.stage}</dd></div>}
+                <div className="flex gap-2">
+                  <dt className="w-28 shrink-0 text-muted-foreground">terminal_state</dt>
+                  <dd className="break-all">{info.terminal_state}</dd>
+                </div>
+                {info.cause && (
+                  <div className="flex gap-2">
+                    <dt className="w-28 shrink-0 text-muted-foreground">cause</dt>
+                    <dd className="break-all">{info.cause}</dd>
+                  </div>
+                )}
+                {info.stage && info.stage !== "unknown" && (
+                  <div className="flex gap-2">
+                    <dt className="w-28 shrink-0 text-muted-foreground">stage</dt>
+                    <dd>{info.stage}</dd>
+                  </div>
+                )}
                 {info.tokens && (
                   <div className="flex gap-2">
                     <dt className="w-28 shrink-0 text-muted-foreground">tokens</dt>
-                    <dd>in {info.tokens.input} / out {info.tokens.output} / cache r {info.tokens.cache_read} / cache w {info.tokens.cache_write}</dd>
+                    <dd>
+                      in {info.tokens.input} / out {info.tokens.output} / cache r {info.tokens.cache_read} / cache w{" "}
+                      {info.tokens.cache_write}
+                    </dd>
                   </div>
                 )}
                 {info.last_tool && (
-                  <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">last_tool</dt><dd className="break-all">{info.last_tool.name} ({info.last_tool.status})</dd></div>
+                  <div className="flex gap-2">
+                    <dt className="w-28 shrink-0 text-muted-foreground">last_tool</dt>
+                    <dd className="break-all">
+                      {info.last_tool.name} ({info.last_tool.status})
+                    </dd>
+                  </div>
                 )}
                 {info.underlying_error && (
-                  <div className="flex gap-2"><dt className="w-28 shrink-0 text-muted-foreground">underlying_error</dt><dd className="break-all">{info.underlying_error}</dd></div>
+                  <div className="flex gap-2">
+                    <dt className="w-28 shrink-0 text-muted-foreground">underlying_error</dt>
+                    <dd className="break-all">{info.underlying_error}</dd>
+                  </div>
                 )}
               </dl>
             </CollapsibleContent>

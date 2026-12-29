@@ -262,16 +262,38 @@ func (t *ToolSet) checkIntentCapabilities(it intentItem) (warning string, err er
 		}
 	}
 	if len(it.Gains) == 0 {
-		msg := "intent declares no capability gains (shadow capability ledger #613)"
 		if t.capabilityStrictOn() {
 			return "", fmt.Errorf("intent rejected: must declare at least one capability in gains")
 		}
-		slog.Warn("[capability] shadow flag on add_intent", "summary", it.Summary, "reason", msg)
-		if warning == "" {
-			warning = msg
+		if t.capabilityLedgerInUse() {
+			msg := "intent declares no capability gains (shadow capability ledger #613)"
+			slog.Warn("[capability] shadow flag on add_intent", "summary", it.Summary, "reason", msg)
+			if warning == "" {
+				warning = msg
+			}
 		}
 	}
 	return warning, nil
+}
+
+// capabilityLedgerInUse reports whether the task's fact graph holds any
+// capability-ledger nodes. The "no capability gains" shadow warning only
+// carries signal once the ledger exists; on tasks that never record
+// capabilities it fired on nearly every intent and was pure noise.
+func (t *ToolSet) capabilityLedgerInUse() bool {
+	if t == nil || t.ts == nil {
+		return false
+	}
+	nodes, err := t.validationFacts()
+	if err != nil {
+		return false
+	}
+	for _, n := range nodes {
+		if _, ok := isCapabilityNode(n); ok {
+			return true
+		}
+	}
+	return false
 }
 
 func (t *ToolSet) capabilityOverview() (held, required, closed []map[string]any) {

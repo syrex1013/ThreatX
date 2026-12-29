@@ -32,6 +32,9 @@ var noTargetTools = toolSet(
 	"save_task_credential", "list_task_credentials", "ingest_bbot", "ingest_scan_output", "record_coverage",
 	// taxonomy lookup: the input is an id or a keyword, never a connection
 	"knowledge_lookup",
+	// recon_lookup: the domain names a recon query, not a connection — the
+	// tool only ever contacts its fixed provider hosts.
+	"recon_lookup",
 	// cross-task orchestration, findings and retests (server)
 	"list_tasks", "list_llm_profiles", "spawn_task", "pause_task", "get_task_graph", "a2a_send",
 	"list_task_findings", "add_task_hint", "get_task_worker_trace",

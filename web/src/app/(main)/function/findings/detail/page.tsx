@@ -254,7 +254,7 @@ function FindingDetailInner() {
                   <CardTitle className="text-sm">{t("Digest")}</CardTitle>
                 </CardHeader>
                 <CardContent>
-                  <p className="text-sm leading-relaxed whitespace-pre-wrap">{finding.summary || t("(no digest)")}</p>
+                  <Markdown text={finding.summary || t("(no digest)")} />
                 </CardContent>
               </Card>
               <FindingRetestPanel key={id} findingId={id} readOnly={finding.inherited} onCompleted={load} />
@@ -280,7 +280,7 @@ function FindingDetailInner() {
                     <CardTitle className="text-sm">{t("Counterevidence")}</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{finding.counterevidence}</p>
+                    <Markdown text={finding.counterevidence} />
                   </CardContent>
                 </Card>
               )}
@@ -290,7 +290,7 @@ function FindingDetailInner() {
                     <CardTitle className="text-sm">{t("Confidence rationale")}</CardTitle>
                   </CardHeader>
                   <CardContent>
-                    <p className="text-sm leading-relaxed whitespace-pre-wrap">{finding.confidence_rationale}</p>
+                    <Markdown text={finding.confidence_rationale} />
                   </CardContent>
                 </Card>
               )}

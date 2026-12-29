@@ -1,5 +1,6 @@
 "use client";
 
+import { Markdown } from "@/components/markdown";
 import type { Finding, Report } from "@/lib/types";
 
 const NAVY = "#1C2E4A";
@@ -92,7 +93,7 @@ export function ReportView({ report, findings }: { report: Report; findings: Fin
           <h3 className="mt-4 font-semibold" style={{ color: NAVY }}>
             Planning
           </h3>
-          <p className="mt-2 whitespace-pre-wrap text-sm">{report.planning_text.trim()}</p>
+          <Markdown text={report.planning_text.trim()} />
         </>
       ) : null}
       {nonEmpty(report.execution_text) ? (
@@ -100,7 +101,7 @@ export function ReportView({ report, findings }: { report: Report; findings: Fin
           <h3 className="mt-4 font-semibold" style={{ color: NAVY }}>
             Execution
           </h3>
-          <p className="mt-2 whitespace-pre-wrap text-sm">{report.execution_text.trim()}</p>
+          <Markdown text={report.execution_text.trim()} />
         </>
       ) : null}
       {nonEmpty(report.reporting_text) ? (
@@ -108,7 +109,7 @@ export function ReportView({ report, findings }: { report: Report; findings: Fin
           <h3 className="mt-4 font-semibold" style={{ color: NAVY }}>
             Reporting
           </h3>
-          <p className="mt-2 whitespace-pre-wrap text-sm">{report.reporting_text.trim()}</p>
+          <Markdown text={report.reporting_text.trim()} />
         </>
       ) : null}
 
@@ -221,7 +222,7 @@ export function ReportView({ report, findings }: { report: Report; findings: Fin
                     <strong>Exploitation conditions</strong>
                   </td>
                   <td className={tdClass} colSpan={5}>
-                    {f.exploitation_conditions}
+                    <Markdown text={f.exploitation_conditions ?? ""} />
                   </td>
                 </tr>
               ) : null}
@@ -231,7 +232,7 @@ export function ReportView({ report, findings }: { report: Report; findings: Fin
                     <strong>Exploitation results</strong>
                   </td>
                   <td className={tdClass} colSpan={5}>
-                    {f.exploitation_results}
+                    <Markdown text={f.exploitation_results ?? ""} />
                   </td>
                 </tr>
               ) : null}
@@ -241,7 +242,7 @@ export function ReportView({ report, findings }: { report: Report; findings: Fin
                     <strong>References</strong>
                   </td>
                   <td className={tdClass} colSpan={5}>
-                    {f.refs}
+                    <Markdown text={f.refs ?? ""} />
                   </td>
                 </tr>
               ) : null}
@@ -251,7 +252,7 @@ export function ReportView({ report, findings }: { report: Report; findings: Fin
                     <strong>Remediation</strong>
                   </td>
                   <td className={tdClass} colSpan={5}>
-                    {f.remediation}
+                    <Markdown text={f.remediation ?? ""} />
                   </td>
                 </tr>
               ) : null}
@@ -260,13 +261,13 @@ export function ReportView({ report, findings }: { report: Report; findings: Fin
           {nonEmpty(f.summary) ? (
             <>
               <p className="mt-3 text-sm font-semibold">Vulnerability description:</p>
-              <p className="mt-1 whitespace-pre-wrap text-sm">{f.summary.trim()}</p>
+              <Markdown text={f.summary.trim()} />
             </>
           ) : null}
           {nonEmpty(f.report) || nonEmpty(f.evidence) ? (
             <>
               <p className="mt-3 text-sm font-semibold">Test case:</p>
-              <p className="mt-1 whitespace-pre-wrap text-sm">{(f.report ?? "").trim() || (f.evidence ?? "").trim()}</p>
+              <Markdown text={(f.report ?? "").trim() || (f.evidence ?? "").trim()} />
             </>
           ) : null}
         </div>

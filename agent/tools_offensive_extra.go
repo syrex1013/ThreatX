@@ -34,7 +34,7 @@ var (
 // VulnDB, protocols, specialized surfaces, SAST audit and retest recording.
 func (t *ToolSet) OffensiveExtraTools() []actool.CoreTool {
 	return []actool.CoreTool{
-		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.apkTool(), t.wechatTool(),
+		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.reconLookupTool(), t.apkTool(), t.wechatTool(),
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
 		t.retestRecordTool(), t.egressPlanTool(),
 	}
