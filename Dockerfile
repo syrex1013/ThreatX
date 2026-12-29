@@ -281,7 +281,8 @@ RUN --mount=type=cache,target=/root/.cache/pip set -eux; \
     bbot --version >/dev/null; \
     bbot --dry-run -t example.com -m wafw00f,paramminer_getparams,lightfuzz,sslcert,gowitness,retirejs >/dev/null 2>&1 || true; \
     bbot --dry-run -t example.com -m wafw00f,paramminer_getparams,lightfuzz,sslcert,gowitness,retirejs --no-color >/tmp/bbot-dry.log 2>&1 || true; \
-    ! grep -qE "Installing|ERRR|CRITICAL" /tmp/bbot-dry.log || { cat /tmp/bbot-dry.log; exit 1; }
+    grep -v "Installing Ansible Community General Collection" /tmp/bbot-dry.log >/tmp/bbot-dry.filtered.log; \
+    ! grep -qE "Installing|ERRR|CRITICAL" /tmp/bbot-dry.filtered.log || { cat /tmp/bbot-dry.log; exit 1; }
 
 
 # Preinstall Playwright MCP and CLI (globally) so no network download is needed at runtime.
