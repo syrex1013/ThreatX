@@ -195,7 +195,7 @@ RUN set -eux; \
     rm -f /tmp/uv-install.sh; \
     mkdir -p /opt/camoufox-cache; \
     UV_TOOL_BIN_DIR=/usr/local/bin XDG_CACHE_HOME=/opt/camoufox-cache \
-      uv tool install "camoufox-playwright-mcp==${CAMOUFOX_MCP_VERSION}"; \
+      uv tool install --python 3.12 "camoufox-playwright-mcp==${CAMOUFOX_MCP_VERSION}"; \
     XDG_CACHE_HOME=/opt/camoufox-cache camoufox-playwright-mcp install-browser; \
     tool_py="$(uv tool dir)/camoufox-playwright-mcp/bin/python"; \
     XDG_CACHE_HOME=/opt/camoufox-cache "$tool_py" -c \

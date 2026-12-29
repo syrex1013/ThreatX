@@ -13,23 +13,6 @@ commands:
               docker buildx use artex
             fi
 
-  ghcr-login:
-    steps:
-      - run:
-          name: Log in to GitHub Container Registry
-          command: |
-            token="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
-            if [ -z "$token" ]; then
-              echo "GH_TOKEN (or GITHUB_TOKEN) is not set in the CircleCI project environment" >&2
-              exit 1
-            fi
-            repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
-            if [ -z "$repo_slug" ]; then
-              repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
-            fi
-            owner="${repo_slug%%/*}"
-            echo "$token" | docker login ghcr.io -u "${GHCR_USERNAME:-$owner}" --password-stdin
-
 jobs:
   backend:
     docker:
@@ -180,9 +163,10 @@ jobs:
   # ------------------------------------------------------------ release ----
   # Tag-triggered (v*) release pipeline: static frontend, five platform
   # archives, multi-arch Docker images and the GitHub Release with the
-  # CHANGELOG section. Needs GH_TOKEN (contents:write + packages:write) in
-  # the CircleCI project environment; optional GHCR_USERNAME, and for Docker
-  # Hub DOCKERHUB_ENABLED=true plus DOCKERHUB_IMAGE/USERNAME/TOKEN.
+  # CHANGELOG section. Needs GH_TOKEN (contents:write) in the CircleCI project
+  # environment for the release API. Image pushes require at least one of
+  # GHCR_TOKEN (packages:write, optional GHCR_USERNAME) or DOCKERHUB_ENABLED=true
+  # with DOCKERHUB_IMAGE/USERNAME/TOKEN.
   release-frontend:
     docker:
       - image: cimg/node:22.23.4
@@ -266,25 +250,51 @@ jobs:
     steps:
       - checkout
       - setup-buildx
-      - ghcr-login
       - run:
           name: Build and push sandbox image
           command: |
             image="<< parameters.image >>"
             dockerfile="<< parameters.dockerfile >>"
-            repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            repo_slug="${GITHUB_REPOSITORY:-}"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            fi
             if [ -z "$repo_slug" ]; then
               repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
             fi
             repo="$(printf '%s' "$repo_slug" | tr '[:upper:]' '[:lower:]')"
             version="${CIRCLE_TAG#v}"
-            image_ref="ghcr.io/${repo}-${image}"
+            tags=()
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USERNAME:-${repo_slug%%/*}}" --password-stdin
+              image_ref="ghcr.io/${repo}-${image}"
+              tags+=(
+                --tag "${image_ref}:${CIRCLE_TAG}"
+                --tag "${image_ref}:${version}"
+                --tag "${image_ref}:latest"
+              )
+            fi
+            if [ "${DOCKERHUB_ENABLED:-}" = "true" ]; then
+              if [ -z "${DOCKERHUB_IMAGE:-}" ] || [ -z "${DOCKERHUB_USERNAME:-}" ] || [ -z "${DOCKERHUB_TOKEN:-}" ]; then
+                echo "DOCKERHUB_ENABLED=true requires DOCKERHUB_IMAGE, DOCKERHUB_USERNAME and DOCKERHUB_TOKEN" >&2
+                exit 1
+              fi
+              echo "$DOCKERHUB_TOKEN" | docker login -u "$DOCKERHUB_USERNAME" --password-stdin
+              image_ref="${DOCKERHUB_IMAGE}-${image}"
+              tags+=(
+                --tag "${image_ref}:${CIRCLE_TAG}"
+                --tag "${image_ref}:${version}"
+                --tag "${image_ref}:latest"
+              )
+            fi
+            if [ "${#tags[@]}" -eq 0 ]; then
+              echo "no image registry configured: set GHCR_TOKEN or DOCKERHUB_ENABLED=true with credentials" >&2
+              exit 1
+            fi
             docker buildx build \
               --platform linux/amd64,linux/arm64 \
               --file "$dockerfile" \
-              --tag "${image_ref}:${CIRCLE_TAG}" \
-              --tag "${image_ref}:${version}" \
-              --tag "${image_ref}:latest" \
+              "${tags[@]}" \
               --build-arg "ARTEX_VERSION=${CIRCLE_TAG}" \
               --build-arg "ARTEX_REVISION=${CIRCLE_SHA1}" \
               --provenance=true \
@@ -298,22 +308,28 @@ jobs:
     steps:
       - checkout
       - setup-buildx
-      - ghcr-login
       - run:
           name: Build and push main image
           command: |
-            repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            repo_slug="${GITHUB_REPOSITORY:-}"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            fi
             if [ -z "$repo_slug" ]; then
               repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
             fi
             repo="$(printf '%s' "$repo_slug" | tr '[:upper:]' '[:lower:]')"
             version="${CIRCLE_TAG#v}"
-            image_ref="ghcr.io/${repo}"
-            tags=(
-              --tag "${image_ref}:${CIRCLE_TAG}"
-              --tag "${image_ref}:${version}"
-              --tag "${image_ref}:latest"
-            )
+            tags=()
+            if [ -n "${GHCR_TOKEN:-}" ]; then
+              printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "${GHCR_USERNAME:-${repo_slug%%/*}}" --password-stdin
+              image_ref="ghcr.io/${repo}"
+              tags+=(
+                --tag "${image_ref}:${CIRCLE_TAG}"
+                --tag "${image_ref}:${version}"
+                --tag "${image_ref}:latest"
+              )
+            fi
             if [ "${DOCKERHUB_ENABLED:-}" = "true" ]; then
               if [ -z "${DOCKERHUB_IMAGE:-}" ] || [ -z "${DOCKERHUB_USERNAME:-}" ] || [ -z "${DOCKERHUB_TOKEN:-}" ]; then
                 echo "DOCKERHUB_ENABLED=true requires DOCKERHUB_IMAGE, DOCKERHUB_USERNAME and DOCKERHUB_TOKEN" >&2
@@ -325,6 +341,10 @@ jobs:
                 --tag "${DOCKERHUB_IMAGE}:${version}"
                 --tag "${DOCKERHUB_IMAGE}:latest"
               )
+            fi
+            if [ "${#tags[@]}" -eq 0 ]; then
+              echo "no image registry configured: set GHCR_TOKEN or DOCKERHUB_ENABLED=true with credentials" >&2
+              exit 1
             fi
             docker buildx build \
               --platform linux/amd64,linux/arm64 \
@@ -390,7 +410,10 @@ jobs:
               exit 1
             fi
             version="${CIRCLE_TAG#v}"
-            repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            repo_slug="${GITHUB_REPOSITORY:-}"
+            if [ -z "$repo_slug" ]; then
+              repo_slug="$(printf '%s' "${CIRCLE_REPOSITORY_URL:-}" | sed -E 's#^(git@|https?://)(www\.)?github\.com[:/]##; s#\.git$##')"
+            fi
             if [ -z "$repo_slug" ]; then
               repo_slug="${CIRCLE_PROJECT_USERNAME}/${CIRCLE_PROJECT_REPONAME}"
             fi
