@@ -2,6 +2,25 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [0.11.0] - 2026-12-29
+
+### Added
+
+- **Agent status legend in task sessions.** The task Sessions sidebar now renders a compact legend describing every agent/worker status icon (Running, Open, Paused, Completed, Budget exhausted, Error, Stopped) with per-icon hover tooltips and the meaning of the Live badge, translated for English, Polish, Turkish, Vietnamese and Simplified Chinese.
+- **LLM stall guards.** Streaming LLM attempts that stop emitting events are cancelled and treated as retryable failures (default 120s idle window), and non-streaming requests have a per-attempt timeout (default 300s), so a stuck provider can no longer pin a planner or worker slot. Configurable with `ARTEX_LLM_STREAM_IDLE_SECONDS` and `ARTEX_LLM_REQUEST_TIMEOUT_SECONDS`.
+
+### Changed
+
+- **Faster intent dispatch and worker execution.** Workers claim the next ready intent atomically in one `FOR UPDATE SKIP LOCKED` statement, wake immediately when the planner adds intents, cache their resolved agent pair for 2s, and idle-poll at 500ms; planner debounce dropped from 800ms to 300ms.
+- **Faster planner rounds.** Planning snapshot reuse cuts per-round snapshot queries from three to two, `add_intent` validates a whole batch against one intent/fact read per call, `report_planning_wait` validates prerequisites in a single query, and overview rendering skips the full cold-graph load when nothing is compacted.
+- **Faster task provisioning.** Per-task sandbox containers and egress proxies are pre-warmed when a task starts, recently verified containers skip per-Bash `startContainer` round trips, egress scope refresh is cached briefly, and sandbox Docker/runner calls have bounded timeouts and dial settings.
+- **Scheduler and database cost.** The trigger scheduler skips full finding/tool-call/task scans when no trigger needs them, and migration `0037_perf_indexes.sql` adds hot-path indexes for finding nodes, exploration kind/state/lease lookups, tool-result activity, `findings(node_id)`, live tasks and `llm_records(task_id)`.
+- **Worker count bound.** The per-task worker goroutine count is capped at 32 so a bad setting cannot spawn unbounded concurrent agent runs.
+
+### Fixed
+
+- **Hung agents continue instead of blocking.** The planner now has a run timeout with a hard per-round backstop, workers have a hard wall-clock deadline (run budget plus a 5 minute settlement grace) that settles as exhausted and wakes the planner rather than being misclassified as a planner kill, and Docker container ensure/inspect calls are bounded so a hung daemon cannot freeze a worker slot.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added
