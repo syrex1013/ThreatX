@@ -36,7 +36,7 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 # Keep unrelated files out of the compile cache. Include the non-UI go:embed inputs.
-COPY --parents build.sh **/*.go audit/rules/*.yaml db/schema.sql db/migrations/*.sql \
+COPY --parents build.sh **/*.go agent/cl100k_base.tiktoken audit/rules/*.yaml db/schema.sql db/migrations/*.sql \
     knowledge/data/*.json vulndb/data/*.json ./
 # Reuse the frontend built above; build.sh skips its own frontend step.
 COPY --from=web /src/web/out ./server/webui/dist
