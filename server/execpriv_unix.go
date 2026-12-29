@@ -739,11 +739,15 @@ func enterExecutor(uid, gid int) error {
 		return fmt.Errorf("no_new_privs must be set before the executor identity is applied: %w", err)
 	}
 	if os.Getuid() != uid || os.Getgid() != gid {
+		cache := keptExecCache()
 		if err := sealExecutorEnv(); err != nil {
 			return err
 		}
 		for _, kv := range execHomeEnv() {
 			k, v, _ := strings.Cut(kv, "=")
+			if k == "XDG_CACHE_HOME" && cache != "" {
+				v = cache
+			}
 			if err := os.Setenv(k, v); err != nil {
 				return err
 			}

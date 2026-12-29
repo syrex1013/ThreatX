@@ -33,7 +33,7 @@ const browserSnapshotFileNote = "\nPlaywright snapshot and console results may r
 // hostTools, if set, returns runtime host tools (currently the traffic tools when
 // capture is on) to add to EVERY agent's base list — the DB tools table then
 // filters them per-agent binding. Empty/nil → no host tools this run (capture off).
-func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.CoreTool, map[string][]string), priv ExecPrivilege, browser *sharedBrowser) {
+func wireAgentAugment(pg *db.DB, skillDir, dataDir string, hostTools func() ([]actool.CoreTool, map[string][]string), priv ExecPrivilege, browser *sharedBrowser) {
 	agent.SetToolAugment(func(ctx context.Context, agentKey string) ([]actool.CoreTool, agent.DeferredInfo, func()) {
 		// The run's identity for the shared browser's lease & profile isolation (sharedbrowser_guard.go).
 		browserRunInfo := agent.RunInfoFrom(ctx)
@@ -102,8 +102,18 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 				}
 				// The browser MCP drives the shared browser the operator can watch and
 				// take over, instead of a private headless one (sharedbrowser.go).
-				dial, shared := m, false
-				if browser != nil && isSharedBrowserMCP(m) {
+				// With the camoufox backend the stock row is re-pointed at
+				// camoufox-playwright-mcp, which launches its own anti-detect
+				// Firefox per run (browserbackend.go).
+				dial, shared, gateOnly := m, false, false
+				if cf := camoufoxMCPRow(m, dataDir); cf != nil {
+					if agent.SandboxRequired() && !sharedBrowserAllowedInSandbox(ctx, m) {
+						logExecOnce("[sandbox] skipping camoufox browser MCP %q (ARTEX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
+						continue
+					}
+					dial = cf
+					gateOnly = true
+				} else if browser != nil && isSharedBrowserMCP(m) {
 					if agent.SandboxRequired() && !sharedBrowserAllowedInSandbox(ctx, m) {
 						logExecOnce("[sandbox] skipping direct-network shared browser MCP %q (ARTEX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
 						continue
@@ -147,6 +157,10 @@ func wireAgentAugment(pg *db.DB, skillDir string, hostTools func() ([]actool.Cor
 					if shared {
 						desc += sharedBrowserToolNote
 						tool = &sharedBrowserTool{CoreTool: t, b: browser, holder: browserHolder, label: browserLabel}
+					} else if gateOnly {
+						// Camoufox runs its own browser, not the shared one, but its tool
+						// calls still need the sandbox navigation URL gate.
+						tool = &sharedBrowserTool{CoreTool: t}
 					}
 					extra = append(extra, agent.DecorateTool(tool, desc, nil))
 					allNames = append(allNames, t.Name())

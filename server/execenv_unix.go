@@ -24,7 +24,8 @@ import (
 // path and locale, the temp directory, the non-interactive defaults Norma sets, the
 // proxy and CA trust variables the agents pass to their shells (agent.proxyEnv),
 // the browser location of the image (Dockerfile), and the shim's own non-secret
-// variables. HOME and XDG_CACHE_HOME are replaced by the executor's home.
+// variables. HOME and XDG_CACHE_HOME are replaced by the executor's home, unless
+// an MCP row explicitly sets XDG_CACHE_HOME (keptExecCache).
 var executorEnvNames = nameSet(
 	"PATH", "HOME", "XDG_CACHE_HOME",
 	"LANG", "LANGUAGE", "TERM", "TZ", "TMPDIR",
@@ -93,6 +94,19 @@ func sealExecutorEnv() error {
 		}
 	}
 	return nil
+}
+
+// keptExecCache returns the XDG_CACHE_HOME an MCP row configured explicitly
+// (named in ARTEX_EXEC_KEEP), or "". The drop shim keeps it instead of pointing
+// XDG_CACHE_HOME at the executor home, so a baked shared cache such as the
+// Camoufox browser (ARTEX_CAMOUFOX_CACHE) stays reachable.
+func keptExecCache() string {
+	for _, n := range strings.Split(os.Getenv(envExecKeep), ",") {
+		if strings.TrimSpace(n) == "XDG_CACHE_HOME" {
+			return os.Getenv("XDG_CACHE_HOME")
+		}
+	}
+	return ""
 }
 
 // agentProcessEnv is the base environment of a custom tool: the allowlist when it

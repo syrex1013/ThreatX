@@ -128,6 +128,7 @@ func sanitizeProfileScope(in string) string {
 
 // sharedBrowserTool wraps one browser MCP tool with the shared-browser gate:
 // operator control, the one-run-at-a-time lease, and the CAPTCHA handoff.
+// With b nil it only enforces the sandbox navigation URL gate (camoufox tools).
 type sharedBrowserTool struct {
 	actool.CoreTool
 	b      *sharedBrowser

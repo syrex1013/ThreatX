@@ -296,11 +296,37 @@ RUN --mount=type=cache,target=/root/.npm \
     npm install -g "@playwright/mcp@${PLAYWRIGHT_MCP_VERSION}" "@playwright/cli@${PLAYWRIGHT_CLI_VERSION}" "playwright@${PLAYWRIGHT_VERSION}" \
     && playwright-cli --help \
     && playwright install --with-deps chromium \
+    && playwright install-deps firefox \
     && "$(npm root -g)/@playwright/mcp/node_modules/.bin/playwright-core" install chromium
 # Agent processes run as the executor with HOME and XDG_CACHE_HOME in the data
 # directory (server/execpriv_unix.go); the browsers installed above stay in root's
 # cache, which /root's 0711 lets the executor reach.
 ENV PLAYWRIGHT_BROWSERS_PATH=/root/.cache/ms-playwright
+# Camoufox anti-detect browser backend (server/browserbackend.go): the stock
+# browser MCP row is re-pointed at camoufox-playwright-mcp at dial time, which
+# launches Camoufox — a Firefox build with C++-level fingerprint spoofing —
+# with geoip/humanize/disable_coop enabled via a generated config.
+# uv provides an isolated tool env and a managed CPython (the package needs
+# >=3.12; bookworm ships 3.11). The browser binary is fetched at build time
+# into a shared cache the executor uid can read via ARTEX_CAMOUFOX_CACHE.
+ARG UV_VERSION=0.14.0
+ARG CAMOUFOX_MCP_VERSION=0.1.6
+ARG CAMOUFOX_CACHE=/opt/camoufox-cache
+RUN set -eux; \
+    curl -fsSL "https://astral.sh/uv/${UV_VERSION}/install.sh" -o /tmp/uv-install.sh; \
+    env UV_INSTALL_DIR=/usr/local/bin sh /tmp/uv-install.sh; \
+    rm -f /tmp/uv-install.sh; \
+    mkdir -p "${CAMOUFOX_CACHE}"; \
+    UV_TOOL_BIN_DIR=/usr/local/bin XDG_CACHE_HOME="${CAMOUFOX_CACHE}" \
+      uv tool install "camoufox-playwright-mcp==${CAMOUFOX_MCP_VERSION}"; \
+    XDG_CACHE_HOME="${CAMOUFOX_CACHE}" camoufox-playwright-mcp install-browser; \
+    tool_py="$(uv tool dir)/camoufox-playwright-mcp/bin/python"; \
+    XDG_CACHE_HOME="${CAMOUFOX_CACHE}" "$tool_py" -c \
+      'from camoucore.geolocation import download_mmdb; download_mmdb()'; \
+    chmod -R a+rX /root/.local; \
+    chmod -R a+rwX "${CAMOUFOX_CACHE}"; \
+    camoufox-playwright-mcp --version
+ENV ARTEX_CAMOUFOX_CACHE=${CAMOUFOX_CACHE}
 WORKDIR /app
 # A passwd and group entry for the agent executor (the default -exec-uid and
 # -exec-gid, 10001). Agent processes and stdio MCP servers run as that uid, and

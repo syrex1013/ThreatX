@@ -52,6 +52,18 @@ func TestWithExecKeep(t *testing.T) {
 	}
 }
 
+func TestKeptExecCache(t *testing.T) {
+	t.Setenv(envExecKeep, "MCP_TOKEN,XDG_CACHE_HOME")
+	t.Setenv("XDG_CACHE_HOME", "/opt/camoufox-cache")
+	if got := keptExecCache(); got != "/opt/camoufox-cache" {
+		t.Fatalf("keptExecCache = %q", got)
+	}
+	t.Setenv(envExecKeep, "MCP_TOKEN")
+	if got := keptExecCache(); got != "" {
+		t.Fatalf("unconfigured cache = %q", got)
+	}
+}
+
 // agentProcessEnv filters only for an executor.
 func TestAgentProcessEnv(t *testing.T) {
 	t.Setenv("ARTEX_ISOLATION_CANARY", "canary")
