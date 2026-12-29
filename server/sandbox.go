@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Autumn-27/artex/agent"
@@ -183,6 +184,10 @@ func loadTaskSandboxScope(pg *db.DB, tid int64) (domains, cidrs []string) {
 	return domains, cidrs
 }
 
+// sandboxScopeRefreshTTL bounds how stale the per-task egress scope may be when
+// refreshed for consecutive tool calls. Scope edits still apply within seconds.
+const sandboxScopeRefreshTTL = 2 * time.Second
+
 func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo {
 	info := agent.SandboxRunInfo{
 		TaskID:  taskID,
@@ -198,8 +203,19 @@ func taskSandboxRunInfo(pg *db.DB, dataDir, taskID string) agent.SandboxRunInfo 
 	info.ScopeDomains, info.ScopeCIDRs = loadTaskSandboxScope(pg, tid)
 	// Live refresh: scope edits made while a task is running must reach the
 	// runner's egress proxy and in-process sandbox policy without a task restart.
+	// Cached briefly because this runs on every Bash tool call while one exec
+	// can issue many commands back to back.
+	var scopeMu sync.Mutex
+	var cachedDomains, cachedCIDRs []string
+	var cachedAt time.Time
 	info.RefreshScope = func() ([]string, []string, error) {
+		scopeMu.Lock()
+		defer scopeMu.Unlock()
+		if !cachedAt.IsZero() && time.Since(cachedAt) < sandboxScopeRefreshTTL {
+			return cachedDomains, cachedCIDRs, nil
+		}
 		d, c := loadTaskSandboxScope(pg, tid)
+		cachedDomains, cachedCIDRs, cachedAt = d, c, time.Now()
 		return d, c, nil
 	}
 	return info

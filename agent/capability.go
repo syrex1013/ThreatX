@@ -242,7 +242,7 @@ func (t *ToolSet) recordCapability() actool.CoreTool {
 func (t *ToolSet) checkIntentCapabilities(it intentItem) (warning string, err error) {
 	// Reject/flag assuming a closed capability.
 	if t.ts != nil && len(it.Consumes) > 0 {
-		nodes, _ := t.ts.ListByKind(db.KindFact, 500)
+		nodes, _ := t.validationFacts()
 		closedByID := map[int64]capabilityPayload{}
 		for _, n := range nodes {
 			if p, ok := isCapabilityNode(n); ok && p.Status == "closed" {

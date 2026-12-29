@@ -3043,5 +3043,14 @@
   "Master switch on Â· can be enabled per agent config": "Master switch on Â· can be enabled per agent config",
   "Inject into planner Â· On": "Inject into planner Â· On",
   "Inject into planner Â· Off": "Inject into planner Â· Off",
-  "Work concurrency Â· worker agent count": "Work concurrency Â· worker agent count"
+  "Work concurrency Â· worker agent count": "Work concurrency Â· worker agent count",
+  "Worker is executing this intent right now": "Worker 正在执行该意图",
+  "Intent is queued and waiting for a free worker": "意图已排队，等待空闲 Worker",
+  "Intent is paused and will resume from its transcript": "意图已暂停，将从对话记录继续",
+  "Intent finished and wrote its results back": "意图已完成并写回结果",
+  "Intent hit its turn or time budget; partial results written back": "意图达到回合或时间预算；已写回部分结果",
+  "Intent failed with a tool or model error": "意图因工具或模型错误而失败",
+  "Intent was stopped by the planner or operator": "意图已被规划器或操作员停止",
+  "Agent status legend": "Agent 状态图例",
+  "Live badge means activity in the last 15s": "Live 标记表示最近 15 秒内有活动"
 }

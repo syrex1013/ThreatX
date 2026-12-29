@@ -189,6 +189,30 @@ ORDER BY n.id`, lastID)
 	return out, rows.Err()
 }
 
+// MaxFindingNodeID returns the highest finding node id across all explorations
+// (0 when none). Used to advance the scheduler watermark cheaply when no
+// on_finding trigger is enabled.
+func (d *DB) MaxFindingNodeID() (int64, error) {
+	var id int64
+	err := d.QueryRow(`SELECT COALESCE(MAX(id),0) FROM exploration_nodes WHERE kind='finding'`).Scan(&id)
+	return id, err
+}
+
+// MaxToolCallActivityID returns the highest tool_result activity id across all
+// explorations (0 when none).
+func (d *DB) MaxToolCallActivityID() (int64, error) {
+	var id int64
+	err := d.QueryRow(`SELECT COALESCE(MAX(id),0) FROM activity WHERE kind='tool_result' AND tool <> ''`).Scan(&id)
+	return id, err
+}
+
+// MaxTaskID returns the highest live task id (0 when none).
+func (d *DB) MaxTaskID() (int64, error) {
+	var id int64
+	err := d.QueryRow(`SELECT COALESCE(MAX(id),0) FROM tasks WHERE deleted_at IS NULL`).Scan(&id)
+	return id, err
+}
+
 // TimedOutTasks returns all live tasks in status='timeout', ordered by id. Tasks
 // time out in deadline order, not id order, so the scheduler filters out the
 // ones it already fired for via its persisted fired-set, not an id watermark.

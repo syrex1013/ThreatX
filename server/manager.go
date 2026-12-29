@@ -76,6 +76,7 @@ type Task struct {
 	Guard                *guard.Guard           `json:"-"`
 	TargetGuard          *guard.Guard           `json:"-"` // planner and main-agent hooks: target gate only
 	notify               chan struct{}
+	workNotify           chan struct{}
 	lifecycleMu          sync.RWMutex
 	llmMu                sync.RWMutex
 	// targetGate is the task's opt-in to the approval gate for asset targets.
@@ -402,13 +403,23 @@ func (m *Manager) Workers() int {
 	if err != nil || n <= 0 {
 		return defaultWorkers
 	}
+	if n > maxWorkers {
+		return maxWorkers
+	}
 	return n
 }
+
+// maxWorkers bounds the per-task worker goroutine count so a bad setting cannot
+// spawn an unbounded number of concurrent agent runs.
+const maxWorkers = 32
 
 // SetWorkers persists the concurrent work-agent count. Values <=0 are rejected.
 func (m *Manager) SetWorkers(n int) error {
 	if n <= 0 {
 		return fmt.Errorf("workers must be >0")
+	}
+	if n > maxWorkers {
+		return fmt.Errorf("workers must be <=%d", maxWorkers)
 	}
 	return m.pg.SetSetting(settingWorkers, strconv.Itoa(n))
 }
@@ -1048,7 +1059,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		PlanQuietMode:   pt.PlanQuietMode,
 		CoverageEnabled: pt.CoverageEnabled,
 		FirstRunAt:      unixOrZero(pt.FirstRunAt), DeadlineAt: unixOrZero(pt.DeadlineAt),
-		Store: store, Guard: guard.NewWithInterceptor(ic), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1),
+		Store: store, Guard: guard.NewWithInterceptor(ic), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1), workNotify: make(chan struct{}, 1),
 		interceptor: ic,
 	}
 	t.targetGate.Store(pt.TargetGate)
@@ -2087,6 +2098,18 @@ func (m *Manager) List() []*Task {
 func (t *Task) Notify() {
 	select {
 	case t.notify <- struct{}{}:
+	default:
+	}
+}
+
+// NotifyWorkers wakes idle worker loops as soon as new claimable work exists
+// (a planner add_intent or a reopened/requeued intent). Non-blocking.
+func (t *Task) NotifyWorkers() {
+	if t == nil || t.workNotify == nil {
+		return
+	}
+	select {
+	case t.workNotify <- struct{}{}:
 	default:
 	}
 }

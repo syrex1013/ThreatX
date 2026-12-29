@@ -57,6 +57,7 @@ import { formatBytes, formatDurationMs, formatTokens } from "@/lib/format";
 import { MOCK } from "@/lib/mock/enabled";
 import { setVisibleInterval } from "@/lib/polling";
 import { isBtwCommand } from "@/lib/side-questions";
+import { statusMeta } from "@/lib/status";
 import { taskAssetSourceLabel, taskAssetTypeLabel } from "@/lib/task-assets";
 import type {
   Activity,
@@ -165,6 +166,39 @@ function mergeBySeq(current: Activity[], incoming: Activity[]): Activity[] {
   for (const a of current) bySeq.set(a.seq, a);
   for (const a of incoming) bySeq.set(a.seq, a);
   return [...bySeq.values()].sort((p, q) => p.seq - q.seq);
+}
+
+// Worker status legend shown above the session list: the same icons the agent
+// rows use, with the intent-level labels from status.ts and a one-line meaning.
+const sessionStatusKey: Record<SessionStatus, string> = {
+  running: "running",
+  paused: "paused",
+  pending: "open",
+  done: "done",
+  stopped: "stopped",
+  blocked: "blocked",
+  exhausted: "exhausted",
+  deleted: "deleted",
+};
+
+const WORKER_STATUS_LEGEND: { status: SessionStatus; desc: string }[] = [
+  { status: "running", desc: t("Worker is executing this intent right now") },
+  { status: "pending", desc: t("Intent is queued and waiting for a free worker") },
+  { status: "paused", desc: t("Intent is paused and will resume from its transcript") },
+  { status: "done", desc: t("Intent finished and wrote its results back") },
+  { status: "exhausted", desc: t("Intent hit its turn or time budget; partial results written back") },
+  { status: "blocked", desc: t("Intent failed with a tool or model error") },
+  { status: "stopped", desc: t("Intent was stopped by the planner or operator") },
+];
+
+function sessionStatusLabel(status: SessionStatus): string {
+  return statusMeta("intent", sessionStatusKey[status]).label;
+}
+
+function sessionStatusTitle(status: SessionStatus): string {
+  const desc = WORKER_STATUS_LEGEND.find((item) => item.status === status)?.desc;
+  const label = sessionStatusLabel(status);
+  return desc ? `${label} — ${desc}` : label;
 }
 
 // statusIcon maps a session status to its icon. Worker terminal states are
@@ -364,7 +398,9 @@ function SessionItem({
   const icon = deleted ? (
     <Trash2Icon className="size-3.5 text-destructive" />
   ) : s.role === "worker" ? (
-    statusIcon(s.status)
+    <span className="inline-flex shrink-0" title={sessionStatusTitle(s.status)}>
+      {statusIcon(s.status)}
+    </span>
   ) : s.live ? (
     <Loader2Icon className="size-3.5 animate-spin text-blue-500" />
   ) : null;
@@ -1713,6 +1749,28 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
             )}
           >
             <div className="flex w-full flex-col gap-3 p-2">
+              {grouped.worker.length > 0 && (
+                <div className="rounded-md border bg-muted/30 px-2 py-1.5">
+                  <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                    {t("Agent status legend")}
+                  </div>
+                  <div className="flex flex-wrap gap-x-2.5 gap-y-1">
+                    {WORKER_STATUS_LEGEND.map(({ status, desc }) => (
+                      <span
+                        key={status}
+                        className="inline-flex items-center gap-1 text-[11px] text-muted-foreground"
+                        title={desc}
+                      >
+                        {statusIcon(status)}
+                        <span>{sessionStatusLabel(status)}</span>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="mt-1 text-[10px] text-muted-foreground">
+                    {t("Live badge means activity in the last 15s")}
+                  </div>
+                </div>
+              )}
               {(["mainagent", "planner", "system", "worker"] as const).map((role) => {
                 const items = grouped[role];
                 if (!items.length) return null;

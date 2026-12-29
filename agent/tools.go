@@ -231,6 +231,17 @@ type ToolSet struct {
 	egressProxies       map[string]*egress.GateProxy
 	browserCaptureStart func(int64) (string, error)
 	browserCaptureStop  func(int64) error
+	// wakeWorkers, if set, wakes idle worker loops after new intents are created
+	// so they claim immediately instead of waiting for the next poll tick.
+	wakeWorkers func()
+	// add_intent batch validation cache: one ListByKind read per batch instead
+	// of one per item.
+	valMu        sync.Mutex
+	valActive    bool
+	valIntents   []*db.Node
+	valIntentsOK bool
+	valFacts     []*db.Node
+	valFactsOK   bool
 }
 
 // SetNotifyGoal wires the goal-add trigger callback (see ToolSet.notifyGoal). Set only
@@ -252,6 +263,83 @@ func (t *ToolSet) SetNotify(fn func()) { t.notify = fn }
 
 // SetNotifyFinding wires the finding-wake callback (see ToolSet.notifyFinding).
 func (t *ToolSet) SetNotifyFinding(fn func(int64, string)) { t.notifyFinding = fn }
+
+// SetWakeWorkers wires the worker-wake callback: called after add_intent
+// creates at least one intent so idle worker loops can claim immediately.
+func (t *ToolSet) SetWakeWorkers(fn func()) { t.wakeWorkers = fn }
+
+func (t *ToolSet) beginIntentValidationBatch() {
+	t.valMu.Lock()
+	t.valActive = true
+	t.valIntents, t.valIntentsOK = nil, false
+	t.valFacts, t.valFactsOK = nil, false
+	t.valMu.Unlock()
+}
+
+func (t *ToolSet) endIntentValidationBatch() {
+	t.valMu.Lock()
+	t.valActive = false
+	t.valIntents, t.valIntentsOK = nil, false
+	t.valFacts, t.valFactsOK = nil, false
+	t.valMu.Unlock()
+}
+
+func (t *ToolSet) validationIntents() ([]*db.Node, error) {
+	t.valMu.Lock()
+	if t.valActive && t.valIntentsOK {
+		nodes := t.valIntents
+		t.valMu.Unlock()
+		return nodes, nil
+	}
+	t.valMu.Unlock()
+	nodes, err := t.ts.ListByKind(db.KindIntent, 500)
+	if err != nil {
+		return nil, err
+	}
+	t.valMu.Lock()
+	if t.valActive {
+		t.valIntents, t.valIntentsOK = nodes, true
+	}
+	t.valMu.Unlock()
+	return nodes, nil
+}
+
+func (t *ToolSet) rememberValidationIntent(n *db.Node) {
+	if n == nil {
+		return
+	}
+	t.valMu.Lock()
+	if t.valActive && t.valIntentsOK {
+		t.valIntents = append(t.valIntents, n)
+	}
+	t.valMu.Unlock()
+}
+
+func (t *ToolSet) validationFacts() ([]*db.Node, error) {
+	t.valMu.Lock()
+	if t.valActive && t.valFactsOK {
+		nodes := t.valFacts
+		t.valMu.Unlock()
+		return nodes, nil
+	}
+	t.valMu.Unlock()
+	nodes, err := t.ts.ListByKind(db.KindFact, 500)
+	if err != nil {
+		return nil, err
+	}
+	t.valMu.Lock()
+	if t.valActive {
+		t.valFacts, t.valFactsOK = nodes, true
+	}
+	t.valMu.Unlock()
+	return nodes, nil
+}
+
+func (t *ToolSet) invalidateValidationFacts() {
+	t.valMu.Lock()
+	t.valFacts, t.valFactsOK = nil, false
+	t.valMu.Unlock()
+}
 
 // EnrichTrigger is the enrichment engine seen from the tool layer (see package
 // enrich). Kept as an interface here to avoid coupling agent → enrich.
@@ -599,8 +687,10 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// — hidden() only folds a member out when it is covered AND still cold. Computed
 	// every round (cheap for real graph sizes); nil map degrades safely.
 	var hotAtRender map[int64]bool
-	if cg, _, err := loadColdGraph(t.ts); err == nil {
-		hotAtRender = cg.hotSet()
+	if len(covered) > 0 {
+		if cg, _, err := loadColdGraph(t.ts); err == nil {
+			hotAtRender = cg.hotSet()
+		}
 	}
 	hidden := func(id int64) bool { _, c := covered[id]; return c && !hotAtRender[id] }
 	const openIntentsCap = 30
@@ -1527,7 +1617,7 @@ func (t *ToolSet) checkIntentChurn(it intentItem) error {
 		return nil
 	}
 	newAssets := intentChurnAssetKey(pidList(it.AssetIDs))
-	nodes, err := t.ts.ListByKind(db.KindIntent, 500)
+	nodes, err := t.validationIntents()
 	if err != nil || len(nodes) == 0 {
 		return nil
 	}
@@ -1634,6 +1724,9 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if err != nil {
 		return 0, err
 	}
+	if raw, merr := json.Marshal(payload); merr == nil {
+		t.rememberValidationIntent(&db.Node{ID: id, Kind: db.KindIntent, State: "open", Payload: raw})
+	}
 	// upstream lineage: link each (validated) fact/finding parent → this intent, so
 	// "multiple facts combine into one new intent" is expressible.
 	for _, parent := range parents {
@@ -1683,6 +1776,8 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 			ids := make([]int64, len(items))
 			errs := map[string]string{}
 			createdAny := false
+			t.beginIntentValidationBatch()
+			defer t.endIntentValidationBatch()
 			for i, it := range items {
 				id, err := t.addOneIntent(it)
 				if err != nil {
@@ -1691,6 +1786,9 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 				}
 				ids[i] = id
 				createdAny = true
+			}
+			if createdAny && t.wakeWorkers != nil {
+				t.wakeWorkers()
 			}
 
 			// A human drops an intent directly via the main agent → if the task is done

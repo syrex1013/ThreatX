@@ -396,3 +396,45 @@ WHERE conrelid='exploration_nodes'::regclass AND contype='c'
 		}
 	}
 }
+
+func TestClaimNextReadyIntentClaimsOneAtATimeByPriority(t *testing.T) {
+	_, a, _ := openClaimInstances(t)
+	low, err := a.AddIntent(map[string]any{"summary": "low priority"}, 1, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	high, err := a.AddIntent(map[string]any{"summary": "high priority"}, 9, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, token1, err := a.ClaimNextReadyIntent("work#1")
+	if err != nil || first == nil || token1 == "" {
+		t.Fatalf("first claim: node=%v token=%q err=%v", first, token1, err)
+	}
+	if first.ID != high {
+		t.Fatalf("first claim = #%d, want highest priority #%d", first.ID, high)
+	}
+	if first.State != "running" || first.Owner != "work#1" {
+		t.Fatalf("claimed node = state %q owner %q, want running/work#1", first.State, first.Owner)
+	}
+
+	second, token2, err := a.ClaimNextReadyIntent("work#2")
+	if err != nil || second == nil || second.ID != low || token2 == "" {
+		t.Fatalf("second claim: node=%v token=%q err=%v, want #%d", second, token2, err, low)
+	}
+	if none, token, err := a.ClaimNextReadyIntent("work#3"); err != nil || none != nil || token != "" {
+		t.Fatalf("empty claim: node=%v token=%q err=%v", none, token, err)
+	}
+
+	if err := a.HeartbeatIntentClaim(high, token1); err != nil {
+		t.Fatalf("heartbeat of atomic claim: %v", err)
+	}
+	if err := a.SettleIntentClaim(high, token1, "open"); err != nil {
+		t.Fatalf("settle atomic claim back to open: %v", err)
+	}
+	again, _, err := a.ClaimNextReadyIntent("work#1")
+	if err != nil || again == nil || again.ID != high {
+		t.Fatalf("re-claim after settle: node=%v err=%v, want #%d", again, err, high)
+	}
+}

@@ -1,6 +1,7 @@
 package db
 
 import (
+	"database/sql"
 	"fmt"
 	"time"
 )
@@ -55,6 +56,39 @@ func (s *ExplorationStore) ReadyFrontier(limit int) ([]*Node, error) {
 	}
 	defer rows.Close()
 	return scanNodes(rows)
+}
+
+// ClaimNextReadyIntent atomically claims the highest-priority claimable open
+// intent in a single statement. Compared to ReadyFrontier + per-row
+// ClaimIntentToken loops this avoids the N-row race storm when multiple workers
+// poll the same frontier: FOR UPDATE SKIP LOCKED skips rows another worker is
+// claiming right now. Returns (nil, "", nil) when nothing is claimable.
+func (s *ExplorationStore) ClaimNextReadyIntent(owner string) (*Node, string, error) {
+	token, err := newUnclaimToken()
+	if err != nil {
+		return nil, "", err
+	}
+	row := s.db.QueryRow(`WITH candidate AS (
+    SELECT id FROM exploration_nodes
+    WHERE exploration_id=$1 AND kind='intent' AND state='open' AND `+intentReadySQL+`
+    ORDER BY priority DESC, id ASC
+    LIMIT 1
+    FOR UPDATE SKIP LOCKED
+)
+UPDATE exploration_nodes n
+SET state='running', owner=$2, unclaim_token=$3, last_heartbeat_at=now()
+FROM candidate c
+WHERE n.id = c.id
+RETURNING n.id, n.kind, n.payload, n.priority, n.state, COALESCE(n.origin,''), COALESCE(n.owner,''), COALESCE(n.blocked_reason,''), COALESCE(n.delete_reason,''), n.created_at`,
+		s.expID, owner, token)
+	n, err := scanNode(row)
+	if err == sql.ErrNoRows {
+		return nil, "", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	return n, token, nil
 }
 
 func (s *ExplorationStore) CountReadyIntents() (int, error) {

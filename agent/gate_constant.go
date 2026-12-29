@@ -843,7 +843,7 @@ func (t *ToolSet) checkGateConstantIntent(it intentItem) (shadowWarn string, err
 	if t.ts == nil {
 		return "", nil
 	}
-	nodes, listErr := t.ts.ListByKind(db.KindFact, 500)
+	nodes, listErr := t.validationFacts()
 	if listErr != nil || len(nodes) == 0 {
 		return "", nil
 	}

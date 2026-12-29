@@ -156,6 +156,12 @@ func (sc *Scheduler) fireFindings(triggers []*db.AgentTrigger) {
 		}
 	}
 	last, _ := strconv.ParseInt(sc.mustState(schedKeyLastFinding), 10, 64)
+	if len(want) == 0 {
+		if maxID, err := sc.pg.MaxFindingNodeID(); err == nil && maxID > last {
+			_ = sc.pg.SetSchedState(schedKeyLastFinding, strconv.FormatInt(maxID, 10))
+		}
+		return
+	}
 	events, err := sc.pg.NewFindingsSince(last)
 	if err != nil || len(events) == 0 {
 		return
@@ -269,6 +275,12 @@ func (sc *Scheduler) fireTaskCreates(triggers []*db.AgentTrigger) {
 		}
 	}
 	last, _ := strconv.ParseInt(sc.mustState(schedKeyLastTaskCreate), 10, 64)
+	if len(want) == 0 {
+		if maxID, err := sc.pg.MaxTaskID(); err == nil && maxID > last {
+			_ = sc.pg.SetSchedState(schedKeyLastTaskCreate, strconv.FormatInt(maxID, 10))
+		}
+		return
+	}
 	events, err := sc.pg.NewTasksSince(last)
 	if err != nil || len(events) == 0 {
 		return
@@ -301,6 +313,12 @@ func (sc *Scheduler) fireToolCalls(triggers []*db.AgentTrigger) {
 		}
 	}
 	last, _ := strconv.ParseInt(sc.mustState(schedKeyLastToolCall), 10, 64)
+	if len(want) == 0 {
+		if maxID, err := sc.pg.MaxToolCallActivityID(); err == nil && maxID > last {
+			_ = sc.pg.SetSchedState(schedKeyLastToolCall, strconv.FormatInt(maxID, 10))
+		}
+		return
+	}
 	events, err := sc.pg.NewToolCallsSince(last)
 	if err != nil || len(events) == 0 {
 		return

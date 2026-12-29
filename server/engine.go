@@ -211,6 +211,34 @@ func (e *Engine) teardownSandboxTask(taskID string) {
 	}
 }
 
+// prewarmSandbox triggers the runner's lazy per-task container/network/proxy
+// creation ahead of the first tool call. It is a no-op when the sandbox is off
+// or the task is being deleted.
+func (e *Engine) prewarmSandbox(ctx context.Context, t *Task) {
+	if e == nil || t == nil || e.sandboxClient == nil || e.sandboxMode != sandbox.ModeRequired || e.IsDeleting(t.ID) {
+		return
+	}
+	taskNum, err := strconv.ParseInt(t.ID, 10, 64)
+	if err != nil || taskNum <= 0 {
+		return
+	}
+	var pg *db.DB
+	if e.m != nil {
+		pg = e.m.pg
+	}
+	if pg == nil {
+		return
+	}
+	domains, cidrs := loadTaskSandboxScope(pg, taskNum)
+	pctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	if _, err := e.sandboxClient.Exec(pctx, t.ID, sandbox.ExecRequest{
+		Argv: []string{"true"}, TimeoutMS: 10000, ScopeDomains: domains, ScopeCIDRs: cidrs,
+	}); err != nil {
+		log.Printf("[sandbox] prewarm task %s failed (first Exec will retry): %v", t.ID, err)
+	}
+}
+
 func (e *Engine) withTaskSandbox(ctx context.Context, taskID string) context.Context {
 	if e.sandboxMode != sandbox.ModeRequired {
 		return ctx
@@ -546,7 +574,7 @@ func (e *Engine) touch(taskID string) { e.lastAct.Store(taskID, time.Now().Unix(
 
 func NewEngine(m *Manager) *Engine {
 	enableLocalKillSubreaper()
-	return &Engine{m: m, debounce: 800 * time.Millisecond, bc: NewBroadcaster(),
+	return &Engine{m: m, debounce: 300 * time.Millisecond, bc: NewBroadcaster(),
 		execCancel: map[string]context.CancelCauseFunc{}, execCtx: map[string]context.Context{},
 		work: map[int64]*workExecution{}, steerBox: map[int64][]string{},
 		runtimes: map[string]*taskRuntime{}}
@@ -986,6 +1014,18 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 		runTaskRoutine(rt, func(loopCtx context.Context) { e.workerLoop(loopCtx, t, name) })
 	}
 	e.startDeadlineCoordinator(ctx, t) // task-level timeout timer (only when timeout>0; deduplicated)
+	// Pre-warm the per-task sandbox container/proxy in the background so the
+	// first Bash tool call does not pay the full cold-create latency. Bounded and
+	// cancellable; failures are non-fatal (the first Exec retries ensureTask).
+	if workers > 0 && e.sandboxClient != nil && e.sandboxMode == sandbox.ModeRequired {
+		go func() {
+			if !e.beginTaskOperation(t.ID) {
+				return
+			}
+			defer e.decInflight(t.ID)
+			e.prewarmSandbox(ctx, t)
+		}()
+	}
 	// Kick the first planning round only when there are no active intents at all
 	// (open+running). For a task with seeded intents: the seed is already open, or the
 	// worker just started above has claimed it as running first — both count as "work
@@ -1331,13 +1371,21 @@ func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 		}
 		return def
 	}
+	var worker *agent.Worker
+	var workerChecked time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		default:
 		}
-		_, worker := e.snapshotFor(t)
+		// Resolve the worker lazily and cache it briefly: snapshotFor hits DB for
+		// agent bindings, and a busy loop claiming back-to-back intents would
+		// otherwise re-resolve on every iteration.
+		if worker == nil || time.Since(workerChecked) >= workerResolveTTL {
+			_, worker = e.snapshotFor(t)
+			workerChecked = time.Now()
+		}
 		if worker == nil {
 			if sleepCtx(ctx, idle(1500*time.Millisecond)) {
 				return
@@ -1376,9 +1424,28 @@ func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 		}
 		claimed := e.runWorkerStep(ctx, t, name, worker)
 		e.decInflight(t.ID)
-		if !claimed && sleepCtx(ctx, idle(800*time.Millisecond)) {
+		if !claimed && waitWork(ctx, t.workNotify, idle(500*time.Millisecond)) {
 			return
 		}
+	}
+}
+
+// workerResolveTTL bounds how long a worker loop caches its resolved agent pair
+// before re-checking provider availability.
+const workerResolveTTL = 2 * time.Second
+
+// waitWork sleeps up to d or returns early when new work is signaled. Returns
+// true when the context is done.
+func waitWork(ctx context.Context, notify <-chan struct{}, d time.Duration) (done bool) {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return true
+	case <-notify:
+		return false
+	case <-timer.C:
+		return false
 	}
 }
 
@@ -1439,6 +1506,14 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		return true
 	}
 	e.registerWork(intent.ID, workCancel)
+	// Hard wall-clock backstop: the harness MaxDuration only settles at turn
+	// boundaries and a single tool/LLM call could otherwise hold this worker slot
+	// forever. The grace window lets the normal wrap-up settlement finish.
+	if budget := worker.RunTimeout(); budget > 0 {
+		hardCtx, cancelHard := context.WithTimeout(workCtx, budget+workerHardDeadlineGrace)
+		defer cancelHard()
+		workCtx = hardCtx
+	}
 	stopHeartbeat := startClaimHeartbeat(t.Store, db.IntentClaimHeartbeatInterval, name, intent.ID, token, workCancel)
 	// wrap the guard hooks so steer_work can inject a mid-run course-correction
 	// for THIS intent (drained before the worker's next tool call).
@@ -1571,6 +1646,18 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// write (the fence would reject every write below).
 	if errors.Is(workCause, agent.AbortWorkClaimLost) {
 		log.Printf("[worker %s] task %s intent #%d claim lost to another worker, result discarded", name, t.ID, intent.ID)
+		return true
+	}
+	// Hard wall-clock backstop fired: treat it like the timeout budget rather
+	// than a planner kill so the intent settles (exhausted) and the planner
+	// continues instead of mistaking it for a stopped direction.
+	if errors.Is(workCause, context.DeadlineExceeded) && ectx.Err() == nil && err != nil {
+		if err := t.Store.SettleIntentClaim(intent.ID, token, "exhausted"); err != nil {
+			log.Printf("[worker %s] task %s intent #%d failed to persist the hard-timeout state: %v", name, t.ID, intent.ID, err)
+		}
+		log.Printf("[worker %s] task %s intent #%d ended by hard wall-clock timeout (exhausted)", name, t.ID, intent.ID)
+		e.touch(t.ID)
+		t.NotifyDone(intent.ID)
 		return true
 	}
 	if errors.Is(err, agent.ErrSweepLoopDetected) || errors.Is(workCause, agent.ErrSweepLoopDetected) {
@@ -1751,13 +1838,12 @@ func sleepCtx(ctx context.Context, d time.Duration) (done bool) {
 }
 
 func (e *Engine) claimNext(t *Task, name string) (*db.Node, string) {
-	fr, _ := t.Store.ReadyFrontier(20)
-	for _, in := range fr {
-		if token, _ := t.Store.ClaimIntentToken(in.ID, name); token != "" {
-			return in, token
-		}
+	intent, token, err := t.Store.ClaimNextReadyIntent(name)
+	if err != nil {
+		log.Printf("[worker %s] task %s claim failed: %v", name, t.ID, err)
+		return nil, ""
 	}
-	return nil, ""
+	return intent, token
 }
 
 func (e *Engine) statefulGuardForTask() *intercept.StatefulTargetGuard {
@@ -1800,6 +1886,11 @@ func targetWaitFor(mode db.TaskExecutionMode, def time.Duration) time.Duration {
 	}
 	return def
 }
+
+// workerHardDeadlineGrace is added to a worker's configured run budget before
+// the engine's hard wall-clock context deadline fires, giving the SDK's normal
+// wrap-up settlement room to finish.
+const workerHardDeadlineGrace = 5 * time.Minute
 
 const (
 	fastCTFWorkerIdleSleep = 100 * time.Millisecond

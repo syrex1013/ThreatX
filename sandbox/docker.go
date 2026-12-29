@@ -42,6 +42,9 @@ type taskContainers struct {
 	proxyID   string
 	netName   string
 	scopeHash string
+	// verifiedAt is when the worker/proxy were last confirmed running. While it
+	// is fresh, ensureTask skips the per-Exec startContainer round trips.
+	verifiedAt time.Time
 	// cleanupMu serializes Kill and Delete for this task. A pause racing a
 	// delete must not interleave two cleanup sequences over the same IDs.
 	cleanupMu sync.Mutex
@@ -52,6 +55,17 @@ type taskContainers struct {
 // inherits cancellation: a cancelled request must not turn into a silent no-op
 // while a worker or proxy keeps running.
 const cleanupTimeout = 30 * time.Second
+
+const (
+	// ensureTaskTimeout bounds container/network/proxy creation so a hung Docker
+	// daemon cannot pin a worker slot indefinitely.
+	ensureTaskTimeout = 60 * time.Second
+	// containerVerifyTTL is how long a proven-running worker/proxy pair is trusted
+	// without re-running startContainer on every Exec.
+	containerVerifyTTL = 15 * time.Second
+	// dockerInspectTimeout bounds readonly inspect calls made outside a request ctx.
+	dockerInspectTimeout = 5 * time.Second
+)
 
 // cleanupContext detaches from ctx cancellation and applies a fresh bound.
 func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -606,6 +620,14 @@ func (b *DockerBackend) containerNetworkIP(ctx context.Context, containerID, net
 }
 
 func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDomains, scopeCIDRs []string) (*taskContainers, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, ensureTaskTimeout)
+		defer cancel()
+	}
 	lkP, _ := b.ensureLocks.LoadOrStore(taskID, &sync.Mutex{})
 	lk := lkP.(*sync.Mutex)
 	lk.Lock()
@@ -620,6 +642,9 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 	sh := scopeFingerprint(scopeDomains, scopeCIDRs)
 
 	if tc != nil && tc.scopeHash == sh {
+		if time.Since(tc.verifiedAt) < containerVerifyTTL {
+			return tc, nil
+		}
 		proxyOK := tc.proxyID != "" && b.startContainer(ctx, tc.proxyID) == nil
 		if !proxyOK && tc.proxyID != "" {
 			b.removeContainer(ctx, tc.proxyID)
@@ -631,8 +656,10 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			tc.workerID = ""
 		}
 		if proxyOK && workerOK {
+			tc.verifiedAt = time.Now()
 			return tc, nil
 		}
+		tc.verifiedAt = time.Time{}
 	}
 
 	// Prepare per-task workspace directory (owned by 10001:10001 when running as root)
@@ -782,6 +809,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		tc.workerID = wid
 	}
 
+	tc.verifiedAt = time.Now()
 	b.mu.Lock()
 	b.tasks[taskID] = tc
 	b.mu.Unlock()
@@ -856,7 +884,9 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 
 	stdout, stderr, truncated, _ := demuxDockerStream(startResp.Body, MaxOutputBytes)
 
-	inspectResp, err := b.dockerDo(context.Background(), http.MethodGet, "/exec/"+url.PathEscape(created.ID)+"/json", nil)
+	ictx, icancel := context.WithTimeout(context.Background(), dockerInspectTimeout)
+	defer icancel()
+	inspectResp, err := b.dockerDo(ictx, http.MethodGet, "/exec/"+url.PathEscape(created.ID)+"/json", nil)
 	exitCode := -1
 	if err == nil {
 		defer inspectResp.Body.Close()
@@ -982,7 +1012,9 @@ func (b *DockerBackend) killWorkerByProcScan(ctx context.Context, workerID strin
 	_, _ = io.Copy(io.Discard, sresp.Body)
 	sresp.Body.Close()
 
-	insResp, err := b.dockerDo(context.Background(), http.MethodGet, "/exec/"+url.PathEscape(created.ID)+"/json", nil)
+	ictx, icancel := context.WithTimeout(context.Background(), dockerInspectTimeout)
+	defer icancel()
+	insResp, err := b.dockerDo(ictx, http.MethodGet, "/exec/"+url.PathEscape(created.ID)+"/json", nil)
 	if err != nil {
 		return err
 	}

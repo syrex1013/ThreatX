@@ -7,10 +7,12 @@ import (
 	"fmt"
 	"iter"
 	"log"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Autumn-27/artex/agent"
@@ -412,7 +414,19 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 		// fails as a whole — no partially delivered output — so any transient failure can be retried verbatim.
 		retries, backoffOf := sameProviderRetryPolicy(selection.retry)
 		for attempt := 0; ; attempt++ {
-			msg, sr, usage, callErr = selection.provider.Complete(ctx, req)
+			attemptCtx := ctx
+			var cancelAttempt context.CancelFunc
+			if llmRequestTimeout > 0 {
+				attemptCtx, cancelAttempt = context.WithTimeout(ctx, llmRequestTimeout)
+			}
+			msg, sr, usage, callErr = selection.provider.Complete(attemptCtx, req)
+			timedOut := errors.Is(attemptCtx.Err(), context.DeadlineExceeded)
+			if cancelAttempt != nil {
+				cancelAttempt()
+			}
+			if callErr != nil && timedOut && ctx.Err() == nil {
+				callErr = fmt.Errorf("llm request timed out after %s: %w", llmRequestTimeout, context.DeadlineExceeded)
+			}
 			total.Add(usage)
 			if hooks.recordHealth != nil {
 				hooks.recordHealth(ctx, selection.healthProfileID, false, false, callErr)
@@ -551,7 +565,18 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				streamErr = nil
 				attemptUsage = llm.Usage{}
 				noticeBuf.Reset()
-				for event, err := range selection.provider.Stream(ctx, req) {
+				attemptCtx, cancelAttempt := context.WithCancelCause(ctx)
+				wd := startStreamIdleWatchdog(llmStreamIdleTimeout, cancelAttempt)
+				var stallCause error
+				stopAttempt := func() {
+					wd.stop()
+					cancelAttempt(nil)
+					if c := context.Cause(attemptCtx); errors.Is(c, errLLMStreamStalled) {
+						stallCause = c
+					}
+				}
+				for event, err := range selection.provider.Stream(attemptCtx, req) {
+					wd.bump()
 					if err != nil {
 						streamErr = err
 						break
@@ -567,6 +592,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 								continue
 							}
 							if !flushBuffered() {
+								stopAttempt()
 								return
 							}
 							continue
@@ -577,19 +603,26 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 						}
 						if len(pending) > 0 || noticeBuf.Len() > 0 {
 							if !flushBuffered() {
+								stopAttempt()
 								return
 							}
 						} else {
 							committed = true
 						}
 						if !forward(event) {
+							stopAttempt()
 							return
 						}
 						continue
 					}
 					if !forward(event) {
+						stopAttempt()
 						return
 					}
+				}
+				stopAttempt()
+				if stallCause != nil && streamErr == nil {
+					streamErr = stallCause
 				}
 				if hooks.recordHealth != nil {
 					hooks.recordHealth(ctx, selection.healthProfileID, true, committed, streamErr)
@@ -728,6 +761,67 @@ func streamEventCommitsOutput(event llm.StreamEvent) bool {
 // faults bubble straight up as model_error with zero retries. As long as not one token has been handed to the caller (!committed), replaying the exact same request duplicates no model output or tool side effects, so this adds a same-provider backoff retry layer to absorb such jitter before the whole intent re-runs.
 // Overridable by an LLM profile's retry overrides / the global retry policy.
 const sameProviderStreamRetries = 2
+
+// LLM call stall guards. A provider stream that stops producing events (or a
+// non-streaming request that never returns) must not hold a worker/planner
+// slot forever: the attempt is cancelled and surfaces as a retryable error so
+// same-provider retry, profile failover or an agent rerun continues.
+var (
+	llmStreamIdleTimeout = envSecondsDuration("ARTEX_LLM_STREAM_IDLE_SECONDS", 120*time.Second)
+	llmRequestTimeout    = envSecondsDuration("ARTEX_LLM_REQUEST_TIMEOUT_SECONDS", 300*time.Second)
+)
+
+var errLLMStreamStalled = errors.New("llm stream idle timeout")
+
+func envSecondsDuration(key string, def time.Duration) time.Duration {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return def
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return def
+	}
+	return time.Duration(n) * time.Second
+}
+
+// streamIdleWatchdog cancels an LLM stream attempt that produces no event for
+// idle. bump() resets the idle clock on every received stream event.
+type streamIdleWatchdog struct {
+	last      atomic.Int64
+	done      chan struct{}
+	closeOnce sync.Once
+}
+
+func startStreamIdleWatchdog(idle time.Duration, cancel context.CancelCauseFunc) *streamIdleWatchdog {
+	w := &streamIdleWatchdog{done: make(chan struct{})}
+	w.last.Store(time.Now().UnixNano())
+	if idle <= 0 {
+		return w
+	}
+	go func() {
+		t := time.NewTimer(idle)
+		defer t.Stop()
+		for {
+			select {
+			case <-w.done:
+				return
+			case <-t.C:
+				last := time.Unix(0, w.last.Load())
+				if rem := idle - time.Since(last); rem > 0 {
+					t.Reset(rem)
+					continue
+				}
+				cancel(fmt.Errorf("%w: no stream event received for %s", errLLMStreamStalled, idle))
+				return
+			}
+		}
+	}()
+	return w
+}
+
+func (w *streamIdleWatchdog) bump() { w.last.Store(time.Now().UnixNano()) }
+func (w *streamIdleWatchdog) stop() { w.closeOnce.Do(func() { close(w.done) }) }
 
 // sameProviderRetryBackoff is the [default] backoff before retry attempt #attempt
 // (0.5s, 1s…, capped at 4s) — same style as the SDK's exponential ladder but with a
@@ -921,7 +1015,13 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	}
 	wk.SetWebSearch(s.webSearchFor("worker"))
 	wk.SetConstraintInject(s.constraintInjectWorker) // operation-constraint injection into the worker (configurable, on by default)
+	plannerRunSeconds := s.agentRunSeconds("planner")
+	if plannerRunSeconds <= 0 {
+		plannerRunSeconds = 1200 // hard per-round backstop even when "unlimited"
+	}
 	pl := agent.NewPlanner(plannerRuntime, "task-router", s.m.dir, tx, plannerRuntime.CompactionWindow(), s.agentMaxTurns("planner"))
+	pl.SetRunTimeout(time.Duration(plannerRunSeconds) * time.Second)
+	pl.SetWakeWorkers(t.NotifyWorkers)
 	pl.SetFindingRecorder(s.evidenceStore())
 	pl.SetTriageClient(s.triageClient()) // the planner registers findings too (wrap-up paths)
 	pl.SetFindingRecordedHook(s.onFindingRecorded)

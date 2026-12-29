@@ -3043,5 +3043,14 @@
   "Master switch on Â· can be enabled per agent config": "Master switch on Â· can be enabled per agent config",
   "Inject into planner Â· On": "Inject into planner Â· On",
   "Inject into planner Â· Off": "Inject into planner Â· Off",
-  "Work concurrency Â· worker agent count": "Work concurrency Â· worker agent count"
+  "Work concurrency Â· worker agent count": "Work concurrency Â· worker agent count",
+  "Worker is executing this intent right now": "Worker wykonuje obecnie to zadanie",
+  "Intent is queued and waiting for a free worker": "Zadanie oczekuje w kolejce na wolnego workera",
+  "Intent is paused and will resume from its transcript": "Zadanie zostało wstrzymane i wznowi się z zapisu rozmowy",
+  "Intent finished and wrote its results back": "Zadanie zakończone i zapisało swoje wyniki",
+  "Intent hit its turn or time budget; partial results written back": "Zadanie osiągnęło limit tur lub czasu; częściowe wyniki zostały zapisane",
+  "Intent failed with a tool or model error": "Zadanie zakończyło się błędem narzędzia lub modelu",
+  "Intent was stopped by the planner or operator": "Zadanie zostało zatrzymane przez planistę lub operatora",
+  "Agent status legend": "Legenda statusów agentów",
+  "Live badge means activity in the last 15s": "Znacznik Live oznacza aktywność w ciągu ostatnich 15 s"
 }

@@ -37,6 +37,27 @@ func (p *scriptedLLMProvider) Stream(context.Context, llm.CompletionRequest) ite
 	}
 }
 
+func TestStreamIdleWatchdogCancelsStalledAttempt(t *testing.T) {
+	ctx, cancel := context.WithCancelCause(context.Background())
+	wd := startStreamIdleWatchdog(120*time.Millisecond, cancel)
+	defer wd.stop()
+	for range 5 {
+		time.Sleep(25 * time.Millisecond)
+		wd.bump()
+		if ctx.Err() != nil {
+			t.Fatalf("watchdog cancelled while events were still arriving: %v", context.Cause(ctx))
+		}
+	}
+	select {
+	case <-ctx.Done():
+	case <-time.After(2 * time.Second):
+		t.Fatal("watchdog did not cancel an idle stream")
+	}
+	if !errors.Is(context.Cause(ctx), errLLMStreamStalled) {
+		t.Fatalf("cancel cause = %v, want errLLMStreamStalled", context.Cause(ctx))
+	}
+}
+
 func (p *scriptedLLMProvider) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
 	return accumulateStreamForTest(ctx, p.Stream, req)
 }

@@ -97,7 +97,7 @@ func (t *ToolSet) reportPlanningWait() actool.CoreTool {
 // recovery is allowed. Engine scheduling supplies later bounded recovery cycles.
 func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, goal string, triggers []TriggerEvent, hooks harness.HookRunner, emit func(db.Activity)) (bool, string, error) {
 	if ts == nil {
-		return p.planOnce(ctx, taskID, as, ts, goal, triggers, hooks, emit)
+		return p.planOnce(ctx, taskID, as, ts, goal, triggers, hooks, emit, nil)
 	}
 	if err := ctx.Err(); err != nil {
 		return false, "", err
@@ -108,7 +108,7 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	}
 	p.compactor.OnPlannerRound(ctx, ts)
 	if taskClockFrom(ctx).Final || budgetRound.WrapUp {
-		return p.planOnce(ctx, taskID, as, ts, goal, triggers, hooks, emit)
+		return p.planOnce(ctx, taskID, as, ts, goal, triggers, hooks, emit, nil)
 	}
 	parentCtx := ctx
 	if p.runTimeout > 0 {
@@ -131,7 +131,7 @@ func (p *Planner) Plan(ctx context.Context, taskID int64, as *db.AssetStore, ts 
 	var reason string
 	for attempt := 0; attempt < 2; attempt++ {
 		var met bool
-		met, reason, err = p.planOnce(ctx, taskID, as, ts, goal, triggers, hooks, emit)
+		met, reason, err = p.planOnce(ctx, taskID, as, ts, goal, triggers, hooks, emit, &start)
 		if parentCtx.Err() != nil {
 			return false, reason, parentCtx.Err()
 		}

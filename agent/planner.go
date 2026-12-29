@@ -39,6 +39,7 @@ type Planner struct {
 	maxTurns            int                                    // max agent turns per run (0 = unlimited)
 	killWork            func(intentID int64) error             // engine callback to terminate a running work (nil = off)
 	steerWork           func(intentID int64, msg string) error // engine callback to steer a running work mid-run (nil = off)
+	wakeWorkers         func()                                 // engine callback to wake idle workers after add_intent (nil = off)
 	proxyAddr           string                                 // recording proxy for WebFetch (empty = direct)
 	proxyCACert         string                                 // recording proxy's CA cert path (HTTPS verify)
 	webSearch           WebSearchOpts                          // web_search tool backend selection (off by default)
@@ -158,6 +159,10 @@ func (p *Planner) SetKillWork(fn func(intentID int64) error) { p.killWork = fn }
 // SetSteerWork wires the engine's per-work steering callback so the planner's
 // steer_work tool can inject a mid-run course-correction into a running worker.
 func (p *Planner) SetSteerWork(fn func(intentID int64, msg string) error) { p.steerWork = fn }
+
+// SetWakeWorkers wires the engine's idle-worker wake callback so freshly
+// dispached intents are claimed immediately instead of waiting for a poll tick.
+func (p *Planner) SetWakeWorkers(fn func()) { p.wakeWorkers = fn }
 
 // renderPlannerTodos formats the persistent planning todo for injection into the
 // wake-up prompt (empty when there are no todos yet — first wake-up). Todo text
@@ -574,7 +579,7 @@ func hasNonEmptyGoalNodes(ts *db.ExplorationStore) bool {
 	return false
 }
 
-func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, goal string, triggers []TriggerEvent, hooks harness.HookRunner, emit func(db.Activity)) (met bool, reason string, err error) {
+func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, goal string, triggers []TriggerEvent, hooks harness.HookRunner, emit func(db.Activity), beforeSnap *db.PlanningSnapshot) (met bool, reason string, err error) {
 	if ts == nil {
 		msg := fmt.Sprintf("task %d: refusing to plan on empty context (exploration store is nil)", taskID)
 		log.Printf("[planner] %s", msg)
@@ -597,9 +602,15 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 		return false, "", fmt.Errorf("%w: empty task goal and no goals", ErrPlannerEmptyContext)
 	}
 	goal = effectiveGoal
-	before, err := ts.PlanningSnapshot(ctx)
-	if err != nil {
-		return false, "", err
+	before := db.PlanningSnapshot{}
+	if beforeSnap != nil {
+		before = *beforeSnap
+	} else {
+		var snapErr error
+		before, snapErr = ts.PlanningSnapshot(ctx)
+		if snapErr != nil {
+			return false, "", snapErr
+		}
 	}
 	// cold-digest §2.3/§7: advance this task's planner-round counter, maintain the
 	// cold_since_round stamps, and (if a threshold is hit) kick off background
@@ -624,8 +635,9 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	tsx.SetStatefulGuard(intercept.StatefulGuardFromContext(ctx))
 	tsx.SetCoverageEnabled(coverageOn(as, taskID))
 	tsx.SetCapabilityStrict(capabilityStrictFor(as, taskID))
-	tsx.killWork = p.killWork   // enable kill_work tool (nil = unavailable)
-	tsx.steerWork = p.steerWork // enable steer_work tool (nil = unavailable)
+	tsx.killWork = p.killWork       // enable kill_work tool (nil = unavailable)
+	tsx.steerWork = p.steerWork     // enable steer_work tool (nil = unavailable)
+	tsx.wakeWorkers = p.wakeWorkers // wake idle workers right after add_intent
 	if origin, _ := ts.OriginFactID(); origin > 0 {
 		tsx.SetOwnerNode(origin) // planner-side anchors default to the task root (origin fact)
 	}

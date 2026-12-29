@@ -3043,5 +3043,14 @@
   "Master switch on Â· can be enabled per agent config": "Master switch on Â· can be enabled per agent config",
   "Inject into planner Â· On": "Inject into planner Â· On",
   "Inject into planner Â· Off": "Inject into planner Â· Off",
-  "Work concurrency Â· worker agent count": "Work concurrency Â· worker agent count"
+  "Work concurrency Â· worker agent count": "Work concurrency Â· worker agent count",
+  "Worker is executing this intent right now": "Worker bu intenti şu anda yürütüyor",
+  "Intent is queued and waiting for a free worker": "Intent kuyruğa alındı ve boş bir worker bekliyor",
+  "Intent is paused and will resume from its transcript": "Intent duraklatıldı ve dökümünden kaldığı yerden devam edecek",
+  "Intent finished and wrote its results back": "Intent tamamlandı ve sonuçlarını geri yazdı",
+  "Intent hit its turn or time budget; partial results written back": "Intent tur veya süre bütçesine ulaştı; kısmi sonuçlar geri yazıldı",
+  "Intent failed with a tool or model error": "Intent bir araç veya model hatasıyla başarısız oldu",
+  "Intent was stopped by the planner or operator": "Intent planlayıcı veya operatör tarafından durduruldu",
+  "Agent status legend": "Ajan durum açıklaması",
+  "Live badge means activity in the last 15s": "Live rozeti son 15 saniyedeki etkinliği gösterir"
 }

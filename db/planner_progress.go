@@ -202,17 +202,43 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 	}
 	next := now.Add(10 * time.Minute)
 	seen := map[int64]bool{}
+	unique := make([]int64, 0, len(ids))
 	for _, id := range ids {
 		if id <= 0 || seen[id] {
 			return time.Time{}, fmt.Errorf("invalid or duplicate prerequisite %d", id)
 		}
 		seen[id] = true
-		var kind, state, blocked string
-		var raw []byte
-		err := s.db.QueryRowContext(ctx, `SELECT kind,state,COALESCE(blocked_reason,''),payload FROM exploration_nodes WHERE exploration_id=$1 AND id=$2`, s.expID, id).Scan(&kind, &state, &blocked, &raw)
-		if err != nil {
-			return time.Time{}, fmt.Errorf("prerequisite %d not available in this task: %w", id, err)
+		unique = append(unique, id)
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,kind,state,COALESCE(blocked_reason,''),payload FROM exploration_nodes WHERE exploration_id=$1 AND id = ANY($2)`, s.expID, unique)
+	if err != nil {
+		return time.Time{}, err
+	}
+	type prereq struct {
+		kind, state, blocked string
+		raw                  []byte
+	}
+	found := make(map[int64]prereq, len(unique))
+	for rows.Next() {
+		var id int64
+		var pr prereq
+		if err := rows.Scan(&id, &pr.kind, &pr.state, &pr.blocked, &pr.raw); err != nil {
+			rows.Close()
+			return time.Time{}, err
 		}
+		found[id] = pr
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return time.Time{}, err
+	}
+	rows.Close()
+	for _, id := range unique {
+		pr, ok := found[id]
+		if !ok {
+			return time.Time{}, fmt.Errorf("prerequisite %d not available in this task: sql: no rows in result set", id)
+		}
+		kind, state, blocked, raw := pr.kind, pr.state, pr.blocked, pr.raw
 		var p struct {
 			NotBefore     string          `json:"not_before"`
 			NotBeforeUnix json.RawMessage `json:"not_before_unix"`

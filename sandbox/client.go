@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -23,8 +24,14 @@ type Client struct {
 // (Proxy: nil) so panel->runner calls on runner-net are never proxied.
 func NewClient(baseURL, token string) *Client {
 	tr := &http.Transport{
-		Proxy:                 nil,
-		MaxIdleConns:          16,
+		Proxy: nil,
+		DialContext: (&net.Dialer{
+			Timeout:   10 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		MaxIdleConns:          64,
+		MaxIdleConnsPerHost:   32,
 		IdleConnTimeout:       60 * time.Second,
 		ResponseHeaderTimeout: 0, // exec calls can run up to MaxTimeoutMS
 	}

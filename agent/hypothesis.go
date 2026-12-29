@@ -147,7 +147,7 @@ func (t *ToolSet) checkClosedHypothesis(it intentItem) error {
 	if t.ts == nil {
 		return nil
 	}
-	nodes, err := t.ts.ListByKind(db.KindFact, 500)
+	nodes, err := t.validationFacts()
 	if err != nil || len(nodes) == 0 {
 		return nil
 	}
@@ -186,6 +186,7 @@ func (t *ToolSet) checkClosedHypothesis(it intentItem) error {
 	matchedPayload.NewEvidence = strings.TrimSpace(it.NewEvidence)
 	matchedPayload.ReopenReason = strings.TrimSpace(it.ReopenReason)
 	_ = t.updateHypothesisNode(matched.ID, matchedPayload, "open")
+	t.invalidateValidationFacts()
 	return nil
 }
 
