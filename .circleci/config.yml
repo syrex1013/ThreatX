@@ -1,5 +1,10 @@
 version: 2.1
 
+parameters:
+  skip_images:
+    type: boolean
+    default: false
+
 commands:
   setup-buildx:
     parameters:
@@ -322,6 +327,7 @@ jobs:
             if [ "$goos" = linux ] && [ "$goarch" = amd64 ]; then
               dist/artex-linux-amd64/artex -h
             fi
+            rm -f dist/SHA256SUMS
       - persist_to_workspace:
           root: .
           paths:
@@ -337,6 +343,13 @@ jobs:
       image: ubuntu-2204:current
     resource_class: large
     steps:
+      - run:
+          name: Skip when images were already published
+          command: |
+            if [ "<< pipeline.parameters.skip_images >>" = "true" ]; then
+              echo "skip_images=true: skipping image job"
+              circleci-agent step halt
+            fi
       - checkout
       - setup-buildx
       - run:
@@ -395,6 +408,13 @@ jobs:
       image: ubuntu-2204:current
     resource_class: large
     steps:
+      - run:
+          name: Skip when images were already published
+          command: |
+            if [ "<< pipeline.parameters.skip_images >>" = "true" ]; then
+              echo "skip_images=true: skipping image job"
+              circleci-agent step halt
+            fi
       - checkout
       - setup-buildx:
           qemu: false
@@ -412,6 +432,13 @@ jobs:
       image: ubuntu-2404:current
     resource_class: arm.medium
     steps:
+      - run:
+          name: Skip when images were already published
+          command: |
+            if [ "<< pipeline.parameters.skip_images >>" = "true" ]; then
+              echo "skip_images=true: skipping image job"
+              circleci-agent step halt
+            fi
       - checkout
       - setup-buildx:
           qemu: false
@@ -428,6 +455,13 @@ jobs:
     machine:
       image: ubuntu-2204:current
     steps:
+      - run:
+          name: Skip when images were already published
+          command: |
+            if [ "<< pipeline.parameters.skip_images >>" = "true" ]; then
+              echo "skip_images=true: skipping image job"
+              circleci-agent step halt
+            fi
       - checkout
       - attach_workspace:
           at: .
