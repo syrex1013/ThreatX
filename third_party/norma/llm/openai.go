@@ -258,6 +258,9 @@ func (p *openaiProvider) buildBody(req CompletionRequest, stream bool) ([]byte, 
 
 	msgs := toOpenAIMessages(joinSystem(req.System), req.Messages)
 	msgs = sanitizeOpenAIMessages(msgs, thinking)
+	if isGoogleOpenAIEndpoint(p.cfg.BaseURL) {
+		fillMissingThoughtSignatures(msgs)
+	}
 
 	body := oaReq{
 		Model:       p.cfg.Model,
@@ -524,6 +527,38 @@ func thoughtSignature(tc oaToolCall) string {
 		return ""
 	}
 	return tc.ExtraContent.Google.ThoughtSignature
+}
+
+// geminiSkipThoughtSignature is Google's documented sentinel for replayed tool
+// calls that originated from another model or lost their thought_signature.
+const geminiSkipThoughtSignature = "skip_thought_signature_validator"
+
+func isGoogleOpenAIEndpoint(baseURL string) bool {
+	return strings.Contains(strings.ToLower(baseURL), "generativelanguage.googleapis.com")
+}
+
+// fillMissingThoughtSignatures stamps Google's bypass sentinel onto any
+// assistant tool_call lacking a thought_signature when sending to Gemini's
+// OpenAI-compatible endpoint. Genuine signatures are preserved verbatim.
+func fillMissingThoughtSignatures(msgs []oaMessage) {
+	for i := range msgs {
+		if msgs[i].Role != "assistant" {
+			continue
+		}
+		for j := range msgs[i].ToolCalls {
+			tc := &msgs[i].ToolCalls[j]
+			if tc.ExtraContent != nil && tc.ExtraContent.Google != nil && tc.ExtraContent.Google.ThoughtSignature != "" {
+				continue
+			}
+			if tc.ExtraContent == nil {
+				tc.ExtraContent = &oaExtraContent{}
+			}
+			if tc.ExtraContent.Google == nil {
+				tc.ExtraContent.Google = &oaGoogleExtra{}
+			}
+			tc.ExtraContent.Google.ThoughtSignature = geminiSkipThoughtSignature
+		}
+	}
 }
 
 func truncate(s string, max int) string {
