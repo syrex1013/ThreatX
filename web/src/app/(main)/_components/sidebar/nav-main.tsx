@@ -32,7 +32,7 @@ import {
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { useInterceptPendingCount } from "@/lib/intercept-pending-count";
-import { useOperatorNotifications } from "@/lib/operator-notifications";
+import { operatorNotificationUnreadCount, useOperatorNotifications } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import { cn } from "@/lib/utils";
 import type {
@@ -200,7 +200,7 @@ function InterceptPendingBadge() {
 // RunningTasksBadge polls tasks every 5 s and shows how many are running.
 // A pending operator-input request replaces that count with a red attention pill.
 function RunningTasksBadge() {
-  const waiting = useOperatorNotifications().length;
+  const waiting = operatorNotificationUnreadCount(useOperatorNotifications());
   const [count, setCount] = React.useState(0);
   React.useEffect(() => {
     let live = true;

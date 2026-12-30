@@ -60,6 +60,8 @@ export interface OperatorNotification {
   intent_id: string;
   question: string;
   created_at: string;
+  /** Operator opened or acknowledged the prompt; intent may still await a reply. */
+  read: boolean;
 }
 
 export interface TaskCategory {

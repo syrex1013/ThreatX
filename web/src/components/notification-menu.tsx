@@ -14,12 +14,20 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";
-import { refreshOperatorNotifications, useOperatorNotifications } from "@/lib/operator-notifications";
+import {
+  markAllOperatorNotificationsRead,
+  markOperatorNotificationsRead,
+  operatorNotificationUnreadCount,
+  refreshOperatorNotifications,
+  unreadOperatorNotifications,
+  useOperatorNotifications,
+} from "@/lib/operator-notifications";
 import { cn } from "@/lib/utils";
 
 export function NotificationMenu({ className }: { className?: string }) {
   const items = useOperatorNotifications();
-  const count = items.length;
+  const unread = unreadOperatorNotifications(items);
+  const count = operatorNotificationUnreadCount(items);
 
   return (
     <DropdownMenu
@@ -44,22 +52,48 @@ export function NotificationMenu({ className }: { className?: string }) {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="w-[22rem] max-w-[calc(100vw-1.5rem)] p-1">
-        <DropdownMenuLabel className="px-2 py-1.5 font-medium text-foreground">
-          {t("Operator input")}
+        <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+          <DropdownMenuLabel className="p-0 font-medium text-foreground">
+            {t("Operator input")}
+            {items.length > 0 ? (
+              <span className="ml-2 font-mono text-muted-foreground text-xs tabular-nums">{items.length}</span>
+            ) : null}
+          </DropdownMenuLabel>
           {count > 0 ? (
-            <span className="ml-2 font-mono text-muted-foreground text-xs tabular-nums">{count}</span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="h-7 shrink-0 px-2 text-xs"
+              onClick={() => void markAllOperatorNotificationsRead()}
+            >
+              {t("Mark all read")}
+            </Button>
           ) : null}
-        </DropdownMenuLabel>
+        </div>
         <DropdownMenuSeparator />
-        {count === 0 ? (
+        {items.length === 0 ? (
           <div className="px-2 py-6 text-center text-muted-foreground text-sm">{t("No operator requests")}</div>
         ) : (
           items.map((item) => (
-            <DropdownMenuItem key={item.id} asChild className="items-start gap-2 py-2">
+            <DropdownMenuItem
+              key={item.id}
+              asChild
+              className={cn("items-start gap-2 py-2", item.read && "opacity-70")}
+            >
               <Link
                 href={`/function/tasks/detail?id=${encodeURIComponent(item.task_id)}&tab=sessions&session=${encodeURIComponent(item.intent_id)}`}
+                onClick={() => {
+                  if (!item.read) void markOperatorNotificationsRead([item.id]);
+                }}
               >
-                <span className="mt-1.5 size-1.5 shrink-0 rounded-full bg-red-500" aria-hidden />
+                <span
+                  className={cn(
+                    "mt-1.5 size-1.5 shrink-0 rounded-full",
+                    item.read ? "bg-transparent" : "bg-red-500",
+                  )}
+                  aria-hidden
+                />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate font-medium text-xs">
                     {item.task_name || t("Task #{id}", { id: item.task_id })}

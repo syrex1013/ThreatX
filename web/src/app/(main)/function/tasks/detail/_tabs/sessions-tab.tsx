@@ -59,8 +59,9 @@ import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import { formatBytes, formatDurationMs, formatTokens } from "@/lib/format";
 import { MOCK } from "@/lib/mock/enabled";
 import {
-  notificationIntentIds,
+  markOperatorNotificationsRead,
   refreshOperatorNotifications,
+  unreadNotificationIntentIds,
   useOperatorNotifications,
 } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
@@ -695,7 +696,8 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
   const searchParams = useSearchParams();
   const requestedSession = searchParams.get("session");
   const [selectedSessionId, setActiveId] = React.useState(requestedSession || MAIN_ID);
-  const operatorIntentIds = notificationIntentIds(useOperatorNotifications(), taskId);
+  const operatorNotifications = useOperatorNotifications();
+  const operatorIntentIds = unreadNotificationIntentIds(operatorNotifications, taskId);
   React.useEffect(() => {
     if (requestedSession) setActiveId(requestedSession);
   }, [requestedSession]);
@@ -1548,6 +1550,16 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
   };
 
   const active = sessions.find((s) => s.id === activeId) ?? MAIN_SESSION;
+
+  React.useEffect(() => {
+    const intentId = active.intent_id;
+    if (!intentId || active.inherited) return;
+    const note = operatorNotifications.find(
+      (item) => item.task_id === taskId && item.intent_id === intentId && !item.read,
+    );
+    if (note) void markOperatorNotificationsRead([note.id]);
+  }, [active.intent_id, active.inherited, operatorNotifications, taskId]);
+
   const side = useSideQuestions(
     active.role === "mainagent"
       ? `/api/tasks/${taskId}/chat`

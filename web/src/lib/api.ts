@@ -357,6 +357,8 @@ export const api = {
     })),
   notifications: () =>
     get<{ notifications: OperatorNotification[] }>("/notifications").then((r) => arr(r.notifications)),
+  notificationsMarkRead: (body: { ids?: string[]; all?: boolean }) =>
+    post<{ marked: number }>("/notifications/read", body),
   task: (id: string) => get<Task>(`/tasks/${encodeURIComponent(id)}`),
   createTask: (input: {
     name?: string;

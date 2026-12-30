@@ -2,6 +2,7 @@ package db
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -119,7 +120,23 @@ func TestListPendingOperatorInputs(t *testing.T) {
 	if found == nil {
 		t.Fatal("pending operator request missing")
 	}
-	if found.TaskID != task.ID || found.Question != "paste apk links" {
+	if found.TaskID != task.ID || found.Question != "paste apk links" || found.Read {
 		t.Fatalf("pending = %+v", found)
+	}
+
+	marked, err := d.MarkOperatorNotificationsRead([]string{
+		fmt.Sprintf("operator:%d:%d", task.ID, pendingID),
+	})
+	if err != nil || marked != 1 {
+		t.Fatalf("mark read: marked=%d err=%v", marked, err)
+	}
+	got, err = d.ListPendingOperatorInputs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range got {
+		if got[i].IntentID == pendingID && !got[i].Read {
+			t.Fatalf("expected read after mark: %+v", got[i])
+		}
 	}
 }

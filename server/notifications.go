@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"log"
 	"net/http"
 	"strconv"
@@ -14,6 +15,7 @@ type notificationDTO struct {
 	IntentID  string `json:"intent_id"`
 	Question  string `json:"question"`
 	CreatedAt string `json:"created_at"`
+	Read      bool   `json:"read"`
 }
 
 func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
@@ -37,7 +39,41 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
 			IntentID:  strconv.FormatInt(row.IntentID, 10),
 			Question:  row.Question,
 			CreatedAt: rfc3339(row.CreatedAt),
+			Read:      row.Read,
 		})
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"notifications": out})
+}
+
+func (s *Server) markNotificationsRead(w http.ResponseWriter, r *http.Request) {
+	if s.m.pg == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"marked": 0})
+		return
+	}
+	var req struct {
+		IDs []string `json:"ids"`
+		All bool     `json:"all"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad json: "+err.Error())
+		return
+	}
+	var marked int
+	var err error
+	switch {
+	case req.All:
+		marked, err = s.m.pg.MarkAllOperatorNotificationsRead()
+	case len(req.IDs) > 0:
+		marked, err = s.m.pg.MarkOperatorNotificationsRead(req.IDs)
+	default:
+		writeErr(w, http.StatusBadRequest, "ids or all is required")
+		return
+	}
+	if err != nil {
+		log.Printf("[notifications] mark read: %v", err)
+		writeErr(w, http.StatusInternalServerError, "failed to mark notifications read")
+		return
+	}
+	s.invalidateUITopic("notifications")
+	writeJSON(w, http.StatusOK, map[string]any{"marked": marked})
 }

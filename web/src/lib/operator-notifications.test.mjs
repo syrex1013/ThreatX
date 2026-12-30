@@ -1,35 +1,65 @@
-import { notificationIntentIds, notificationsForTask } from "./operator-notification-filters.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import {
+  notificationIntentIds,
+  notificationsForTask,
+  operatorNotificationUnreadCount,
+  unreadNotificationIntentIds,
+  unreadNotificationsForTask,
+  unreadOperatorNotifications,
+} from "./operator-notification-filters.ts";
+
 const items = [
   {
-    id: "a",
+    id: "operator:3:658",
     kind: "operator_input",
     task_id: "3",
-    task_name: "xeggex",
+    task_name: "Target Alpha",
     intent_id: "658",
-    question: "apk",
-    created_at: "",
+    question: "paste links",
+    created_at: "2026-12-30T00:00:00Z",
+    read: false,
   },
   {
-    id: "b",
+    id: "operator:3:659",
     kind: "operator_input",
-    task_id: "1",
-    task_name: "other",
-    intent_id: "10",
-    question: "otp",
-    created_at: "",
+    task_id: "3",
+    task_name: "Target Alpha",
+    intent_id: "659",
+    question: "old",
+    created_at: "2026-12-30T00:00:01Z",
+    read: true,
+  },
+  {
+    id: "operator:9:12",
+    kind: "operator_input",
+    task_id: "9",
+    task_name: "Other",
+    intent_id: "12",
+    question: "captcha",
+    created_at: "2026-12-30T00:00:02Z",
+    read: false,
   },
 ];
 
 test("notificationsForTask keeps only that task", () => {
-  assert.deepEqual(
-    notificationsForTask(items, "3").map((item) => item.intent_id),
-    ["658"],
-  );
+  assert.equal(notificationsForTask(items, "3").length, 2);
 });
 
-test("notificationIntentIds returns the worker ids waiting on input", () => {
-  assert.deepEqual([...notificationIntentIds(items, "3")], ["658"]);
+test("unreadOperatorNotifications drops read rows", () => {
+  assert.equal(unreadOperatorNotifications(items).length, 2);
+  assert.equal(operatorNotificationUnreadCount(items), 2);
+});
+
+test("unreadNotificationsForTask filters per task", () => {
+  assert.equal(unreadNotificationsForTask(items, "3").length, 1);
+});
+
+test("notificationIntentIds returns every waiting worker on the task", () => {
+  assert.deepEqual([...notificationIntentIds(items, "3")].sort(), ["658", "659"]);
+});
+
+test("unreadNotificationIntentIds returns only unread workers", () => {
+  assert.deepEqual([...unreadNotificationIntentIds(items, "3")], ["658"]);
 });

@@ -17,7 +17,7 @@ async function load() {
   if (MOCK) return;
   try {
     const next = await api.notifications();
-    items = next;
+    items = next.map((item) => ({ ...item, read: Boolean(item.read) }));
     emit();
   } catch {
     /* keep the last good snapshot */
@@ -26,6 +26,34 @@ async function load() {
 
 export function refreshOperatorNotifications(): void {
   void load();
+}
+
+function patchRead(ids: Iterable<string>) {
+  const want = new Set(ids);
+  if (!want.size) return;
+  items = items.map((item) => (want.has(item.id) ? { ...item, read: true } : item));
+  emit();
+}
+
+export async function markOperatorNotificationsRead(ids: string[]): Promise<void> {
+  if (!ids.length || MOCK) return;
+  patchRead(ids);
+  try {
+    await api.notificationsMarkRead({ ids });
+  } catch {
+    void load();
+  }
+}
+
+export async function markAllOperatorNotificationsRead(): Promise<void> {
+  if (MOCK) return;
+  const unread = items.filter((item) => !item.read).map((item) => item.id);
+  patchRead(unread);
+  try {
+    await api.notificationsMarkRead({ all: true });
+  } catch {
+    void load();
+  }
 }
 
 function start() {
@@ -51,4 +79,11 @@ export function useOperatorNotifications(): OperatorNotification[] {
   );
 }
 
-export { notificationIntentIds, notificationsForTask } from "./operator-notification-filters";
+export {
+  notificationIntentIds,
+  notificationsForTask,
+  operatorNotificationUnreadCount,
+  unreadNotificationIntentIds,
+  unreadNotificationsForTask,
+  unreadOperatorNotifications,
+} from "./operator-notification-filters";

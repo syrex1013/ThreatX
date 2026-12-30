@@ -50,7 +50,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import { notificationsForTask, useOperatorNotifications } from "@/lib/operator-notifications";
+import { unreadNotificationsForTask, useOperatorNotifications } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import type { LLMProfile, Task } from "@/lib/types";
 
@@ -307,7 +307,7 @@ function TaskDetailInner() {
   const [archiving, setArchiving] = React.useState(false);
   const [resumingPlanning, setResumingPlanning] = React.useState(false);
   const [retrying, setRetrying] = React.useState(false);
-  const operatorRequests = notificationsForTask(useOperatorNotifications(), id);
+  const operatorRequests = unreadNotificationsForTask(useOperatorNotifications(), id);
 
   React.useEffect(() => {
     api

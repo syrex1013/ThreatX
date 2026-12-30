@@ -127,7 +127,7 @@ import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
-import { notificationsForTask, useOperatorNotifications } from "@/lib/operator-notifications";
+import { unreadNotificationsForTask, useOperatorNotifications } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
 import type {
@@ -1219,7 +1219,7 @@ function SortableTaskHead({
 // is 20 rows × (StatusBadge + Link + a Radix AlertDialog tree), far too heavy to rebuild
 // wholesale on every parent render.
 function TaskOperatorMark({ taskId }: { taskId: string }) {
-  const count = notificationsForTask(useOperatorNotifications(), taskId).length;
+  const count = unreadNotificationsForTask(useOperatorNotifications(), taskId).length;
   if (count <= 0) return null;
   return (
     <span

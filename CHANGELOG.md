@@ -4,6 +4,14 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.13.4] - 2026-12-30
+
+### Changed
+
+- **Operator notification read state.** Bell, Tasks, and Sessions badges count only **unread** `ask_operator` prompts. Clicking a bell item, opening the worker session, or **Mark all read** calls `POST /api/notifications/read` and clears red indicators while the intent still awaits a reply. `/api/ui/events` topic `notifications` also fires on operator prompts and human replies (`activity` insert trigger).
+
+## [0.13.3] - 2026-12-30
+
 ### Changed
 
 - **Operator and approval notification UX.** `/api/ui/events` invalidates `notifications` (exploration node / operator-input state) and `approvals` (intercept queue) topics; the bell, sidebar badges, dashboard pending list, and approval records refresh on those events instead of polling alone. Worker replies refresh the bell immediately; opening the bell menu refreshes the list. Dashboard and approval rows deep-link to the source chat or task session. Chat keeps `approval` in the URL when switching conversations so source locate is not lost.
