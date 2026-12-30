@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -238,9 +239,8 @@ func (t *ToolSet) wafProbe() actool.CoreTool {
 				return actool.Errorf(err.Error()), nil
 			}
 			defer resp.Body.Close()
-			body := make([]byte, 8192)
-			n, _ := resp.Body.Read(body)
-			obs := probe.Observation{StatusCode: resp.StatusCode, Header: resp.Header, Body: string(body[:n])}
+			bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<10))
+			obs := probe.Observation{StatusCode: resp.StatusCode, Header: resp.Header, Body: string(bodyBytes)}
 			out := map[string]any{"status": resp.StatusCode, "matches": probe.Analyze(obs)}
 			b, _ := json.MarshalIndent(out, "", "  ")
 			return actool.Text(string(b)), nil
@@ -249,20 +249,65 @@ func (t *ToolSet) wafProbe() actool.CoreTool {
 
 func (t *ToolSet) ssrfProbe() actool.CoreTool {
 	return writeTool("ssrf_probe",
-		"Probe a candidate SSRF parameter against the 16 bounded internal/metadata destinations (loopback, private ranges, cloud metadata). Does not follow redirects, so a redirect cannot walk out of scope. Reports each target's status/size/snippet; a reachable internal answer is a signal to verify, not proof of SSRF.",
+		"Probe an SSRF sink: either a candidate parameter/header on a target URL, or (with no arguments) which internal/metadata destinations are reachable from this host. With base_url the tool injects each of the 16 bounded internal/metadata destinations (loopback, private ranges, cloud metadata) into the chosen parameter or header and reports each response's status/size/snippet. Does not follow redirects. A reachable internal answer is a signal to verify, not proof of SSRF.",
 		obj(map[string]any{
-			"limits": str("optional comma-separated labels to restrict the probe"),
+			"base_url": str("optional target endpoint in task scope carrying the candidate sink"),
+			"param":    str("query parameter to inject into (with base_url)"),
+			"header":   str("header name to inject into (with base_url; e.g. X-Forwarded-For, Referer)"),
+			"method":   str("optional HTTP method with base_url (default GET)"),
+			"limits":   str("optional comma-separated labels to restrict the probe"),
 		}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
+			var a struct {
+				BaseURL string `json:"base_url"`
+				Param   string `json:"param"`
+				Header  string `json:"header"`
+				Method  string `json:"method"`
+				Limits  string `json:"limits"`
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
 			client := t.probeHTTPClient(ctx, "ssrf_probe")
 			client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 			if client.Timeout == 0 {
 				client.Timeout = 10 * time.Second
 			}
-			out := probe.SSRFProbe(ctx, client, nil)
+			var out any
+			if strings.TrimSpace(a.BaseURL) != "" {
+				targets, err := probe.SSRFInjectTargets(a.BaseURL, a.Param, a.Header, a.Method)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				out = map[string]any{"mode": "inject", "results": probe.SSRFProbe(ctx, client, filterSSRFLabels(targets, a.Limits))}
+			} else {
+				out = map[string]any{"mode": "reachability", "results": probe.SSRFProbe(ctx, client, filterSSRFLabels(probe.SSRFTargets(), a.Limits))}
+			}
 			b, _ := json.MarshalIndent(out, "", "  ")
 			return actool.Text(string(b)), nil
 		})
+}
+
+// filterSSRFLabels optionally restricts probe destinations to a
+// comma-separated list of labels. Empty input keeps every destination.
+func filterSSRFLabels(targets []probe.SSRFProbeTarget, limits string) []probe.SSRFProbeTarget {
+	limits = strings.TrimSpace(limits)
+	if limits == "" {
+		return targets
+	}
+	want := map[string]bool{}
+	for _, l := range strings.Split(limits, ",") {
+		if l = strings.TrimSpace(strings.ToLower(l)); l != "" {
+			want[l] = true
+		}
+	}
+	var out []probe.SSRFProbeTarget
+	for _, t := range targets {
+		if want[strings.ToLower(t.Label)] {
+			out = append(out, t)
+		}
+	}
+	return out
 }
 
 func (t *ToolSet) dirProbe() actool.CoreTool {
@@ -372,10 +417,9 @@ func (t *ToolSet) httpLoginCheck() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			body := make([]byte, 64<<10)
-			n, _ := resp.Body.Read(body)
 			resp.Body.Close()
-			forms := probe.ParseLoginForms(string(body[:n]))
+			bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
+			forms := probe.ParseLoginForms(string(bodyBytes))
 			if len(forms) == 0 {
 				return actool.Errorf("no login form with a password field found at " + a.URL), nil
 			}

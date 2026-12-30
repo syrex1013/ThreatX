@@ -341,3 +341,81 @@ func TestLoginCheckSubmitsHiddenCsrfValue(t *testing.T) {
 		t.Fatalf("submitted form = %q", gotForm)
 	}
 }
+
+func TestDirProbeFiltersSoft404Wall(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/admin":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("admin page"))
+		case "/missing-one", "/missing-two", "/missing-three":
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("soft page"))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	out, err := DirProbe(context.Background(), srv.Client(), srv.URL,
+		[]string{"admin", "missing-one", "missing-two", "missing-three", "real-404"}, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(out) != 1 || out[0].Path != "admin" {
+		t.Fatalf("soft-404 wall not filtered: %+v", out)
+	}
+}
+
+func TestSSRFProbeNotes401OnBoundedTarget(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte("token required"))
+	}))
+	defer srv.Close()
+
+	targets := []SSRFProbeTarget{{Label: "imds-like", URL: srv.URL}}
+	res := SSRFProbe(context.Background(), srv.Client(), targets)
+	if len(res) != 1 {
+		t.Fatalf("results = %+v", res)
+	}
+	if res[0].Status != http.StatusUnauthorized || !strings.Contains(res[0].Note, "presence signal") {
+		t.Fatalf("missing 401 note: %+v", res[0])
+	}
+}
+
+func TestLoginCheckGETFormSendsQuery(t *testing.T) {
+	gotQueryCh := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/page.html":
+			_, _ = w.Write([]byte(`<form action="/login" method="get">
+				<input type="text" name="user">
+				<input type="password" name="pass">
+			</form>`))
+		case r.URL.Path == "/login":
+			gotQueryCh <- r.URL.RawQuery
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+
+	resp, err := srv.Client().Get(srv.URL + "/page.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	forms := ParseLoginForms(string(body))
+	if len(forms) != 1 || forms[0].Method != "GET" {
+		t.Fatalf("forms=%+v", forms)
+	}
+	out := LoginCheck(context.Background(), srv.Client(), srv.URL+"/page.html", forms[0], "alice", "s3cret")
+	if out.Error != "" {
+		t.Fatalf("login check error: %s", out.Error)
+	}
+	got := <-gotQueryCh
+	if !strings.Contains(got, "user=alice") || !strings.Contains(got, "pass=s3cret") {
+		t.Fatalf("GET query = %q", got)
+	}
+}

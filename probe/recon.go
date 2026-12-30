@@ -18,10 +18,15 @@ import (
 	"time"
 )
 
-// SSRFProbeTarget is one bounded probe destination for ssrf_probe.
+// SSRFProbeTarget is one bounded probe destination for ssrf_probe. For
+// header-injection mode, Header names the header and Payload carries the
+// injected destination; Payload is unused otherwise.
 type SSRFProbeTarget struct {
-	Label string `json:"label"`
-	URL   string `json:"url"`
+	Label   string `json:"label"`
+	URL     string `json:"url"`
+	Method  string `json:"method,omitempty"`
+	Header  string `json:"header,omitempty"`
+	Payload string `json:"payload,omitempty"`
 }
 
 // ssrfTargets is the fixed, bounded set of destinations an SSRF probe may hit.
@@ -35,9 +40,9 @@ func ssrfTargets() []SSRFProbeTarget {
 		{Label: "loopback-ipv6", URL: "http://[::1]/"},
 		{Label: "loopback-0.0.0.0", URL: "http://0.0.0.0/"},
 		{Label: "aws-imds", URL: "http://169.254.169.254/latest/meta-data/"},
-		{Label: "aws-imds-token", URL: "http://169.254.169.254/latest/api/token"},
-		{Label: "gcp-metadata", URL: "http://metadata.google.internal/computeMetadata/v1/"},
-		{Label: "azure-imds", URL: "http://169.254.169.254/metadata/instance"},
+		{Label: "aws-imds-token", URL: "http://169.254.169.254/latest/api/token", Method: http.MethodPut},
+		{Label: "gcp-metadata", URL: "http://metadata.google.internal/computeMetadata/v1/", Header: "Metadata-Flavor", Payload: "Google"},
+		{Label: "azure-imds", URL: "http://169.254.169.254/metadata/instance?api-version=2021-02-01", Header: "Metadata", Payload: "true"},
 		{Label: "alibaba-imds", URL: "http://100.100.100.200/latest/meta-data/"},
 		{Label: "aws-ecs-task", URL: "http://169.254.170.2/v2/credentials"},
 		{Label: "private-10", URL: "http://10.0.0.1/"},
@@ -58,6 +63,7 @@ type SSRFProbeResult struct {
 	Snippet  string `json:"snippet,omitempty"`
 	Error    string `json:"error,omitempty"`
 	Redirect string `json:"redirect,omitempty"`
+	Note     string `json:"note,omitempty"`
 }
 
 // SSRFTargets returns a copy of the fixed 16-target SSRF probe set.
@@ -110,12 +116,54 @@ func SSRFProbe(ctx context.Context, client *http.Client, targets []SSRFProbeTarg
 
 const ssrfProbeTimeout = 3 * time.Second
 
+// SSRFInjectTargets builds one bounded probe request per internal destination
+// with the destination placed either into param (query) or header of base URL.
+// It never issues requests on its own and never widens the destination set.
+func SSRFInjectTargets(baseURL, param, header, method string) ([]SSRFProbeTarget, error) {
+	u, err := url.Parse(strings.TrimSpace(baseURL))
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("base_url must be an http(s) URL, got %q", baseURL)
+	}
+	if method == "" {
+		method = http.MethodGet
+	}
+	switch {
+	case param != "" && header != "":
+		return nil, fmt.Errorf("use param or header, not both")
+	case param != "":
+		q := u.Query()
+		var out []SSRFProbeTarget
+		for _, d := range ssrfTargets() {
+			q.Set(param, d.URL)
+			u2 := *u
+			u2.RawQuery = q.Encode()
+			out = append(out, SSRFProbeTarget{Label: d.Label, URL: u2.String(), Method: method})
+		}
+		return out, nil
+	case header != "":
+		var out []SSRFProbeTarget
+		for _, d := range ssrfTargets() {
+			out = append(out, SSRFProbeTarget{Label: d.Label, URL: u.String(), Method: method, Header: header, Payload: d.URL})
+		}
+		return out, nil
+	default:
+		return nil, fmt.Errorf("base_url requires param or header")
+	}
+}
+
 func ssrfOne(ctx context.Context, client *http.Client, t SSRFProbeTarget) SSRFProbeResult {
 	r := SSRFProbeResult{Label: t.Label, URL: t.URL, Status: -1}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, t.URL, nil)
+	method := t.Method
+	if method == "" {
+		method = http.MethodGet
+	}
+	req, err := http.NewRequestWithContext(ctx, method, t.URL, nil)
 	if err != nil {
 		r.Error = err.Error()
 		return r
+	}
+	if t.Header != "" {
+		req.Header.Set(t.Header, t.Payload)
 	}
 	resp, err := client.Do(req)
 	if err != nil {
@@ -128,6 +176,10 @@ func ssrfOne(ctx context.Context, client *http.Client, t SSRFProbeTarget) SSRFPr
 	r.Snippet = strings.TrimSpace(string(data))
 	if loc := resp.Header.Get("Location"); loc != "" {
 		r.Redirect = loc
+	}
+	switch resp.StatusCode {
+	case http.StatusUnauthorized, http.StatusForbidden, http.StatusMethodNotAllowed:
+		r.Note = fmt.Sprintf("endpoint answered %d: reachable, challenge present (presence signal, not a bypass)", resp.StatusCode)
 	}
 	return r
 }
@@ -149,9 +201,9 @@ var DefaultDirWords = []string{
 }
 
 // DirProbe requests base+word for each bounded word, in parallel with a
-// concurrency cap, and returns only answers that are not 404 (or that match a
-// caller-supplied filter), each with a normalized fingerprint so an identical
-// soft-404 page is visible as such. The client must be scope-gated.
+// concurrency cap, and returns only answers that are not 404 and not part of
+// an identical non-404 response wall (soft-404: two or more words with the
+// same status, size and body hash). The client must be scope-gated.
 func DirProbe(ctx context.Context, client *http.Client, baseURL string, words []string, concurrency int) ([]DirResult, error) {
 	if client == nil {
 		return nil, fmt.Errorf("dir probe: nil http client")
@@ -182,9 +234,28 @@ func DirProbe(ctx context.Context, client *http.Client, baseURL string, words []
 	}
 	wg.Wait()
 
+	// Soft-404 filter: a run where two or more words get the exact same
+	// non-404 response (status, size, body hash) is an identical-page wall,
+	// not real content. Plain 404s stay filtered, as before.
+	type fingerKey struct {
+		status int
+		size   int
+		hash   string
+	}
+	groups := map[fingerKey]int{}
+	for _, r := range results {
+		if r.Error != "" || r.Status != http.StatusOK {
+			continue
+		}
+		groups[fingerKey{r.Status, r.Size, r.Hash}]++
+	}
+
 	out := make([]DirResult, 0, len(results))
 	for _, r := range results {
 		if r.Error != "" || r.Status == http.StatusNotFound {
+			continue
+		}
+		if k := (fingerKey{r.Status, r.Size, r.Hash}); groups[k] >= 2 {
 			continue
 		}
 		out = append(out, r)
@@ -449,7 +520,18 @@ func LoginCheck(ctx context.Context, client *http.Client, pageURL string, form L
 	if method == "" {
 		method = http.MethodPost
 	}
-	req, err := http.NewRequestWithContext(ctx, method, target, strings.NewReader(vals.Encode()))
+	var req *http.Request
+	if method == http.MethodGet {
+		// GET forms carry values in the query string; a body is discarded by
+		// nearly every server.
+		sep := "?"
+		if strings.Contains(target, "?") {
+			sep = "&"
+		}
+		req, err = http.NewRequestWithContext(ctx, method, target+sep+vals.Encode(), nil)
+	} else {
+		req, err = http.NewRequestWithContext(ctx, method, target, strings.NewReader(vals.Encode()))
+	}
 	if err != nil {
 		out.Error = err.Error()
 		return out

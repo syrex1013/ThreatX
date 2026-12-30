@@ -674,9 +674,13 @@ func (t *ToolSet) adaptiveFetchTool() actool.CoreTool {
 				return evaloop.Response{Status: pres.Status, Headers: pres.Headers, Body: string(pres.Body), Profile: profile}, nil
 			}
 			if t.as != nil && t.taskID > 0 {
-				if pol, err := t.as.DB().GetHostRatePolicy(t.taskID, hostFromURL(a.URL)); err == nil {
-					if pol.CooldownUntil != nil && pol.CooldownUntil.After(time.Now()) {
-						time.Sleep(time.Until(*pol.CooldownUntil))
+				if pol, err := t.as.DB().GetHostRatePolicy(t.taskID, hostFromURL(a.URL)); err == nil && pol.CooldownUntil != nil {
+					if d := time.Until(*pol.CooldownUntil); d > 0 {
+						select {
+						case <-time.After(d):
+						case <-ctx.Done():
+							return actool.Errorf("adaptive_fetch canceled: " + ctx.Err().Error()), nil
+						}
 					}
 				}
 			}

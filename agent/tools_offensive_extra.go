@@ -3,6 +3,8 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -167,8 +169,8 @@ func (t *ToolSet) postexTool() actool.CoreTool {
 			if strings.TrimSpace(a.Target) == "" {
 				return actool.Errorf("target is required"), nil
 			}
-			if !toolTargetInScope(ctx, a.Target) {
-				return actool.Errorf("target " + a.Target + " is outside the approved task scope"), nil
+			if err := toolTargetInScope(ctx, a.Target); err != nil {
+				return actool.Errorf(err.Error()), nil
 			}
 			argv, err := postexCommand(strings.ToLower(a.Tool), a.Target, a.User)
 			if err != nil {
@@ -206,11 +208,7 @@ func (t *ToolSet) postexTool() actool.CoreTool {
 		})
 }
 
-func toolTargetInScope(ctx context.Context, target string) bool {
-	// When a target-gate scope is attached, the pinned dialer enforces it; here
-	// require a non-empty syntactically valid host and, if a scope exists, defer
-	// to the dialer's normalized host check via a no-op probe is avoided. We
-	// accept any host when scope is disabled.
+func toolTargetInScope(ctx context.Context, target string) error {
 	host := target
 	if i := strings.Index(host, "://"); i >= 0 {
 		host = host[i+3:]
@@ -218,7 +216,16 @@ func toolTargetInScope(ctx context.Context, target string) bool {
 	if j := strings.IndexAny(host, "/: "); j >= 0 {
 		host = host[:j]
 	}
-	return strings.TrimSpace(host) != ""
+	if strings.TrimSpace(host) == "" {
+		return errors.New("target is required")
+	}
+	// Real gate check: refuse targets the target gate blocks or that have no
+	// approval yet, mirroring the dialer for the exec-based workflows whose
+	// egress cannot pass through PinnedDialer. No scope attached: accept.
+	if err := credMatrixGateCheck(ctx, "postex_toolchain", "https://"+host); err != nil {
+		return fmt.Errorf("target %s: %w", target, err)
+	}
+	return nil
 }
 
 func postexCommand(tool, target, user string) ([]string, error) {

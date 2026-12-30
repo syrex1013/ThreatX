@@ -58,6 +58,7 @@ var noTargetTools = toolSet(
 	// browser-capture/egress bindings; these tools do not declare scope targets.
 	"race_http", "desync_probe", "waf_differential", "waf_bypass", "waf_probe",
 	"http_login_check", "ssrf_probe", "dir_probe", "expand_cidr", "tcp_probe",
+	"security_headers", "cors_probe", "redirect_probe", "takeover_check", "jwt_inspect",
 	"oob_probe", "fingerprint_response", "attack_state", "failed_angles", "coverage_domains",
 	"credential_matrix", "dead_host", "route_catalog", "auth_matrix", "c2_lab", "postex_toolchain", "fofa_query", "apk_analyze",
 	"wechat_pipeline", "vulndb_lookup", "protocol_probe", "surface_toolchain",

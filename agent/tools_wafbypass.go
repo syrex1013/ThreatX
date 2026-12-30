@@ -39,7 +39,7 @@ func (t *ToolSet) wafBypassTool() actool.CoreTool {
 			}
 			variants := probe.BypassVariants(a.Kind)
 			if len(variants) == 0 {
-				return actool.Errorf("unknown kind (use sqli, xss, traversal or cloudflare)"), nil
+				return actool.Errorf("unknown kind (use sqli, xss, traversal, command_injection or cloudflare)"), nil
 			}
 			out := map[string]any{"kind": a.Kind, "variants": variants, "note": "candidates only; verify against application behavior and confirm impact"}
 			if strings.TrimSpace(a.URL) == "" {
@@ -112,7 +112,13 @@ func (t *ToolSet) baselineFetch(ctx context.Context, client *http.Client, rawURL
 	}
 	if header != "" {
 		if name, val, ok := strings.Cut(header, ": "); ok {
-			req.Header.Set(name, val)
+			if strings.EqualFold(name, "host") {
+				// net/http ignores a Host entry in the header map; the request
+				// line and virtual-host routing use req.Host.
+				req.Host = val
+			} else {
+				req.Header.Set(name, val)
+			}
 		}
 	}
 	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)

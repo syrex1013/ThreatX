@@ -42,20 +42,25 @@ type Token struct {
 
 // Server is a task-scoped OOB callback listener. By default it binds loopback.
 type Server struct {
-	mu      sync.Mutex
-	addr    string
-	tokens  map[string]*Token
-	maxHits int
-	now     func() time.Time
-	srv     *http.Server
+	mu         sync.Mutex
+	addr       string
+	publicBase string
+	tokens     map[string]*Token
+	maxHits    int
+	now        func() time.Time
+	srv        *http.Server
 }
 
-// NewServer builds a listener bound to addr (default 127.0.0.1:0).
-func NewServer(addr string) *Server {
+// NewServer builds a listener bound to addr (default 127.0.0.1:0). The
+// optional publicBase rewrites the advertised token URL: loopback-bound
+// callbacks are only reachable from this host, so a deployment that expects
+// callbacks from external targets advertises its own base
+// (e.g. http://oob.internal:9000) while the listener stays local.
+func NewServer(addr string, publicBase ...string) *Server {
 	if strings.TrimSpace(addr) == "" {
 		addr = "127.0.0.1:0"
 	}
-	s := &Server{addr: addr, tokens: map[string]*Token{}, maxHits: 200, now: time.Now}
+	s := &Server{addr: addr, publicBase: strings.Join(publicBase, ""), tokens: map[string]*Token{}, maxHits: 200, now: time.Now}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", s.handle)
 	s.srv = &http.Server{Handler: mux}
@@ -78,6 +83,15 @@ func (s *Server) Start() (string, error) {
 // Close stops the listener.
 func (s *Server) Close() error { return s.srv.Close() }
 
+// tokenURL is the URL a payload embeds. It advertises publicBase when set so
+// external targets can reach the callback; otherwise the loopback address.
+func (s *Server) tokenURL(val string) string {
+	if b := strings.TrimRight(s.publicBase, "/"); b != "" {
+		return b + "/" + val
+	}
+	return "http://" + s.addr + "/" + val
+}
+
 // Issue creates an unguessable token for one task and returns it, with its URL
 // (base + "/" + token) and expiry. Tokens are task-scoped: a token from one
 // task is never visible to another.
@@ -96,7 +110,7 @@ func (s *Server) Issue(taskID int64, ttl time.Duration) (Token, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.cleanupLocked()
-	t := &Token{Value: val, TaskID: taskID, URL: "http://" + s.addr + "/" + val, ExpiresAt: s.now().Add(ttl)}
+	t := &Token{Value: val, TaskID: taskID, URL: s.tokenURL(val), ExpiresAt: s.now().Add(ttl)}
 	s.tokens[val] = t
 	return *t, nil
 }
