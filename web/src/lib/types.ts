@@ -485,6 +485,7 @@ export interface TaskNode {
   source_task_id?: string;
   inherited?: boolean;
   delete_reason?: string; // deletion reason when the intent is soft-deleted (state='deleted')
+  exhausted_reason?: string; // turn_cap | time_cap | llm_error
 }
 
 // One broadcast board page: nodes paginated by creation order + the edges involved on this

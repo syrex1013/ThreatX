@@ -788,6 +788,9 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// bypasses wrap-up — no external hard-ctx backstop needed. ctx carries only
 	// pause / kill / shutdown.
 	input += "\n\n" + planningRoundContract
+	waitClock := NewLLMWaitClock()
+	ctx = WithLLMWaitClock(ctx, waitClock)
+	opts.PausedTime = waitClock.Paused
 	var toolErrors []string
 	_, terminal, err := captureRun(ctx, opts, input,
 		func(r db.Activity) {

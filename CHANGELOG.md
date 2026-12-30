@@ -2,6 +2,18 @@
 
 All notable changes to this project are documented in this file. The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- **Worker run budget.** Default worker `run_seconds` is 4800, `max_turns` is 60, and `wrapup_max_turns` is 4. LLM provider waits no longer consume the worker or planner wall-clock budget. Exhausted intents record `exhausted_reason` as `turn_cap`, `time_cap`, or `llm_error`.
+- **Dispatch and LLM routing.** The planner wakes immediately when no open intent remains and running workers are below concurrency, with a 20s starvation cooldown. Claims yield to a started task that has ready intents and fewer running workers. Failover pools and task chains spill to a less loaded ready profile when in-flight count, recent latency, or `rate_per_minute` saturates the selected profile.
+- **Session transcript restyle.** The task session transcript, composer, and worker sidebar use a darker operations-workbench treatment. Thinking, assistant text, and tool calls stay readable without expanding every row. The worker sidebar groups Active, Open / Queued, Completed, and Exhausted / Stopped.
+
+### Fixed
+
+- **Compactor resilience.** Each compaction call times out at 90s by default (`ARTEX_COMPACTION_CALL_SECONDS`). A failed or timed-out call retries on a healthy lower-latency pool profile. A failed block still aborts the digest swap so old coverage stays active.
+
 ## [0.13.1] - 2026-12-29
 
 ### Changed

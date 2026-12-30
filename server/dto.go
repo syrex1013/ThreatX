@@ -218,16 +218,17 @@ func trafficDTOs(ex []traffic.ExchangeMeta) []TrafficExchangeDTO {
 // ---- TaskNode (frontend "TaskNode") — frontier, intents, exploration graph nodes ----
 
 type TaskNodeDTO struct {
-	ID           string `json:"id"`
-	Type         string `json:"type"` // db Node.Kind
-	Payload      string `json:"payload,omitempty"`
-	Priority     int    `json:"priority"`
-	State        string `json:"state"`
-	Origin       string `json:"origin"`
-	TS           string `json:"ts"`
-	SourceTaskID string `json:"source_task_id,omitempty"`
-	Inherited    bool   `json:"inherited,omitempty"`
-	DeleteReason string `json:"delete_reason,omitempty"` // deletion reason when the intent is soft-deleted (state='deleted')
+	ID              string `json:"id"`
+	Type            string `json:"type"` // db Node.Kind
+	Payload         string `json:"payload,omitempty"`
+	Priority        int    `json:"priority"`
+	State           string `json:"state"`
+	Origin          string `json:"origin"`
+	TS              string `json:"ts"`
+	SourceTaskID    string `json:"source_task_id,omitempty"`
+	Inherited       bool   `json:"inherited,omitempty"`
+	DeleteReason    string `json:"delete_reason,omitempty"`    // deletion reason when the intent is soft-deleted (state='deleted')
+	ExhaustedReason string `json:"exhausted_reason,omitempty"` // turn_cap | time_cap | llm_error
 }
 
 func taskNodeDTO(n *db.Node) TaskNodeDTO {
@@ -243,6 +244,14 @@ func taskNodeDTO(n *db.Node) TaskNodeDTO {
 	}
 	if n.SourceTaskID > 0 {
 		d.SourceTaskID = i64s(n.SourceTaskID)
+	}
+	if len(n.Payload) > 0 {
+		var meta struct {
+			ExhaustedReason string `json:"exhausted_reason"`
+		}
+		if json.Unmarshal(n.Payload, &meta) == nil {
+			d.ExhaustedReason = meta.ExhaustedReason
+		}
 	}
 	d.Inherited = n.Inherited
 	return d

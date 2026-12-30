@@ -438,3 +438,27 @@ func TestClaimNextReadyIntentClaimsOneAtATimeByPriority(t *testing.T) {
 		t.Fatalf("re-claim after settle: node=%v err=%v, want #%d", again, err, high)
 	}
 }
+
+func TestCountRunningIntentsTracksClaims(t *testing.T) {
+	_, store, _ := openClaimInstances(t)
+	id, err := store.AddIntent(map[string]any{"summary": "count running"}, 1, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if running, err := store.CountRunningIntents(); err != nil || running != 0 {
+		t.Fatalf("running before claim = %d (%v), want 0", running, err)
+	}
+	got, token, err := store.ClaimNextReadyIntent("work#1")
+	if err != nil || got == nil || got.ID != id {
+		t.Fatalf("claim: node=%v err=%v", got, err)
+	}
+	if running, err := store.CountRunningIntents(); err != nil || running != 1 {
+		t.Fatalf("running after claim = %d (%v), want 1", running, err)
+	}
+	if err := store.SettleIntentClaimDetailed(id, token, "exhausted", "", "time_cap"); err != nil {
+		t.Fatal(err)
+	}
+	if running, err := store.CountRunningIntents(); err != nil || running != 0 {
+		t.Fatalf("running after settle = %d (%v), want 0", running, err)
+	}
+}

@@ -77,6 +77,9 @@ type Task struct {
 	TargetGuard          *guard.Guard           `json:"-"` // planner and main-agent hooks: target gate only
 	notify               chan struct{}
 	workNotify           chan struct{}
+	starveNotify         chan struct{}
+	starveMu             sync.Mutex
+	lastStarve           time.Time
 	lifecycleMu          sync.RWMutex
 	llmMu                sync.RWMutex
 	// targetGate is the task's opt-in to the approval gate for asset targets.
@@ -1059,7 +1062,7 @@ func taskFromPG(pt *pgdb.Task, store *pgdb.ExplorationStore, ic *intercept.Inter
 		PlanQuietMode:   pt.PlanQuietMode,
 		CoverageEnabled: pt.CoverageEnabled,
 		FirstRunAt:      unixOrZero(pt.FirstRunAt), DeadlineAt: unixOrZero(pt.DeadlineAt),
-		Store: store, Guard: guard.NewWithInterceptor(ic), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1), workNotify: make(chan struct{}, 1),
+		Store: store, Guard: guard.NewWithInterceptor(ic), TargetGuard: guard.NewTargetOnly(ic), notify: make(chan struct{}, 1), workNotify: make(chan struct{}, 1), starveNotify: make(chan struct{}, 1),
 		interceptor: ic,
 	}
 	t.targetGate.Store(pt.TargetGate)
@@ -2110,6 +2113,29 @@ func (t *Task) NotifyWorkers() {
 	}
 	select {
 	case t.workNotify <- struct{}{}:
+	default:
+	}
+}
+
+const starvationWakeCooldown = 20 * time.Second
+
+// NotifyStarvation wakes the planner immediately when a worker claims the last
+// open intent while free worker lanes remain (open == 0 and running < workers).
+// Repeated wakes inside starvationWakeCooldown are dropped so a planner that
+// cannot mint new intents does not spin.
+func (t *Task) NotifyStarvation() {
+	if t == nil || t.starveNotify == nil {
+		return
+	}
+	t.starveMu.Lock()
+	if !t.lastStarve.IsZero() && time.Since(t.lastStarve) < starvationWakeCooldown {
+		t.starveMu.Unlock()
+		return
+	}
+	t.lastStarve = time.Now()
+	t.starveMu.Unlock()
+	select {
+	case t.starveNotify <- struct{}{}:
 	default:
 	}
 }

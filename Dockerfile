@@ -34,6 +34,7 @@ RUN --mount=type=cache,target=/src/web/.next/cache bun --bun run build:static
 FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 WORKDIR /src
 COPY go.mod go.sum ./
+COPY third_party/norma ./third_party/norma
 RUN --mount=type=cache,target=/go/pkg/mod go mod download
 # Keep unrelated files out of the compile cache. Include the non-UI go:embed inputs.
 COPY --parents build.sh **/*.go agent/cl100k_base.tiktoken audit/rules/*.yaml db/schema.sql db/migrations/*.sql \

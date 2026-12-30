@@ -36,6 +36,7 @@ import (
 // Compactor performs background cold-node compaction for many explorations.
 type Compactor struct {
 	prov            llm.Provider
+	fallback        llm.Provider // optional secondary provider tried after a timeout/error
 	model           string
 	params          coldParams
 	n, m            int           // minor / major count thresholds (§7 N=20, M=8 upstream; tuned below)
@@ -43,6 +44,7 @@ type Compactor struct {
 	reflectorTokens int           // major token trigger: active digest body estimate (Mastra OM default 40k)
 	cooldown        time.Duration // min gap between compactions per task (§7 60s upstream; tuned below)
 	maxDur          time.Duration // hard cap on one background compaction
+	callTimeout     time.Duration // per-provider-attempt timeout so one slow call cannot burn the whole budget
 
 	mu      sync.Mutex
 	running map[int64]bool
@@ -63,9 +65,18 @@ func NewCompactor(prov llm.Provider, model string) *Compactor {
 		observerTokens:  envIntOr("ARTEX_OBSERVER_TOKENS", 30_000),
 		reflectorTokens: envIntOr("ARTEX_REFLECTOR_TOKENS", 40_000),
 		cooldown:        30 * time.Second,
-		maxDur:          time.Duration(envIntOr("ARTEX_COMPACTION_MAX_SECONDS", 60)) * time.Second,
+		maxDur:          time.Duration(envIntOr("ARTEX_COMPACTION_MAX_SECONDS", 240)) * time.Second,
+		callTimeout:     time.Duration(envIntOr("ARTEX_COMPACTION_CALL_SECONDS", 90)) * time.Second,
 		running:         map[int64]bool{},
 		lastRun:         map[int64]time.Time{},
+	}
+}
+
+// SetFallbackProvider wires a secondary provider tried when the primary
+// compaction call times out or errors.
+func (c *Compactor) SetFallbackProvider(prov llm.Provider) {
+	if c != nil {
+		c.fallback = prov
 	}
 }
 
@@ -322,9 +333,9 @@ func chunkBlock(b block) []block {
 	return out
 }
 
-// prepareBlocks compresses every block (and chunk) first. Any compress error
-// aborts with no digests inserted. Dissolved blocks (<K after liveness recheck)
-// are skipped silently.
+// prepareBlocks compresses every block (and chunk) first. The first compress
+// error aborts the whole batch (the caller writes nothing). Dissolved blocks
+// (<K after liveness recheck) are skipped silently.
 func (c *Compactor) prepareBlocks(ctx context.Context, ts *db.ExplorationStore, g *coldGraph, blocks []block, nodeByID map[int64]*db.Node, cvers map[int64]int, active []*db.Node) ([]preparedDigest, error) {
 	var prepared []preparedDigest
 	for _, b := range blocks {
@@ -673,11 +684,30 @@ func (c *Compactor) compress(ctx context.Context, g *coldGraph, b block, nodeByI
 		// and return empty visible text; 4096 leaves room for thinking + digest.
 		MaxTokens: 4096,
 	}
+	body, err := c.compressWith(ctx, c.prov, req)
+	if err != nil && c.fallback != nil && ctx.Err() == nil {
+		slog.Warn("[compaction] primary provider failed; trying fallback", "err", err)
+		body, err = c.compressWith(ctx, c.fallback, req)
+	}
+	return body, err
+}
+
+func (c *Compactor) compressWith(ctx context.Context, prov llm.Provider, req llm.CompletionRequest) (string, error) {
+	call := func() (llm.Message, error) {
+		callCtx := ctx
+		var cancel context.CancelFunc
+		if c.callTimeout > 0 {
+			callCtx, cancel = context.WithTimeout(ctx, c.callTimeout)
+			defer cancel()
+		}
+		msg, _, _, err := prov.Complete(callCtx, req)
+		return msg, err
+	}
 	for try := range 2 {
-		msg, _, _, err := c.prov.Complete(ctx, req)
+		msg, err := call()
 		if err != nil && isThinkingBetweenToolsError(err) {
 			req.Thinking = "between_tools"
-			msg, _, _, err = c.prov.Complete(ctx, req)
+			msg, err = call()
 		}
 		if err != nil {
 			return "", err

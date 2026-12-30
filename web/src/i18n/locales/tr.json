@@ -3052,5 +3052,12 @@
   "Intent failed with a tool or model error": "Intent bir araç veya model hatasıyla başarısız oldu",
   "Intent was stopped by the planner or operator": "Intent planlayıcı veya operatör tarafından durduruldu",
   "Agent status legend": "Ajan durum açıklaması",
-  "Live badge means activity in the last 15s": "Live rozeti son 15 saniyedeki etkinliği gösterir"
+  "Live badge means activity in the last 15s": "Live rozeti son 15 saniyedeki etkinliği gösterir",
+  "Open / Queued": "Açık / Kuyrukta",
+  "Exhausted / Stopped": "Tükendi / Durduruldu",
+  "Show more": "Daha fazla",
+  "Show less": "Daha az",
+  "Turn cap": "Tur sınırı",
+  "Time cap": "Süre sınırı",
+  "LLM error": "LLM hatası"
 }

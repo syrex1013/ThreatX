@@ -907,8 +907,11 @@ ALTER TABLE agents ADD COLUMN IF NOT EXISTS trigger_max_parallel INTEGER NOT NUL
 -- per-agent LLM binding (agent-level default model): the column has been in the CREATE above since the first version;
 -- this ALTER is only a fallback for very old databases (idempotent).
 ALTER TABLE agents ADD COLUMN IF NOT EXISTS llm_profile_id BIGINT REFERENCES llm_profiles(id) ON DELETE SET NULL;
--- run_seconds per-run wall-clock default 600→1200: only the column default changes (affects future inserts); existing rows untouched.
+-- Column defaults stay at the historical values so custom/non-worker agents
+-- keep unlimited turns and a 20m run cap. Worker rows are raised by seed + 0039.
 ALTER TABLE agents ALTER COLUMN run_seconds SET DEFAULT 1200;
+ALTER TABLE agents ALTER COLUMN max_turns SET DEFAULT 0;
+ALTER TABLE agents ALTER COLUMN wrapup_max_turns SET DEFAULT 0;
 CREATE INDEX IF NOT EXISTS idx_agents_llm_profile ON agents(llm_profile_id) WHERE llm_profile_id IS NOT NULL;
 DROP TRIGGER IF EXISTS trg_agents_upd ON agents;
 CREATE TRIGGER trg_agents_upd BEFORE UPDATE ON agents

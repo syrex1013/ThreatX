@@ -25,6 +25,7 @@ import {
 import { toast } from "sonner";
 
 import { ApprovalDetail } from "@/components/approval-records";
+import { CopyButton } from "@/components/copy-button";
 import { Markdown } from "@/components/markdown";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -34,20 +35,27 @@ import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { reportsBashExit127 } from "@/lib/bash-exit-status";
 import { formatBytes } from "@/lib/format";
+import { splitPreview } from "@/lib/transcript-preview";
 import type { Activity, InterceptPending, RunInterruptionInfo } from "@/lib/types";
 
 // ---- per-agent lane color (planner + work#1/#2/#3 …) ---------------------------
-const workerColors = ["bg-sky-600", "bg-violet-600", "bg-teal-600", "bg-pink-600", "bg-orange-600"];
+const workerColors = [
+  "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  "border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-300",
+  "border-teal-500/40 bg-teal-500/10 text-teal-700 dark:text-teal-300",
+  "border-pink-500/40 bg-pink-500/10 text-pink-700 dark:text-pink-300",
+  "border-orange-500/40 bg-orange-500/10 text-orange-700 dark:text-orange-300",
+];
 function workerColor(name: string): string {
-  if (name === "planner") return "bg-amber-600"; // the intent generator, distinct
-  if (name === "mainagent") return "bg-primary";
+  if (name === "planner") return "border-amber-500/45 bg-amber-500/10 text-amber-700 dark:text-amber-300";
+  if (name === "mainagent") return "border-primary/40 bg-primary/10 text-foreground";
   const m = /#(\d+)/.exec(name);
   const i = m ? (parseInt(m[1], 10) - 1) % workerColors.length : 0;
   return workerColors[Math.max(0, i)];
 }
 
 const chip = (worker: string) =>
-  "mt-0.5 shrink-0 rounded px-1 text-[9px] font-medium text-white " + workerColor(worker);
+  "ops-agent-chip shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-medium " + workerColor(worker);
 
 // useInView latches true when the ref'd element first comes within `rootMargin` of
 // the enclosing scroll viewport. Blocks that always show their full body (user
@@ -944,52 +952,15 @@ function RunInterruptionCard({
   const summary = info?.summary ?? step.summary;
 
   return (
-    <div className={"my-2 rounded-lg border p-3 text-xs " + tone}>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div className="flex min-w-0 items-start gap-2">
-          <CircleStop className={"mt-0.5 h-3.5 w-3.5 shrink-0 " + icon} />
-          <div className="min-w-0 space-y-1">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Badge variant="secondary" className={badge}>
-                {t(causeLabel)}
-              </Badge>
-              {count > 1 && <Badge variant="outline">×{count}</Badge>}
-              {info?.stage && info.stage !== "unknown" && (
-                <span className="text-muted-foreground">
-                  {t(info.stage === "tool_execution" ? "tool execution" : "model output")}
-                </span>
-              )}
-            </div>
-            <p className="break-words">{summary}</p>
-            {info && (
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-muted-foreground">
-                {info.duration_s != null && info.duration_s > 0 && (
-                  <span className="inline-flex items-center gap-1">
-                    <Clock className="h-3 w-3" />
-                    {fmtDurationS(info.duration_s)}
-                  </span>
-                )}
-                {info.turns != null && info.turns > 0 && (
-                  <span>
-                    {info.turns} {info.turns === 1 ? t("turn") : t("turns")}
-                  </span>
-                )}
-                {info.will_retry && (
-                  <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
-                    <RefreshCw className="h-3 w-3" />
-                    {t("Auto-resuming")}
-                  </span>
-                )}
-                {info.last_tool && (
-                  <span className="inline-flex items-center gap-1">
-                    <Wrench className="h-3 w-3" />
-                    {info.last_tool.name}
-                    {info.last_tool.status === "in_flight" ? ` (${t("in flight")})` : ""}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
+    <div className={"ops-interrupt my-1.5 rounded-md border px-2 py-1.5 text-xs " + tone}>
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <CircleStop className={"h-3.5 w-3.5 shrink-0 " + icon} />
+          <Badge variant="secondary" className={badge}>
+            {t(causeLabel)}
+          </Badge>
+          {count > 1 && <Badge variant="outline">×{count}</Badge>}
+          <p className="min-w-0 truncate text-muted-foreground">{summary}</p>
         </div>
         {info && (
           <Collapsible open={open} onOpenChange={setOpen}>
@@ -1099,8 +1070,8 @@ function ToolBlock({
   const rawCmd =
     use && use.summary.startsWith(toolName) ? use.summary.slice(toolName.length).trimStart() : (use?.summary ?? "");
   const cmd = toolInputText(toolName, rawCmd);
-  // status only — the full result lives behind the expand ([Output]), not previewed inline
-  const statusText = running ? t("Running…") : ok ? "✓" : t("✕ Failed");
+  const cmdPreview = splitPreview(cmd);
+  const statusText = running ? t("Running…") : ok ? t("Done") : t("✕ Failed");
 
   // key over the seqs we'd load; changes when the result (or command) arrives.
   const detailKey = `${use?.seq ?? ""}:${result?.seq ?? ""}`;
@@ -1181,25 +1152,45 @@ function ToolBlock({
     <section
       ref={targetRef}
       aria-label={focused ? t("Focused tool call #{seq}", { seq: use?.seq ?? "" }) : undefined}
-      className={focused ? "rounded-lg border-2 border-primary bg-primary/5 p-3 text-xs" : "text-xs"}
+      className={"ops-tool text-xs" + (open ? " ops-tool-open" : "") + (focused ? " ops-tool-focused" : "")}
     >
-      <button type="button" onClick={toggle} className="flex w-full items-start gap-2 py-1 text-left hover:bg-muted/40">
-        <span className="mt-0.5 text-muted-foreground">
+      <div className="ops-tool-row flex w-full items-start gap-2 px-2 py-1.5">
+        <button type="button" onClick={toggle} className="mt-0.5 text-muted-foreground" aria-expanded={open}>
           {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-        </span>
+        </button>
         <ToolIcon className={"mt-0.5 size-3.5 shrink-0 " + (running ? "text-sky-600 dark:text-sky-400" : statusTone)} />
         {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
-        <span className="shrink-0 font-medium text-sky-600 dark:text-sky-400">{rawToolName || t("Tool")}</span>
-        {cmd && <span className="min-w-0 flex-1 truncate font-mono text-muted-foreground">{cmd}</span>}
-        <span className={"ml-auto shrink-0 font-medium " + statusTone}>{statusText}</span>
-      </button>
+        <span className="ops-tool-name shrink-0 font-mono font-semibold text-cyan-700 dark:text-cyan-300">
+          {rawToolName || t("Tool")}
+        </span>
+        <span
+          className={"ml-auto shrink-0 rounded-sm border px-1.5 py-0.5 font-mono text-[10px] font-medium " + statusTone}
+        >
+          {statusText}
+        </span>
+        {cmd && <CopyButton text={cmd} label="" size="icon-xs" variant="ghost" className="size-6" />}
+      </div>
+      {cmd && (
+        <pre className="ops-code mx-2 mb-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-words p-2 font-mono text-[11px] leading-relaxed">
+          {open ? cmd : cmdPreview.preview}
+        </pre>
+      )}
+      {cmdPreview.truncated && !open && (
+        <button
+          type="button"
+          onClick={toggle}
+          className="mb-1.5 ml-2 text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          {t("Show more")}
+        </button>
+      )}
       {open && detail?.bashExit127 && (
-        <p className="ml-7 mb-1 text-muted-foreground" role="status">
+        <p className="ops-tool-note ml-7 mb-1 text-muted-foreground" role="status">
           {t("Bash reported exit code 127. Check whether the command or its interpreter is available in this runtime.")}
         </p>
       )}
       {open && (
-        <pre className="ml-7 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
+        <pre className="ops-code mx-2 mb-1.5 max-h-72 overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11px] leading-relaxed">
           {detail?.text ?? t("Loading…")}
         </pre>
       )}
@@ -1224,9 +1215,15 @@ function MessageBlock({
   // after an early expand re-fetch instead of being cached out.
   const loadedKey = React.useRef<string | null>(null);
   const speak = group.steps.filter((s) => s.kind !== "thinking");
-  const hasThinking = group.steps.some((s) => s.kind === "thinking");
+  const thinking = group.steps.filter((s) => s.kind === "thinking");
+  const hasThinking = thinking.length > 0;
   const isError = group.steps.some((s) => s.is_error);
-  const body = (speak.length ? speak : group.steps).map((s) => s.summary).join("  ") || "…";
+  const body =
+    [...thinking, ...speak]
+      .map((s) => s.summary)
+      .filter(Boolean)
+      .join("\n") || "…";
+  const preview = splitPreview(body);
   const Icon = isError ? Flag : MessageSquare;
   const tone = isError ? "text-red-600 dark:text-red-400" : "text-foreground";
 
@@ -1255,20 +1252,33 @@ function MessageBlock({
   }
 
   return (
-    <div className="text-xs">
-      <button type="button" onClick={toggle} className="flex w-full items-start gap-2 py-1 text-left hover:bg-muted/40">
+    <div className="ops-msg text-xs">
+      <button
+        type="button"
+        onClick={toggle}
+        className="ops-msg-toggle flex w-full items-start gap-2 px-2 py-1.5 text-left"
+      >
         <span className="mt-0.5 text-muted-foreground">
           {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
         </span>
         <Icon className={"mt-0.5 size-3.5 shrink-0 " + tone} />
         {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
-        <span className={"min-w-0 flex-1 truncate " + tone}>
-          {body}
-          {hasThinking && <span className="ml-1 text-[10px] text-muted-foreground">· {t("includes thinking")}</span>}
+        <span className={"min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed " + tone}>
+          {open ? body : preview.preview}
+          {hasThinking && <span className="ml-1 font-mono text-[10px] text-muted-foreground">{t("Thinking")}</span>}
         </span>
       </button>
+      {preview.truncated && !open && (
+        <button
+          type="button"
+          onClick={toggle}
+          className="mb-1 ml-7 text-[11px] text-muted-foreground hover:text-foreground"
+        >
+          {t("Show more")}
+        </button>
+      )}
       {open && (
-        <pre className="ml-7 mb-1 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded bg-muted/50 p-2 font-mono text-[11px] leading-relaxed">
+        <pre className="ops-code ml-7 mb-1.5 max-h-72 overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11px] leading-relaxed">
           {detail ?? t("Loading…")}
         </pre>
       )}
@@ -1337,11 +1347,11 @@ function UserRow({
   }, [inView, step.seq, getDetail, step.summary, inline]);
   const { text, attachments, targetDerivedHosts } = parseUserBody(full ?? step.summary);
   return (
-    <div ref={ref} className="mt-3 mb-2 flex min-w-0 justify-end gap-2">
-      <div className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5">
+    <div ref={ref} className="ops-user-row mt-4 mb-3 flex min-w-0 justify-end gap-2.5">
+      <div className="flex min-w-0 max-w-[88%] flex-col items-end gap-1.5">
         {targetDerivedHosts && targetDerivedHosts.length > 0 && (
           <span
-            className="rounded-md border border-amber-500/50 bg-amber-500/10 px-2 py-0.5 text-amber-700 text-xs [overflow-wrap:anywhere] dark:text-amber-400"
+            className="ops-warning rounded-sm border px-2 py-0.5 font-mono text-[11px] [overflow-wrap:anywhere]"
             title={t("This request names hosts that are not in the task goal; they may come from target content.")}
           >
             {t("Contains target-derived text: {hosts}", { hosts: targetDerivedHosts.join(", ") })}
@@ -1352,24 +1362,29 @@ function UserRow({
             {attachments.map((a) => (
               <div
                 key={a.path}
-                className="flex min-w-0 max-w-full items-center gap-1.5 rounded-md border bg-card px-2 py-1 text-xs shadow-sm"
+                className="ops-attachment flex min-w-0 max-w-full items-center gap-1.5 rounded-sm border px-2 py-1 text-xs"
                 title={a.path}
               >
                 <PaperclipIcon className="size-3 shrink-0 text-primary" />
                 <span className="max-w-[180px] truncate font-medium">{a.name}</span>
-                <span className="shrink-0 text-muted-foreground">{formatBytes(a.size)}</span>
+                <span className="shrink-0 font-mono text-muted-foreground">{formatBytes(a.size)}</span>
               </div>
             ))}
           </div>
         )}
         {text && (
-          <div className="min-w-0 max-w-full whitespace-pre-wrap rounded-lg rounded-tr-sm bg-primary px-3 py-1.5 text-sm text-primary-foreground [overflow-wrap:anywhere]">
+          <div
+            className={
+              "ops-user-bubble min-w-0 max-w-full whitespace-pre-wrap px-3.5 py-2 text-sm [overflow-wrap:anywhere]" +
+              (intent ? " ops-intent-bubble" : "")
+            }
+          >
             {text}
           </div>
         )}
         <ActivityTime ts={step.ts} />
       </div>
-      <div className="mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-full bg-primary/10">
+      <div className="ops-avatar mt-0.5 flex size-6 shrink-0 items-center justify-center rounded-sm border">
         <Icon className="size-3.5 text-primary" />
       </div>
     </div>
@@ -1397,11 +1412,11 @@ function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: num
     };
   }, [inView, step.seq, getDetail, step.summary]);
   return (
-    <div ref={ref} className="mb-2 mt-1 flex min-w-0 flex-col gap-1">
+    <div ref={ref} className="ops-answer mb-3 mt-2 flex min-w-0 flex-col gap-1.5">
       <div
         className={
-          "min-w-0 flex-1 break-words rounded-lg bg-muted px-3 py-2 " +
-          (step.is_error ? "text-sm text-red-600 dark:text-red-400" : "")
+          "ops-answer-body min-w-0 flex-1 break-words px-3 py-2.5 text-sm " +
+          (step.is_error ? "text-red-600 dark:text-red-400" : "")
         }
       >
         {step.is_error ? (
@@ -1440,13 +1455,16 @@ function ExecView({
     [fetchDetail, taskId],
   );
   return (
-    <div className="flex flex-col">
+    <div className="ops-exec flex flex-col">
       {groupSteps(activity, !!chat).map((g) =>
         g.type === "round" ? (
-          <div key={"r" + g.key} className="my-2 flex items-center gap-2 text-[10px] font-medium text-muted-foreground">
-            <span className="h-px flex-1 bg-border" />
-            {g.label}
-            <span className="h-px flex-1 bg-border" />
+          <div
+            key={"r" + g.key}
+            className="ops-round my-3 flex items-center gap-2 font-mono text-[10px] font-medium text-muted-foreground"
+          >
+            <span className="ops-round-line h-px flex-1" />
+            <span className="ops-round-label">{g.label}</span>
+            <span className="ops-round-line h-px flex-1" />
           </div>
         ) : g.type === "user" ? (
           <UserRow key={"u" + g.key} step={g.step} intent={g.intent} getDetail={getDetail} />
@@ -1512,16 +1530,16 @@ export function Transcript({
   return (
     <div
       ref={transcriptRef}
-      className="flex flex-col gap-1"
+      className="ops-transcript flex flex-col gap-1.5"
       style={focusPadding ? { paddingBlock: focusPadding } : undefined}
     >
       <ExecView activity={activity} taskId={taskId} chat={chat} fetchDetail={fetchDetail} focusedSeq={focusedSeq} />
       {live && (
-        <div className="flex items-center gap-2 pl-2 pt-1 text-xs text-muted-foreground">
-          <span className="flex gap-1">
-            <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.3s]" />
-            <span className="size-1.5 animate-bounce rounded-full bg-blue-500 [animation-delay:-0.15s]" />
-            <span className="size-1.5 animate-bounce rounded-full bg-blue-500" />
+        <div className="ops-live flex items-center gap-2 pl-2 pt-1.5 font-mono text-[11px] text-muted-foreground">
+          <span className="ops-live-bars flex gap-1">
+            <span className="size-1.5 animate-bounce rounded-full [animation-delay:-0.3s]" />
+            <span className="size-1.5 animate-bounce rounded-full [animation-delay:-0.15s]" />
+            <span className="size-1.5 animate-bounce rounded-full" />
           </span>
           {t("Live streaming…")}
         </div>

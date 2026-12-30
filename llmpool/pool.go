@@ -7,6 +7,7 @@ import (
 	"iter"
 	"log/slog"
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -33,7 +34,10 @@ type Member struct {
 	// WindowTokens is the profile's context window in tokens. A member whose
 	// window can't hold the request is skipped rather than made to fail on it.
 	WindowTokens int
-	Prov         llm.Provider
+	// RatePerMinute is the profile's configured request cap; overflow routing
+	// skips saturated members while another healthy chain member can serve.
+	RatePerMinute float64
+	Prov          llm.Provider
 }
 
 // RankActive is the Rank the caller gives the chain head (the active profile, or
@@ -87,18 +91,28 @@ func (p *Pool) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[
 		for i, m := range order {
 			emitted := false
 			var failed error
-			for ev, err := range m.Prov.Stream(ctx, req) {
-				if err != nil && !emitted && shouldFailover(ctx, err) {
-					failed = err
-					break // safe window: nothing reached the caller yet
+			endCall := p.health.BeginCall(m.ID)
+			stopped := false
+			func() {
+				defer endCall()
+				for ev, err := range m.Prov.Stream(ctx, req) {
+					if err != nil && !emitted && shouldFailover(ctx, err) {
+						failed = err
+						return // safe window: nothing reached the caller yet
+					}
+					emitted = true
+					if !yield(ev, err) {
+						stopped = true
+						return // caller stopped consuming (cancel / early exit)
+					}
+					if err != nil {
+						stopped = true
+						return // terminal error already handed to the caller
+					}
 				}
-				emitted = true
-				if !yield(ev, err) {
-					return // caller stopped consuming (cancel / early exit)
-				}
-				if err != nil {
-					return // terminal error already handed to the caller
-				}
+			}()
+			if stopped {
+				return
 			}
 			if failed == nil {
 				p.health.RecordCall(ctx, m.ID, true, false, nil) // completed: Pass
@@ -131,7 +145,9 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 	order := p.order(req)
 	var lastErr error
 	for i, m := range order {
+		endCall := p.health.BeginCall(m.ID)
 		msg, sr, usage, err := m.Prov.Complete(ctx, req)
+		endCall()
 		if err == nil {
 			p.health.RecordCall(ctx, m.ID, false, false, nil) // Pass
 			return msg, sr, usage, nil
@@ -166,8 +182,12 @@ func (p *Pool) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Mes
 // empty slice — if everything is filtered out, the head of the chain is tried
 // anyway, since stalling the engine is worse than one more failed request.
 func (p *Pool) order(req llm.CompletionRequest) []*Member {
-	est := estimateTokens(req)
-	var open []*Member
+	est := EstimateTokens(req)
+	type candidate struct {
+		m    *Member
+		load Load
+	}
+	var open []candidate
 	for _, m := range p.members {
 		if p.health.IsOpen(m.ID) {
 			continue
@@ -175,36 +195,61 @@ func (p *Pool) order(req llm.CompletionRequest) []*Member {
 		if m.WindowTokens > 0 && est > m.WindowTokens {
 			continue // would 400 on length — not a useful failover target
 		}
-		open = append(open, m)
+		open = append(open, candidate{m: m, load: p.health.Load(m.ID, m.RatePerMinute)})
 	}
 	if len(open) == 0 {
 		return p.members[:1] // last resort: probe the head rather than stall
 	}
-	return rotateGroups(open, p.rr.Add(1)-1)
-}
-
-// rotateGroups rotates each run of equal-ranked members by n, so profiles sharing
-// a priority take turns going first (free load-spreading across duplicate keys).
-// The chain head has its own Rank and always stays at the front.
-func rotateGroups(in []*Member, n uint64) []*Member {
-	out := make([]*Member, 0, len(in))
-	for i := 0; i < len(in); {
+	// Respect per-minute caps during spill-over: drop saturated members when at
+	// least one member still has budget. If all are saturated, use all of them.
+	var usable []candidate
+	for _, c := range open {
+		if !c.load.RateLimited {
+			usable = append(usable, c)
+		}
+	}
+	if len(usable) == 0 {
+		usable = open
+	}
+	// Rotate equal-rank duplicates, then stable-partition healthy ahead of
+	// overloaded. The active head stays first while healthy; once its in-flight
+	// count or EWMA latency crosses the threshold, overflow spills to the next
+	// healthy active chain member instead of queueing on a congested profile.
+	n := p.rr.Add(1) - 1
+	for i := 0; i < len(usable); {
 		j := i + 1
-		for j < len(in) && in[j].Rank == in[i].Rank {
+		for j < len(usable) && usable[j].m.Rank == usable[i].m.Rank {
 			j++
 		}
-		g := in[i:j]
-		if len(g) > 1 {
+		if g := usable[i:j]; len(g) > 1 {
 			off := int(n % uint64(len(g)))
+			tmp := append([]candidate(nil), g...)
 			for k := range g {
-				out = append(out, g[(k+off)%len(g)])
+				usable[i+k] = tmp[(k+off)%len(g)]
 			}
-		} else {
-			out = append(out, g...)
 		}
 		i = j
 	}
-	return out
+	healthy := make([]*Member, 0, len(usable))
+	overloaded := make([]candidate, 0, len(usable))
+	for _, c := range usable {
+		if c.load.Overloaded {
+			overloaded = append(overloaded, c)
+		} else {
+			healthy = append(healthy, c.m)
+		}
+	}
+	// When every candidate is overloaded, try the least-loaded first.
+	sort.SliceStable(overloaded, func(i, j int) bool {
+		if overloaded[i].load.InFlight != overloaded[j].load.InFlight {
+			return overloaded[i].load.InFlight < overloaded[j].load.InFlight
+		}
+		return overloaded[i].load.EWMA < overloaded[j].load.EWMA
+	})
+	for _, c := range overloaded {
+		healthy = append(healthy, c.m)
+	}
+	return healthy
 }
 
 // statusRe pulls the HTTP status out of the SDK's error text, which is formatted
@@ -280,7 +325,7 @@ func trimErr(err error) string {
 // whose prompt plus max_tokens exceeds the window, and shouldFailover never
 // retries a 400, so a member that can hold only the prompt is a member that
 // fails the whole call.
-func estimateTokens(req llm.CompletionRequest) int {
+func EstimateTokens(req llm.CompletionRequest) int {
 	n := 0
 	for _, s := range req.System {
 		n += len(s)

@@ -7,8 +7,9 @@ import (
 )
 
 // Planner quiet-mode (#79): an edge round is dropped only when BOTH hold — the
-// open-goal fingerprint is unchanged since the last completed round AND active
-// work exists (open or running intents). Every other combination plans.
+// open-goal fingerprint is unchanged since the last completed round AND a
+// claimable open intent remains. A running-only frontier plans, so free worker
+// lanes are not left idle. Every other combination plans.
 func TestPlannerQuietSkipEdge(t *testing.T) {
 	skipWithoutDSN(t)
 	m, err := NewManager(t.TempDir(), "")
@@ -60,7 +61,8 @@ func TestPlannerQuietSkipEdge(t *testing.T) {
 		t.Fatal("a closed goal must allow planning")
 	}
 
-	// goal back open, intent drained -> no active work -> plan
+	// goal back open, intent claimed: open == 0 while work is still running.
+	// Quiet mode must plan so the planner can fill idle worker lanes.
 	if err := store.SetNodeState(gid, "open"); err != nil {
 		t.Fatal(err)
 	}
@@ -69,6 +71,15 @@ func TestPlannerQuietSkipEdge(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.goalFP.Store(tt.ID, fp2)
+	claimed, _, err := store.ClaimNextReadyIntent("work#1")
+	if err != nil || claimed == nil || claimed.ID != iid {
+		t.Fatalf("claim intent: node=%v err=%v", claimed, err)
+	}
+	if e.quietSkipEdge(tt) {
+		t.Fatal("running intent with no open intent must allow planning")
+	}
+
+	// intent drained -> no active work -> plan
 	if err := store.SetIntentState(iid, "done"); err != nil {
 		t.Fatal(err)
 	}

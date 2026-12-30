@@ -172,7 +172,7 @@ function Composer({
     onSend();
   }
   return (
-    <div className="border-t p-3">
+    <div className="ops-composer border-t px-3 py-3 sm:px-4">
       {atts.length > 0 && (
         <div className="mb-2 flex flex-wrap gap-1.5">
           {atts.map((a) => (
@@ -258,6 +258,9 @@ function Composer({
           </Button>
         )}
       </div>
+      <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
+        {t("Enter to send, Shift+Enter for newline")}
+      </p>
     </div>
   );
 }

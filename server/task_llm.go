@@ -9,6 +9,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -291,6 +292,88 @@ func llmProfilePinFrom(ctx context.Context) (int64, bool) {
 	return id, ok
 }
 
+type llmRequestSizeKey struct{}
+
+func withLLMRequestSize(ctx context.Context, req llm.CompletionRequest) context.Context {
+	return context.WithValue(ctx, llmRequestSizeKey{}, llmpool.EstimateTokens(req))
+}
+
+func llmRequestSizeFrom(ctx context.Context) int {
+	if ctx == nil {
+		return 0
+	}
+	n, _ := ctx.Value(llmRequestSizeKey{}).(int)
+	return n
+}
+
+// spillTaskProfile picks a less-loaded ready chain profile when the selected
+// one is overloaded, saturated by rate_per_minute, or cannot hold the request,
+// while respecting context-window limits. Pinned selections stay pinned so
+// per-intent rotation remains deterministic.
+func (r *taskLLMRuntime) spillTaskProfile(ctx context.Context, pt *db.Task, selected int64) int64 {
+	if r.s == nil || r.s.llmHealth == nil || pt == nil || selected == 0 || len(pt.ReadyLLMProfileIDs) <= 1 {
+		return selected
+	}
+	if _, pinned := llmProfilePinFrom(ctx); pinned {
+		return selected
+	}
+	est := llmRequestSizeFrom(ctx)
+	type cand struct {
+		id       int64
+		inflight int
+		ewma     time.Duration
+	}
+	var healthy []int64
+	var overflow []cand
+	seen := map[int64]bool{}
+	consider := func(id int64) {
+		if id == 0 || seen[id] {
+			return
+		}
+		seen[id] = true
+		if r.s.llmHealth.IsOpen(id) {
+			return
+		}
+		cfg, ok := r.s.loadProfileConfig(id)
+		if !ok {
+			return
+		}
+		if est > 0 && cfg.ContextWindowTokens() > 0 && est > cfg.ContextWindowTokens() {
+			return
+		}
+		load := r.s.llmHealth.Load(id, cfg.RatePerMinute)
+		if !load.Overloaded && !load.RateLimited {
+			healthy = append(healthy, id)
+			return
+		}
+		overflow = append(overflow, cand{id: id, inflight: load.InFlight, ewma: load.EWMA})
+	}
+	consider(selected)
+	for _, id := range pt.ReadyLLMProfileIDs {
+		consider(id)
+	}
+	if len(healthy) > 0 {
+		// Prefer the selected profile when it is healthy; otherwise the first
+		// healthy ready chain member (the spill target).
+		for _, id := range healthy {
+			if id == selected {
+				return selected
+			}
+		}
+		return healthy[0]
+	}
+	if len(overflow) == 0 {
+		return selected
+	}
+	sort.SliceStable(overflow, func(i, j int) bool {
+		if overflow[i].inflight != overflow[j].inflight {
+			return overflow[i].inflight < overflow[j].inflight
+		}
+		return overflow[i].ewma < overflow[j].ewma
+	})
+	return overflow[0].id
+}
+
 type taskLLMStreamHooks struct {
 	current    func(context.Context) (taskLLMSelection, error)
 	exhaust    func(taskLLMSelection, error) (db.TaskLLMTransition, error)
@@ -300,6 +383,9 @@ type taskLLMStreamHooks struct {
 	// is not already the failover Pool (the chain, a bound agent, the global
 	// profile). Optional: test literals leave it nil and the call sites skip it.
 	recordHealth func(ctx context.Context, profileID int64, stream, committed bool, err error)
+	// beginCall records in-flight/EWMA/rate pressure for a non-Pool profile and
+	// returns the completion callback. Optional (nil = no load accounting).
+	beginCall func(profileID int64) func()
 	// profileName resolves an llm_profiles id to its display name for the
 	// structured llm_error payload (failover_to / profile_name). Optional.
 	profileName func(id int64) string
@@ -363,6 +449,8 @@ func (r *taskLLMRuntime) currentFor(ctx context.Context) (taskLLMSelection, erro
 					break
 				}
 			}
+		} else {
+			sel.profileID = r.spillTaskProfile(ctx, pt, sel.profileID)
 		}
 		prov, cfg, ok := r.s.providerForProfile(sel.profileID)
 		if !ok {
@@ -473,6 +561,12 @@ func (r *taskLLMRuntime) streamHooks() taskLLMStreamHooks {
 		transition: func(selection taskLLMSelection, transition db.TaskLLMTransition, cause error) {
 			r.s.emitTaskLLMTransition(selection.task, transition, cause)
 		},
+		beginCall: func(profileID int64) func() {
+			if profileID == 0 || r.s == nil || r.s.llmHealth == nil {
+				return func() {}
+			}
+			return r.s.llmHealth.BeginCall(profileID)
+		},
 		profileName: func(id int64) string {
 			if id <= 0 || r.s == nil {
 				return ""
@@ -525,6 +619,9 @@ func (r *taskLLMRuntime) Complete(ctx context.Context, req llm.CompletionRequest
 }
 
 func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest, hooks taskLLMStreamHooks) (llm.Message, string, llm.Usage, error) {
+	ctx = withLLMRequestSize(ctx, req)
+	endWait := agent.BeginLLMWait(ctx)
+	defer endWait()
 	// total is the usage of the logical call: the sum of every physical attempt
 	// (same-provider retries and profile failover). Each attempt is already billed
 	// once by the recorder below; this sum only feeds the caller's accounting.
@@ -549,7 +646,12 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 			if llmRequestTimeout > 0 {
 				attemptCtx, cancelAttempt = context.WithTimeout(ctx, llmRequestTimeout)
 			}
+			endCall := func() {}
+			if hooks.beginCall != nil {
+				endCall = hooks.beginCall(selection.healthProfileID)
+			}
 			msg, sr, usage, callErr = selection.provider.Complete(attemptCtx, req)
+			endCall()
 			timedOut := errors.Is(attemptCtx.Err(), context.DeadlineExceeded)
 			if cancelAttempt != nil {
 				cancelAttempt()
@@ -623,6 +725,9 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 
 func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest, hooks taskLLMStreamHooks) iter.Seq2[llm.StreamEvent, error] {
 	return func(yield func(llm.StreamEvent, error) bool) {
+		ctx = withLLMRequestSize(ctx, req)
+		endWait := agent.BeginLLMWait(ctx)
+		defer endWait()
 		for {
 			selection, err := hooks.current(ctx)
 			if err != nil {
@@ -705,6 +810,10 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 						stallCause = c
 					}
 				}
+				endCall := func() {}
+				if hooks.beginCall != nil {
+					endCall = hooks.beginCall(selection.healthProfileID)
+				}
 				for event, err := range selection.provider.Stream(attemptCtx, req) {
 					wd.bump()
 					if err != nil {
@@ -723,6 +832,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 							}
 							if !flushBuffered() {
 								stopAttempt()
+								endCall()
 								return
 							}
 							continue
@@ -734,6 +844,7 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 						if len(pending) > 0 || noticeBuf.Len() > 0 {
 							if !flushBuffered() {
 								stopAttempt()
+								endCall()
 								return
 							}
 						} else {
@@ -741,16 +852,19 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 						}
 						if !forward(event) {
 							stopAttempt()
+							endCall()
 							return
 						}
 						continue
 					}
 					if !forward(event) {
 						stopAttempt()
+						endCall()
 						return
 					}
 				}
 				stopAttempt()
+				endCall()
 				if stallCause != nil && streamErr == nil {
 					streamErr = stallCause
 				}
@@ -1066,6 +1180,46 @@ func (s *Server) agentBindingProvider(agentKey string) (llm.Provider, agent.Conf
 	return s.poolForBinding(*id, prov, cfg), cfg, *id, true
 }
 
+// fastCompactionProvider picks the healthy pool profile with the lowest EWMA
+// latency, skipping excluded, open, overloaded, and rate-limited members. Used
+// as the compactor fallback after a primary timeout. Returns nil when no
+// healthier alternative exists.
+func (s *Server) fastCompactionProvider(primary llm.Provider) llm.Provider {
+	if s == nil || s.m == nil || s.m.pg == nil {
+		return nil
+	}
+	profs, err := s.m.pg.PoolProfiles()
+	if err != nil {
+		return nil
+	}
+	var best llm.Provider
+	bestEWMA := time.Duration(1<<63 - 1)
+	bestInflight := int(^uint(0) >> 1)
+	for _, p := range profs {
+		if p == nil || p.PoolExclude {
+			continue
+		}
+		if s.llmHealth != nil && s.llmHealth.IsOpen(p.ID) {
+			continue
+		}
+		prov, cfg, ok := s.providerForProfile(p.ID)
+		if !ok || prov == nil || prov == primary {
+			continue
+		}
+		load := llmpool.Load{}
+		if s.llmHealth != nil {
+			load = s.llmHealth.Load(p.ID, cfg.RatePerMinute)
+		}
+		if load.Overloaded || load.RateLimited {
+			continue
+		}
+		if best == nil || load.EWMA < bestEWMA || (load.EWMA == bestEWMA && load.InFlight < bestInflight) {
+			best, bestEWMA, bestInflight = prov, load.EWMA, load.InFlight
+		}
+	}
+	return best
+}
+
 // globalProvider returns the process-wide provider (persisted active profile or
 // environment config) — the last resort once a role has neither a binding nor a
 // task chain.
@@ -1206,14 +1360,23 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	// (agentsForTask) is exactly what the engine actually drives through the authoritative
 	// resolver, so the Compactor must hook in here. The planner provider goes through task routing (§4: same model as the agent, resolved with the task's LLM chain); compaction uses Complete to generate the body in one shot.
 	compactorProv := llm.Provider(plannerRuntime)
+	compactor := agent.NewCompactor(compactorProv, "task-router")
 	if raw := strings.TrimSpace(os.Getenv("ARTEX_COMPACTION_PROFILE_ID")); raw != "" {
 		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
 			if prov, _, ok := s.providerForProfile(id); ok {
 				compactorProv = prov
+				compactor = agent.NewCompactor(compactorProv, "task-router")
 			}
 		}
 	}
-	pl.SetCompactor(agent.NewCompactor(compactorProv, "task-router"))
+	if fb := s.fastCompactionProvider(compactorProv); fb != nil {
+		compactor.SetFallbackProvider(fb)
+	} else if compactorProv != plannerRuntime {
+		compactor.SetFallbackProvider(plannerRuntime)
+	} else {
+		compactor.SetFallbackProvider(workerRuntime)
+	}
+	pl.SetCompactor(compactor)
 	// RSI shadow mode: select evidence-backed lessons for this task. Off by
 	// default; shadow logs what would be shown, inject appends the block.
 	s.wireTaskLessons(t, wk, pl)

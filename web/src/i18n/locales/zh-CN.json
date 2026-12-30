@@ -3052,5 +3052,12 @@
   "Intent failed with a tool or model error": "意图因工具或模型错误而失败",
   "Intent was stopped by the planner or operator": "意图已被规划器或操作员停止",
   "Agent status legend": "Agent 状态图例",
-  "Live badge means activity in the last 15s": "Live 标记表示最近 15 秒内有活动"
+  "Live badge means activity in the last 15s": "Live 标记表示最近 15 秒内有活动",
+  "Open / Queued": "待领 / 排队",
+  "Exhausted / Stopped": "耗尽 / 已停止",
+  "Show more": "展开",
+  "Show less": "收起",
+  "Turn cap": "轮次上限",
+  "Time cap": "时限",
+  "LLM error": "模型错误"
 }

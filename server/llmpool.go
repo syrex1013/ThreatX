@@ -256,6 +256,7 @@ func (s *Server) poolMember(p *db.LLMProfile, rank int) *llmpool.Member {
 		// compaction math, which would let an 8K profile accept a 16K request
 		// and then 400 without failover.
 		WindowTokens: cfg.ContextWindowTokens(), Prov: prov,
+		RatePerMinute: p.RatePerMinute,
 	}
 }
 
@@ -294,6 +295,7 @@ func (s *Server) poolChain(headID int64, headProv llm.Provider, headCfg agent.Co
 		ID: head.ID, Name: head.Name, Model: head.Model, Format: head.Format,
 		Priority: head.Priority, Active: head.IsDefault, Rank: llmpool.RankActive,
 		WindowTokens: headCfg.ContextWindowTokens(), Prov: headProv,
+		RatePerMinute: headCfg.RatePerMinute,
 	}}
 	for _, p := range profs {
 		if p.ID == headID {

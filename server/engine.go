@@ -1060,18 +1060,21 @@ func resetPlannerTimer(timer *time.Timer, d time.Duration) {
 
 // quietSkipEdge reports whether an edge-triggered planning round should be
 // dropped (#79): the open-goal set is unchanged since the last completed round
-// AND active work exists (open or running intents). Fails open (false) on any
-// store error: when in doubt, plan, preserving the pre-quiet-mode behavior.
+// AND a claimable open intent remains. Fails open (false) on any store error:
+// when in doubt, plan, preserving the pre-quiet-mode behavior.
 func (e *Engine) quietSkipEdge(t *Task) bool {
 	fp, err := t.Store.OpenGoalFingerprint()
 	if err != nil {
 		return false
 	}
-	if last, ok := e.goalFP.Load(t.ID); !ok || last != fp {
+	if cur, ok := e.goalFP.Load(t.ID); !ok || cur.(string) != fp {
 		return false
 	}
-	active, err := t.Store.HasRunnableOrRunningIntent()
-	return err == nil && active
+	// Skip only when workers have claimable OPEN work. If open == 0 while
+	// intents are still running, free worker lanes are starved and the planner
+	// must wake immediately to dispatch more work.
+	active, err := t.Store.CountReadyIntents()
+	return err == nil && active > 0
 }
 
 // plannerGateContext tags a planning round's context for the target gate: the
@@ -1130,6 +1133,9 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		debounce := e.debounce
 		if fastCTF(mode) && (debounce <= 0 || debounce > fastCTFPlannerDebounce) {
 			debounce = fastCTFPlannerDebounce
+		}
+		if src == "starvation" {
+			debounce = 0
 		}
 		timer := time.NewTimer(debounce)
 	drain:
@@ -1195,12 +1201,10 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		if !allowed {
 			return
 		}
-		// quiet-mode (#79): an edge round is redundant while work is in flight
-		// and the open-goal set is unchanged since the last completed round —
-		// there is no new decision for the plan to make. Drain the triggers so
-		// they do not accumulate and let the heartbeat supervise; the next edge
-		// after a goal opens or closes, or once the frontier drains and all
-		// workers are idle, plans for real.
+		// quiet-mode (#79): an edge round is redundant while claimable open
+		// intents remain and the open-goal set is unchanged since the last
+		// completed round. Running-only work does not skip: free worker lanes
+		// need a fresh plan. Drain the triggers so they do not accumulate.
 		if src == "edge" && t.PlanQuietMode && e.quietSkipEdge(t) {
 			t.drainTriggers()
 			log.Printf("[planner] task %s quiet: work in flight, goals unchanged, edge round skipped", t.ID)
@@ -1282,6 +1286,8 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			return
 		case <-t.notify:
 			runRound("edge") // worker finish / finding / kill / resume / seed first round
+		case <-t.starveNotify:
+			runRound("starvation") // open == 0 while free worker lanes remain: plan immediately
 		case tick := <-heartbeat.C:
 			// Periodic safety net: deadlock fallback + wake up to supervise in-flight workers (steer/kill) + periodic recheck.
 			if staleHeartbeat(tick, lastRoundEnd) {
@@ -1459,7 +1465,30 @@ func (e *Engine) runWorkerStep(ctx context.Context, t *Task, name string, worker
 		return false
 	}
 	log.Printf("[worker %s] task %s claimed intent #%d", name, t.ID, intent.ID)
+	e.wakePlannerIfStarved(t)
 	return e.runIntent(ctx, t, name, worker, intent, token, "", "")
+}
+
+// wakePlannerIfStarved triggers an immediate planning wake when the frontier has
+// no claimable open intents left and active workers are below concurrency.
+func (e *Engine) wakePlannerIfStarved(t *Task) {
+	if e.IsPaused(t.ID) || e.IsDeleting(t.ID) || e.isSettling(t.ID) || isTerminalStatus(e.m.TaskStatus(t.ID)) {
+		return
+	}
+	workers := e.m.Workers()
+	if workers <= 0 {
+		return
+	}
+	if open, err := t.Store.CountReadyIntents(); err != nil || open > 0 {
+		return
+	}
+	running, err := t.Store.CountRunningIntents()
+	if err != nil {
+		return
+	}
+	if running > 0 && running < workers {
+		t.NotifyStarvation()
+	}
 }
 
 // intentWorkContext resolves the cached per-task exec context and returns a
@@ -1653,7 +1682,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// than a planner kill so the intent settles (exhausted) and the planner
 	// continues instead of mistaking it for a stopped direction.
 	if errors.Is(workCause, context.DeadlineExceeded) && ectx.Err() == nil && err != nil {
-		if err := t.Store.SettleIntentClaim(intent.ID, token, "exhausted"); err != nil {
+		if err := t.Store.SettleIntentClaimDetailed(intent.ID, token, "exhausted", "", agent.ExhaustedTimeCap); err != nil {
 			log.Printf("[worker %s] task %s intent #%d failed to persist the hard-timeout state: %v", name, t.ID, intent.ID, err)
 		}
 		log.Printf("[worker %s] task %s intent #%d ended by hard wall-clock timeout (exhausted)", name, t.ID, intent.ID)
@@ -1692,7 +1721,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// The hard-fallback cancel of task-timeout settlement (not pause, not kill) cancelled
 	// this run → classify it as exhausted (settled), not mislabeled blocked. By then the worker has usually written its result back during the settlement phase.
 	if ectx.Err() != nil && e.isSettling(t.ID) {
-		if err := t.Store.SettleIntentClaim(intent.ID, token, "exhausted"); err != nil {
+		if err := t.Store.SettleIntentClaimDetailed(intent.ID, token, "exhausted", "", agent.ExhaustedTimeCap); err != nil {
 			log.Printf("[worker %s] task %s intent #%d failed to persist the timeout-settlement state: %v", name, t.ID, intent.ID, err)
 		}
 		log.Printf("[worker %s] task %s intent #%d ended by task-timeout settlement (exhausted), wrote back %s", name, t.ID, intent.ID, wrote)
@@ -1743,10 +1772,11 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		log.Printf("[worker %s] intent %d ran out of time (exhausted), wrote back %s after settling", name, intent.ID, wrote)
 	}
 	var stateErr error
+	exhaustedReason := agent.ExhaustedReason(reason, err)
 	if state == "blocked" && isTaskLLMChainExhausted(err) {
-		stateErr = t.Store.SettleIntentClaimBlocked(intent.ID, token, db.IntentBlockedLLMQuota)
+		stateErr = t.Store.SettleIntentClaimDetailed(intent.ID, token, "blocked", db.IntentBlockedLLMQuota, exhaustedReason)
 	} else {
-		stateErr = t.Store.SettleIntentClaim(intent.ID, token, state)
+		stateErr = t.Store.SettleIntentClaimDetailed(intent.ID, token, state, "", exhaustedReason)
 	}
 	if stateErr != nil {
 		log.Printf("[worker %s] task %s intent #%d failed to persist terminal state %s: %v", name, t.ID, intent.ID, state, stateErr)
@@ -1839,12 +1869,64 @@ func sleepCtx(ctx context.Context, d time.Duration) (done bool) {
 }
 
 func (e *Engine) claimNext(t *Task, name string) (*db.Node, string) {
+	if e.yieldClaimToFairerTask(t) {
+		return nil, ""
+	}
 	intent, token, err := t.Store.ClaimNextReadyIntent(name)
 	if err != nil {
 		log.Printf("[worker %s] task %s claim failed: %v", name, t.ID, err)
 		return nil, ""
 	}
 	return intent, token
+}
+
+// yieldClaimToFairerTask skips this claim when another started task has ready
+// intents and fewer running workers, then wakes that task's idle workers.
+func (e *Engine) yieldClaimToFairerTask(t *Task) bool {
+	if e == nil || e.m == nil || t == nil || t.Store == nil {
+		return false
+	}
+	selfReady, err := t.Store.CountReadyIntents()
+	if err != nil || selfReady <= 0 {
+		return false
+	}
+	selfRunning, err := t.Store.CountRunningIntents()
+	if err != nil {
+		return false
+	}
+	self := claimLoad{ID: t.ID, Running: selfRunning, Ready: selfReady}
+	var others []claimLoad
+	var wake []*Task
+	for _, other := range e.m.List() {
+		if other == nil || other.ID == t.ID || other.Store == nil {
+			continue
+		}
+		if !e.Started(other.ID) || e.IsPaused(other.ID) || e.IsDeleting(other.ID) || e.isSettling(other.ID) {
+			continue
+		}
+		if isTerminalStatus(e.m.TaskStatus(other.ID)) {
+			continue
+		}
+		ready, err := other.Store.CountReadyIntents()
+		if err != nil || ready <= 0 {
+			continue
+		}
+		running, err := other.Store.CountRunningIntents()
+		if err != nil {
+			continue
+		}
+		others = append(others, claimLoad{ID: other.ID, Running: running, Ready: ready})
+		if running < selfRunning {
+			wake = append(wake, other)
+		}
+	}
+	if !shouldYieldClaim(self, others) {
+		return false
+	}
+	for _, other := range wake {
+		other.NotifyWorkers()
+	}
+	return true
 }
 
 func (e *Engine) statefulGuardForTask() *intercept.StatefulTargetGuard {

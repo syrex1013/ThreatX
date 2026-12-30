@@ -3052,5 +3052,12 @@
   "Intent failed with a tool or model error": "Zadanie zakończyło się błędem narzędzia lub modelu",
   "Intent was stopped by the planner or operator": "Zadanie zostało zatrzymane przez planistę lub operatora",
   "Agent status legend": "Legenda statusów agentów",
-  "Live badge means activity in the last 15s": "Znacznik Live oznacza aktywność w ciągu ostatnich 15 s"
+  "Live badge means activity in the last 15s": "Znacznik Live oznacza aktywność w ciągu ostatnich 15 s",
+  "Open / Queued": "Otwarte / W kolejce",
+  "Exhausted / Stopped": "Wyczerpane / Zatrzymane",
+  "Show more": "Pokaż więcej",
+  "Show less": "Pokaż mniej",
+  "Turn cap": "Limit tur",
+  "Time cap": "Limit czasu",
+  "LLM error": "Błąd LLM"
 }

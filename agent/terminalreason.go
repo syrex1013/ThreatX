@@ -46,6 +46,30 @@ var reasonHint = map[harness.TerminalReason]string{
 	harness.ReasonAbortedTools:      "the run was cancelled during tool execution",
 }
 
+// Exhausted reason codes recorded in intent payload.metadata for the UI.
+const (
+	ExhaustedTurnCap  = "turn_cap"
+	ExhaustedTimeCap  = "time_cap"
+	ExhaustedLLMError = "llm_error"
+)
+
+// ExhaustedReason classifies why a worker run ended without normal completion:
+// turn cap → turn_cap, wall-clock cap → time_cap, provider/LLM failure → llm_error.
+// Returns "" for a normal completion.
+func ExhaustedReason(reason harness.TerminalReason, err error) string {
+	if err != nil || reason == harness.ReasonModelError {
+		return ExhaustedLLMError
+	}
+	switch reason {
+	case harness.ReasonMaxTurns:
+		return ExhaustedTurnCap
+	case harness.ReasonTimeout:
+		return ExhaustedTimeCap
+	default:
+		return ""
+	}
+}
+
 // refusalHint explains a turn the provider declined (see IsRefusalStop).
 const refusalHint = "the provider's safety system declined this request, so the model produced no output; the intent was not completed, and resending the same request unchanged is expected to be refused again. With LLM Recording on, the raw response carries the provider's stop details"
 

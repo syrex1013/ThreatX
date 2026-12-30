@@ -1452,6 +1452,24 @@ WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state='running' AND uncl
 	return s.settleIntentClaimResult(id, token, res, err)
 }
 
+// SettleIntentClaimDetailed is the fenced terminal settlement that also records
+// an exhausted_reason code in the intent payload (e.g. turn_cap, time_cap,
+// llm_error) so the UI can distinguish exhaustion causes. blockedReason is used
+// only when state is "blocked" (empty falls back to worker_error).
+func (s *ExplorationStore) SettleIntentClaimDetailed(id int64, token, state, blockedReason, exhaustedReason string) error {
+	terminal := state == "done" || state == "blocked" || state == "exhausted" || state == "stopped"
+	res, err := s.db.Exec(`UPDATE exploration_nodes
+SET state=$1,
+    blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF($6,''), NULLIF(blocked_reason,''), 'worker_error') ELSE NULL END,
+    payload=CASE WHEN $7<>'' THEN jsonb_set(COALESCE(payload,'{}'::jsonb), '{exhausted_reason}', to_jsonb($7::text), true) ELSE payload END,
+    content_version=content_version+1,
+    completed_at=CASE WHEN $5 THEN now() ELSE NULL END,
+    unclaim_token=NULL
+WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state='running' AND unclaim_token=$4`,
+		state, id, s.expID, token, terminal, blockedReason, exhaustedReason)
+	return s.settleIntentClaimResult(id, token, res, err)
+}
+
 // settleIntentClaimResult turns a fenced settle that matched no row into the
 // explicit rejection: claim lost unless the token is still the current one.
 func (s *ExplorationStore) settleIntentClaimResult(id int64, token string, res sql.Result, err error) error {

@@ -3052,5 +3052,12 @@
   "Intent failed with a tool or model error": "Intent thất bại do lỗi công cụ hoặc mô hình",
   "Intent was stopped by the planner or operator": "Intent đã bị người lập kế hoạch hoặc người vận hành dừng",
   "Agent status legend": "Chú giải trạng thái tác nhân",
-  "Live badge means activity in the last 15s": "Nhãn Live nghĩa là có hoạt động trong 15 giây qua"
+  "Live badge means activity in the last 15s": "Nhãn Live nghĩa là có hoạt động trong 15 giây qua",
+  "Open / Queued": "Mở / Đang chờ",
+  "Exhausted / Stopped": "Hết ngân sách / Đã dừng",
+  "Show more": "Xem thêm",
+  "Show less": "Thu gọn",
+  "Turn cap": "Giới hạn lượt",
+  "Time cap": "Giới hạn thời gian",
+  "LLM error": "Lỗi LLM"
 }

@@ -98,6 +98,14 @@ func (s *ExplorationStore) CountReadyIntents() (int, error) {
 	return n, err
 }
 
+// CountRunningIntents reports how many intents currently hold a worker claim.
+func (s *ExplorationStore) CountRunningIntents() (int, error) {
+	var n int
+	err := s.db.QueryRow(`SELECT count(*) FROM exploration_nodes WHERE exploration_id=$1
+ AND kind='intent' AND state='running'`, s.expID).Scan(&n)
+	return n, err
+}
+
 // HasRunnableOrRunningIntent reports whether workers can make progress now.
 // HasActiveIntent also includes delayed work and is used when deciding completion.
 func (s *ExplorationStore) HasRunnableOrRunningIntent() (bool, error) {

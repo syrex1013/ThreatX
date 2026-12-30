@@ -38,6 +38,29 @@ func (s State) Open() bool { return time.Now().Before(s.OpenUntil) }
 // key) trip on the first regardless. Overridable via Registry.SetPolicy.
 const softTripAfter = 3
 
+// Default routing thresholds: a profile at four in-flight requests or with an
+// EWMA latency above 45s is overloaded, so overflow spills to the next healthy
+// chain member. SetRoutingPolicy overrides both.
+const (
+	defaultMaxInflight     = 4
+	defaultDegradedLatency = 45 * time.Second
+)
+
+type trafficState struct {
+	inflight int
+	ewma     time.Duration
+	last     time.Time
+	recent   []time.Time // request start times in the last minute
+}
+
+// Load is one profile's live routing pressure.
+type Load struct {
+	InFlight    int
+	EWMA        time.Duration
+	RateLimited bool
+	Overloaded  bool
+}
+
 // Registry holds the circuit-breaker state of every profile, keyed by profile id.
 // It is process-wide and outlives any single Pool instance, so rebuilding the pool
 // (saving an unrelated profile, toggling a setting) never clears what we've learned
@@ -58,6 +81,99 @@ type Registry struct {
 	// Trip runs on the failure path of every request.
 	softTrip int
 	cooldown time.Duration
+
+	// Live routing pressure, process-wide alongside breaker state so a Pool
+	// rebuilt on profile edits keeps seeing the same in-flight/Latency picture.
+	traffic         map[int64]*trafficState
+	maxInflight     int
+	degradedLatency time.Duration
+}
+
+// SetRoutingPolicy configures when a profile is considered overloaded for
+// spill-over. maxInflight <= 0 disables the in-flight cap; degraded <= 0
+// disables the latency trigger (0 keeps defaults only in NewRegistry).
+func (r *Registry) SetRoutingPolicy(maxInflight int, degraded time.Duration) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.maxInflight = maxInflight
+	r.degradedLatency = degraded
+}
+
+// BeginCall records one physical request against id and returns a function that
+// completes it, updating in-flight count and EWMA latency. id 0 is a no-op.
+// Callers must always invoke the returned function (defer).
+func (r *Registry) BeginCall(id int64) func() {
+	if id == 0 {
+		return func() {}
+	}
+	start := time.Now()
+	r.mu.Lock()
+	tr := r.traffic[id]
+	if tr == nil {
+		tr = &trafficState{}
+		r.traffic[id] = tr
+	}
+	tr.inflight++
+	tr.last = start
+	cutoff := start.Add(-time.Minute)
+	keep := tr.recent[:0]
+	for _, t := range tr.recent {
+		if t.After(cutoff) {
+			keep = append(keep, t)
+		}
+	}
+	tr.recent = append(keep, start)
+	r.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			elapsed := time.Since(start)
+			r.mu.Lock()
+			if tr.inflight > 0 {
+				tr.inflight--
+			}
+			if tr.ewma == 0 {
+				tr.ewma = elapsed
+			} else {
+				tr.ewma = (tr.ewma*3 + elapsed) / 4
+			}
+			tr.last = time.Now()
+			r.mu.Unlock()
+		})
+	}
+}
+
+// Load snapshots one profile's current routing pressure. Stale EWMA data is
+// ignored once the profile has been idle for two minutes so a single slow burst
+// does not keep spilling forever.
+func (r *Registry) Load(id int64, ratePerMinute float64) Load {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	tr := r.traffic[id]
+	if tr == nil {
+		return Load{}
+	}
+	now := time.Now()
+	cutoff := now.Add(-time.Minute)
+	keep := tr.recent[:0]
+	for _, t := range tr.recent {
+		if t.After(cutoff) {
+			keep = append(keep, t)
+		}
+	}
+	tr.recent = keep
+	ewma := tr.ewma
+	if !tr.last.IsZero() && now.Sub(tr.last) > 2*time.Minute && tr.inflight == 0 {
+		ewma = 0
+	}
+	out := Load{
+		InFlight:    tr.inflight,
+		EWMA:        ewma,
+		RateLimited: ratePerMinute > 0 && float64(len(tr.recent)) >= ratePerMinute,
+	}
+	out.Overloaded = (r.maxInflight > 0 && tr.inflight >= r.maxInflight) ||
+		(r.degradedLatency > 0 && ewma > r.degradedLatency)
+	return out
 }
 
 // SetPolicy overrides the breaker's two knobs. softTrip: how many consecutive
@@ -93,7 +209,14 @@ func (r *Registry) coolFor(trips int) time.Duration {
 
 // NewRegistry builds an empty registry. persist/forget may be nil.
 func NewRegistry(persist func(id int64, st State), forget func(id int64)) *Registry {
-	return &Registry{m: map[int64]*State{}, persist: persist, forget: forget}
+	return &Registry{
+		m:               map[int64]*State{},
+		persist:         persist,
+		forget:          forget,
+		traffic:         map[int64]*trafficState{},
+		maxInflight:     defaultMaxInflight,
+		degradedLatency: defaultDegradedLatency,
+	}
 }
 
 // Restore seeds state loaded from the DB at startup (bypasses persistence).

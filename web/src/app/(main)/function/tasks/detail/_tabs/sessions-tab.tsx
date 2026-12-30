@@ -6,6 +6,7 @@ import {
   ArrowUpIcon,
   BrainIcon,
   ChevronDownIcon,
+  ChevronRightIcon,
   CircleCheckIcon,
   CircleSlashIcon,
   CircleXIcon,
@@ -59,6 +60,7 @@ import { setVisibleInterval } from "@/lib/polling";
 import { isBtwCommand } from "@/lib/side-questions";
 import { statusMeta } from "@/lib/status";
 import { taskAssetSourceLabel, taskAssetTypeLabel } from "@/lib/task-assets";
+import { workerTurnTimeBadge } from "@/lib/transcript-preview";
 import type {
   Activity,
   ChatAttachment,
@@ -73,6 +75,7 @@ import type {
   TokenTotal,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { exhaustedStartsCollapsed, groupWorkerSessions, type WorkerFilter } from "@/lib/worker-sidebar";
 
 // resolutionLabel names the LLM a session runs on. The badge shows this alone and
 // keeps the model id in its tooltip. Env-backed configs can arrive without a name,
@@ -193,6 +196,13 @@ const WORKER_STATUS_LEGEND: { status: SessionStatus; desc: string }[] = [
 
 function sessionStatusLabel(status: SessionStatus): string {
   return statusMeta("intent", sessionStatusKey[status]).label;
+}
+
+function exhaustedReasonLabel(reason: string): string {
+  if (reason === "turn_cap") return t("Turn cap");
+  if (reason === "time_cap") return t("Time cap");
+  if (reason === "llm_error") return t("LLM error");
+  return "";
 }
 
 function sessionStatusTitle(status: SessionStatus): string {
@@ -384,6 +394,8 @@ function SessionItem({
   onCancel,
   controlling,
   deleted,
+  badge,
+  reason,
 }: {
   s: Session;
   active: boolean;
@@ -394,6 +406,8 @@ function SessionItem({
   onCancel?: () => void;
   controlling?: boolean;
   deleted?: boolean;
+  badge?: string;
+  reason?: string;
 }) {
   const icon = deleted ? (
     <Trash2Icon className="size-3.5 text-destructive" />
@@ -412,20 +426,15 @@ function SessionItem({
     // pending = open (unclaimed) intent; running and paused ones are also deletable.
     (s.status === "running" || s.status === "paused" || s.status === "pending");
   return (
-    <div
-      className={cn(
-        "group/session flex w-full items-center rounded-md transition-colors",
-        active ? "bg-accent text-accent-foreground" : "hover:bg-accent/50",
-      )}
-    >
+    <div data-active={active ? "true" : "false"} className="ops-session-item group/session flex w-full items-center">
       <button
         type="button"
         onClick={onClick}
-        className="flex min-w-0 flex-1 items-center gap-1 px-2 py-1.5 text-left text-sm"
+        className="flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 text-left text-sm"
       >
         {icon ?? <span className="size-3.5 shrink-0" />}
         {s.intent_id && (
-          <span className="shrink-0 rounded bg-muted px-1 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+          <span className="ops-id shrink-0 rounded-sm border px-1 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
             #{s.intent_id}
           </span>
         )}
@@ -450,6 +459,12 @@ function SessionItem({
             {unread > 99 ? "99+" : unread}
           </span>
         ) : null}
+        {reason && (
+          <span className="shrink-0 font-mono text-[10px] text-muted-foreground" title={reason}>
+            {reason}
+          </span>
+        )}
+        {badge && <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">{badge}</span>}
         {s.live && (
           <span className="inline-flex items-center gap-1 rounded bg-blue-500/15 px-1.5 py-0.5 text-[10px] font-medium text-blue-600 dark:text-blue-400">
             <span className="size-1 animate-pulse rounded-full bg-blue-500" />
@@ -481,6 +496,142 @@ function truncateWorkerAssetLabel(value: string, maxChars = 30): string {
   const chars = Array.from(value.trim());
   if (chars.length <= maxChars) return chars.join("");
   return `${chars.slice(0, Math.max(0, maxChars - 1)).join("")}…`;
+}
+
+function WorkerSessionGroups({
+  sessions,
+  filter,
+  onFilter,
+  exhaustedOpen,
+  onExhaustedOpen,
+  activeId,
+  sessionMeta,
+  store,
+  hasPendingForSession,
+  controllingIntent,
+  intentsHasMore,
+  loadingOlderIntents,
+  onLoadOlder,
+  onSelect,
+  onCancel,
+}: {
+  sessions: Session[];
+  filter: WorkerFilter;
+  onFilter: (filter: WorkerFilter) => void;
+  exhaustedOpen: boolean | null;
+  onExhaustedOpen: (open: boolean) => void;
+  activeId: string;
+  sessionMeta: Map<
+    string,
+    { title: string; label: string; deleted: boolean; exhaustedReason: string; startedAt: string }
+  >;
+  store: SessionStore;
+  hasPendingForSession: (s: Session) => boolean;
+  controllingIntent: string | null | undefined;
+  intentsHasMore: boolean;
+  loadingOlderIntents: boolean;
+  onLoadOlder: () => void;
+  onSelect: (s: Session) => void;
+  onCancel: (s: Session) => void;
+}) {
+  const groups = groupWorkerSessions(sessions, filter);
+  const exhaustedCollapsedDefault = exhaustedStartsCollapsed(groups.exhausted.length);
+  const exhaustedExpanded = exhaustedOpen ?? !exhaustedCollapsedDefault;
+  const sections: { key: "active" | "queued" | "completed" | "exhausted"; label: string; items: Session[] }[] = [
+    { key: "active", label: t("Active"), items: groups.active },
+    { key: "queued", label: t("Open / Queued"), items: groups.queued },
+    { key: "completed", label: t("Completed"), items: groups.completed },
+    { key: "exhausted", label: t("Exhausted / Stopped"), items: groups.exhausted },
+  ];
+  return (
+    <div className="ops-group flex flex-col gap-1.5">
+      <div className="flex flex-wrap gap-1 px-1">
+        {(
+          [
+            ["all", t("All")],
+            ["active", t("Active")],
+            ["done", t("Done")],
+            ["exhausted", t("Exhausted / Stopped")],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => onFilter(id)}
+            className={
+              "rounded-sm border px-1.5 py-0.5 font-mono text-[10px] " +
+              (filter === id ? "border-primary/50 bg-primary/10 text-foreground" : "text-muted-foreground")
+            }
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      {sections.map((section) => {
+        if (!section.items.length) return null;
+        const collapsible = section.key === "exhausted";
+        const open = !collapsible || exhaustedExpanded;
+        return (
+          <div key={section.key} className="flex flex-col gap-0.5">
+            <button
+              type="button"
+              className="ops-group-head flex items-center gap-1.5 px-2 py-1 text-left text-xs font-medium text-muted-foreground"
+              onClick={() => collapsible && onExhaustedOpen(!exhaustedExpanded)}
+              disabled={!collapsible}
+            >
+              {collapsible ? (
+                open ? (
+                  <ChevronDownIcon className="size-3.5" />
+                ) : (
+                  <ChevronRightIcon className="size-3.5" />
+                )
+              ) : null}
+              {section.label}
+              <span className="ml-auto font-mono tabular-nums">{section.items.length}</span>
+            </button>
+            {open &&
+              section.items.map((s) => {
+                const meta = sessionMeta.get(s.id);
+                return (
+                  <SessionItem
+                    key={s.id}
+                    s={s}
+                    active={s.id === activeId}
+                    displayTitle={meta?.label ?? meta?.title ?? s.title}
+                    hasPending={hasPendingForSession(s)}
+                    unread={store[keyForSession(s)]?.unread}
+                    badge={workerTurnTimeBadge(
+                      store[keyForSession(s)]?.items.filter((item) => item.kind === "tool_use").length,
+                      meta?.startedAt ?? s.last_activity,
+                    )}
+                    reason={exhaustedReasonLabel(meta?.exhaustedReason ?? "")}
+                    deleted={meta?.deleted}
+                    controlling={controllingIntent === s.intent_id}
+                    onClick={() => onSelect(s)}
+                    onCancel={() => onCancel(s)}
+                  />
+                );
+              })}
+          </div>
+        );
+      })}
+      {intentsHasMore && (
+        <button
+          type="button"
+          onClick={onLoadOlder}
+          disabled={loadingOlderIntents}
+          className="mt-0.5 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50"
+        >
+          {loadingOlderIntents ? (
+            <Loader2Icon className="size-3.5 animate-spin" />
+          ) : (
+            <RotateCwIcon className="size-3.5" />
+          )}
+          {t("Load earlier workers")}
+        </button>
+      )}
+    </div>
+  );
 }
 
 function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
@@ -521,6 +672,8 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
 export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; taskPaused?: boolean }) {
   const approvalFocus = useApprovalFocus({ taskId });
   const [selectedSessionId, setActiveId] = React.useState(MAIN_ID);
+  const [workerFilter, setWorkerFilter] = React.useState<WorkerFilter>("all");
+  const [exhaustedOpen, setExhaustedOpen] = React.useState<boolean | null>(null);
   const focusSession = React.useMemo<Session | undefined>(() => {
     const source = approvalFocus.state?.source;
     if (!source) return undefined;
@@ -1236,7 +1389,15 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
   const sessionMeta = React.useMemo(() => {
     const map = new Map<
       string,
-      { title: string; label: string; json: unknown; deleted: boolean; deleteReason: string }
+      {
+        title: string;
+        label: string;
+        json: unknown;
+        deleted: boolean;
+        deleteReason: string;
+        exhaustedReason: string;
+        startedAt: string;
+      }
     >();
     for (const node of allIntents) {
       let title = t("Intent {id}", { id: node.id });
@@ -1254,7 +1415,23 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
         }
       }
       const json = { ...node, payload: parsedPayload };
-      map.set(node.id, { title, label: workerDisplayLabel(title), json, deleted, deleteReason });
+      const exhaustedReason =
+        node.exhausted_reason ||
+        (parsedPayload &&
+        typeof parsedPayload === "object" &&
+        parsedPayload !== null &&
+        "exhausted_reason" in parsedPayload
+          ? String((parsedPayload as { exhausted_reason?: string }).exhausted_reason ?? "")
+          : "");
+      map.set(node.id, {
+        title,
+        label: workerDisplayLabel(title),
+        json,
+        deleted,
+        deleteReason,
+        exhaustedReason,
+        startedAt: node.ts,
+      });
     }
     return map;
   }, [allIntents]);
@@ -1663,8 +1840,8 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
         )}
       >
         {/* Left: session list */}
-        <div className="flex min-h-0 flex-col overflow-hidden rounded-lg border bg-card">
-          <div className="border-b px-3 py-2">
+        <div className="ops-sidebar flex min-h-0 flex-col overflow-hidden rounded-lg border bg-card">
+          <div className="ops-sidebar-head border-b px-3 py-2.5">
             <div className="flex items-center justify-between gap-2">
               <button
                 type="button"
@@ -1750,8 +1927,8 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
           >
             <div className="flex w-full flex-col gap-3 p-2">
               {grouped.worker.length > 0 && (
-                <div className="rounded-md border bg-muted/30 px-2 py-1.5">
-                  <div className="mb-1 text-[10px] font-medium uppercase tracking-wide text-muted-foreground">
+                <div className="ops-legend rounded-sm border px-2 py-2">
+                  <div className="mb-1 font-mono text-[10px] font-medium tracking-wide text-muted-foreground">
                     {t("Agent status legend")}
                   </div>
                   <div className="flex flex-wrap gap-x-2.5 gap-y-1">
@@ -1771,13 +1948,13 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                   </div>
                 </div>
               )}
-              {(["mainagent", "planner", "system", "worker"] as const).map((role) => {
+              {(["mainagent", "planner", "system"] as const).map((role) => {
                 const items = grouped[role];
                 if (!items.length) return null;
                 const Meta = roleMeta[role];
                 return (
-                  <div key={role} className="flex flex-col gap-0.5">
-                    <div className="flex items-center gap-1.5 px-2 py-1 text-xs font-medium text-muted-foreground">
+                  <div key={role} className="ops-group flex flex-col gap-0.5">
+                    <div className="ops-group-head flex items-center gap-1.5 px-2 py-1.5 text-xs font-medium text-muted-foreground">
                       <Meta.icon className="size-3.5" />
                       {Meta.label}
                       {role === "mainagent" && (
@@ -1798,49 +1975,51 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                         </button>
                       )}
                     </div>
-                    {items.map((s) => {
-                      const meta = s.role === "worker" ? sessionMeta.get(s.id) : undefined;
-                      return (
-                        <SessionItem
-                          key={s.id}
-                          s={s}
-                          active={s.id === activeId}
-                          displayTitle={meta?.label ?? meta?.title ?? s.title}
-                          hasPending={hasPendingForSession(s)}
-                          unread={store[keyForSession(s)]?.unread}
-                          onClick={() => {
-                            approvalFocus.close();
-                            setActiveId(s.id);
-                            setListOpen(false); // on mobile, collapse after picking to give the height back to the transcript
-                            setWorkerMessage("");
-                            setWorkerMessageRequestId("");
-                          }}
-                          controlling={controllingIntent === s.intent_id}
-                          deleted={meta?.deleted}
-                          onCancel={() => {
-                            setCancelIntent(s);
-                          }}
-                        />
-                      );
-                    })}
-                    {role === "worker" && intentsHasMore && (
-                      <button
-                        type="button"
-                        onClick={loadOlderIntents}
-                        disabled={loadingOlderIntents}
-                        className="mt-0.5 flex items-center justify-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-accent/50"
-                      >
-                        {loadingOlderIntents ? (
-                          <Loader2Icon className="size-3.5 animate-spin" />
-                        ) : (
-                          <RotateCwIcon className="size-3.5" />
-                        )}
-                        {t("Load earlier workers")}
-                      </button>
-                    )}
+                    {items.map((s) => (
+                      <SessionItem
+                        key={s.id}
+                        s={s}
+                        active={s.id === activeId}
+                        displayTitle={s.title}
+                        hasPending={hasPendingForSession(s)}
+                        unread={store[keyForSession(s)]?.unread}
+                        onClick={() => {
+                          approvalFocus.close();
+                          setActiveId(s.id);
+                          setListOpen(false);
+                          setWorkerMessage("");
+                          setWorkerMessageRequestId("");
+                        }}
+                      />
+                    ))}
                   </div>
                 );
               })}
+              {grouped.worker.length > 0 && (
+                <WorkerSessionGroups
+                  sessions={grouped.worker}
+                  filter={workerFilter}
+                  onFilter={setWorkerFilter}
+                  exhaustedOpen={exhaustedOpen}
+                  onExhaustedOpen={setExhaustedOpen}
+                  activeId={activeId}
+                  sessionMeta={sessionMeta}
+                  store={store}
+                  hasPendingForSession={hasPendingForSession}
+                  controllingIntent={controllingIntent}
+                  intentsHasMore={intentsHasMore}
+                  loadingOlderIntents={loadingOlderIntents}
+                  onLoadOlder={loadOlderIntents}
+                  onSelect={(s) => {
+                    approvalFocus.close();
+                    setActiveId(s.id);
+                    setListOpen(false);
+                    setWorkerMessage("");
+                    setWorkerMessageRequestId("");
+                  }}
+                  onCancel={setCancelIntent}
+                />
+              )}
               {mainLoaded && !workerSessions.length && (
                 <div className="px-2 py-1 text-xs text-muted-foreground">{t("No running worker sessions.")}</div>
               )}
@@ -1857,8 +2036,8 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
               : activeDisplayTitle
           }
         >
-          <div className="flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden rounded-lg border bg-card">
-            <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 sm:px-4 sm:py-2.5">
+          <div className="ops-transcript-panel flex min-h-0 flex-1 min-w-0 flex-col overflow-hidden rounded-lg border bg-card">
+            <div className="ops-transcript-head flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 border-b px-3 py-2 sm:px-4 sm:py-2.5">
               {(() => {
                 const isWorker = active.role === "worker";
                 const meta = isWorker ? sessionMeta.get(active.id) : undefined;
@@ -1997,8 +2176,11 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
             to block so wide/unbreakable steps (long commands, code, URLs) can't blow
             out the width and defeat the truncation below — the transcript wraps to
             the panel instead of overflowing horizontally. */}
-            <ScrollArea type="auto" className="min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!">
-              <div className="min-w-0 max-w-full p-4" ref={contentRef}>
+            <ScrollArea
+              type="auto"
+              className="ops-transcript-scroll min-h-0 min-w-0 flex-1 [&_[data-slot=scroll-area-viewport]>div]:block!"
+            >
+              <div className="ops-transcript-body min-w-0 max-w-full p-4 sm:p-5" ref={contentRef}>
                 {activeState?.loadingMore && (
                   <div className="flex items-center justify-center gap-2 pb-2 text-xs text-muted-foreground">
                     <Loader2Icon className="size-3.5 animate-spin" />
@@ -2043,7 +2225,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
               </div>
             </ScrollArea>
             {isMain ? (
-              <div className="border-t p-3">
+              <div className="ops-composer border-t px-3 py-3 sm:px-4">
                 {attachments.length > 0 && (
                   <div className="mb-2 flex flex-wrap gap-1.5">
                     {attachments.map((a) => (
@@ -2074,7 +2256,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                   className="hidden"
                   onChange={(e) => void pickFiles(e.target.files)}
                 />
-                <InputGroup className="min-h-9 has-disabled:opacity-100">
+                <InputGroup className="ops-input min-h-9 has-disabled:opacity-100">
                   <MentionTextarea
                     inputGroup
                     rows={1}
@@ -2137,12 +2319,15 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                     )}
                   </InputGroupAddon>
                 </InputGroup>
+                <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
+                  {t("Enter to send, Shift+Enter for newline")}
+                </p>
               </div>
             ) : active.role === "worker" &&
               !active.inherited &&
               (active.status === "running" || active.status === "paused") ? (
-              <div className="border-t p-3">
-                <InputGroup className="min-h-9 has-disabled:opacity-100">
+              <div className="ops-composer border-t px-3 py-3 sm:px-4">
+                <InputGroup className="ops-input min-h-9 has-disabled:opacity-100">
                   <MentionTextarea
                     inputGroup
                     rows={1}
@@ -2229,6 +2414,9 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                     )}
                   </InputGroupAddon>
                 </InputGroup>
+                <p className="mt-1.5 font-mono text-[10px] text-muted-foreground">
+                  {t("Enter to send, Shift+Enter for newline")}
+                </p>
               </div>
             ) : (
               <div className="flex items-center border-t px-4 py-2">
