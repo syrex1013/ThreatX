@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.13.6] - 2026-12-30
+
+### Fixed
+
+- **Notification handlers without database.** `GET /api/notifications` and `POST /api/notifications/read` no longer panic when the manager or Postgres store is absent; invalid mark-read bodies still return `400` before the no-op path.
+
 ## [0.13.5] - 2026-12-30
 
 ### Fixed
