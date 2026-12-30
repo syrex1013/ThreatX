@@ -50,6 +50,31 @@ export function assembleMessageBody(steps: readonly MessageStep[]): string {
   return parts.length > 0 ? parts.join("\n") : "…";
 }
 
+export function mergeMessageRuns(steps: readonly MessageDetailStep[]): { thinking: boolean; text: string }[] {
+  const runs: { thinking: boolean; text: string }[] = [];
+  let prevLossless = false;
+
+  for (const s of steps) {
+    const text = s.text;
+    if (!text) continue;
+    const isThinking = s.kind === "thinking";
+    const last = runs[runs.length - 1];
+    if (last && last.thinking === isThinking) {
+      if (isThinking) {
+        const lossless = isLosslessThinkingStep(s);
+        last.text += (lossless && prevLossless ? "" : " ") + text;
+        prevLossless = lossless;
+      } else {
+        last.text += "\n\n" + text.trim();
+      }
+      continue;
+    }
+    runs.push({ thinking: isThinking, text: isThinking ? text : text.trim() });
+    prevLossless = isThinking && isLosslessThinkingStep(s);
+  }
+  return runs.filter((r) => r.text);
+}
+
 export type MessageDetailStep = MessageStep & { text: string };
 
 export function assembleMessageDetail(

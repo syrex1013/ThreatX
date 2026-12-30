@@ -1,4 +1,4 @@
-import { assembleMessageBody, assembleMessageDetail } from "./transcript-message.ts";
+import { assembleMessageBody, assembleMessageDetail, mergeMessageRuns } from "./transcript-message.ts";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -52,4 +52,39 @@ test("expanded detail uses one Thinking label per contiguous run", () => {
   ];
   const detail = assembleMessageDetail(steps, labels);
   assert.equal(detail, "[Thinking]\npart Apart B\n\n[Note]\nanswer\n\n[Thinking]\npart C");
+});
+
+test("mergeMessageRuns folds streamed thinking into one block per contiguous run", () => {
+  const steps = [
+    { kind: "thinking", text: "part A", metadata: { thinking_delta: true } },
+    { kind: "thinking", text: "part B", metadata: { thinking_delta: true } },
+    { kind: "text", text: "answer one" },
+    { kind: "thinking", text: "part C", metadata: { thinking_delta: true } },
+  ];
+  assert.deepEqual(mergeMessageRuns(steps), [
+    { thinking: true, text: "part Apart B" },
+    { thinking: false, text: "answer one" },
+    { thinking: true, text: "part C" },
+  ]);
+});
+
+test("mergeMessageRuns joins text fragments and trims code-block edges", () => {
+  assert.deepEqual(
+    mergeMessageRuns([
+      { kind: "text", text: "  indented edges stay safe" },
+      { kind: "result", text: "\nnext paragraph\n" },
+    ]),
+    [{ thinking: false, text: "indented edges stay safe\n\nnext paragraph" }],
+  );
+});
+
+test("mergeMessageRuns keeps thinking verbatim and skips empty chunks", () => {
+  assert.deepEqual(
+    mergeMessageRuns([
+      { kind: "thinking", text: "keep ", metadata: { thinking_delta: true } },
+      { kind: "thinking", text: " raw", metadata: { thinking_delta: true } },
+      { kind: "text", text: "  " },
+    ]),
+    [{ thinking: true, text: "keep  raw" }],
+  );
 });

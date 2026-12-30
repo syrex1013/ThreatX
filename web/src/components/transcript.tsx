@@ -35,7 +35,7 @@ import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { reportsBashExit127 } from "@/lib/bash-exit-status";
 import { formatBytes } from "@/lib/format";
-import { assembleMessageBody, type MessageDetailStep } from "@/lib/transcript-message";
+import { assembleMessageBody, type MessageDetailStep, mergeMessageRuns } from "@/lib/transcript-message";
 import { splitPreview } from "@/lib/transcript-preview";
 import type { Activity, InterceptPending, RunInterruptionInfo } from "@/lib/types";
 
@@ -1219,9 +1219,10 @@ function MessageBlock({
   const isError = group.steps.some((s) => s.is_error);
   const body = assembleMessageBody(group.steps);
   const preview = splitPreview(body);
-  const copyText = detailSteps
-    ? detailSteps
-        .map((s) => s.text)
+  const detailRuns = detailSteps ? mergeMessageRuns(detailSteps) : null;
+  const copyText = detailRuns
+    ? detailRuns
+        .map((r) => r.text)
         .filter(Boolean)
         .join("\n\n")
     : body;
@@ -1294,19 +1295,19 @@ function MessageBlock({
           {detailSteps === null ? (
             <span className="text-muted-foreground">{t("Loading…")}</span>
           ) : (
-            detailSteps.map((s, i) =>
-              s.kind === "thinking" ? (
+            detailRuns?.map((run, i) =>
+              run.thinking ? (
                 <div key={i} className="mb-1.5">
                   <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
                     {kindLabel("thinking")}
                   </div>
                   <pre className="ops-code m-0 whitespace-pre-wrap break-words rounded-sm p-2 font-mono text-[11px] leading-relaxed">
-                    {s.text}
+                    {run.text}
                   </pre>
                 </div>
               ) : (
                 <div key={i} className="mb-1.5 min-w-0">
-                  <Markdown text={s.text} />
+                  <Markdown text={run.text} />
                 </div>
               ),
             )
