@@ -1,8 +1,8 @@
 -- A2A (Agent2Agent) task mapping: one row per A2A task id, pointing at the
--- threatx task that executes it. server/a2a.go is the only writer/reader.
+-- artex task that executes it. server/a2a.go is the only writer/reader.
 CREATE TABLE IF NOT EXISTS a2a_tasks (
     a2a_id        TEXT PRIMARY KEY,
-    threatx_task_id TEXT NOT NULL,
+    artex_task_id TEXT NOT NULL,
     context_id    TEXT NOT NULL DEFAULT '',
     prompt        TEXT NOT NULL DEFAULT '',
     canceled_at   TIMESTAMPTZ,

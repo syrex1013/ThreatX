@@ -7,7 +7,7 @@ BEGIN
     IF NEW.metadata ? 'operator_prompt'
       OR COALESCE(NEW.summary, '') LIKE 'OPERATOR INPUT REQUESTED:%'
       OR (NEW.kind = 'user' AND NOT (NEW.metadata ? 'operator_prompt')) THEN
-      PERFORM pg_notify('threatx_ui_changes', 'notifications');
+      PERFORM pg_notify('artex_ui_changes', 'notifications');
     END IF;
   END IF;
   RETURN NULL;
