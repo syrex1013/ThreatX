@@ -17,9 +17,9 @@ export function PageTransition({ children }: { children: ReactNode }) {
       key={pathname}
       data-enter=""
       className="workspace-view"
-      initial={{ opacity: 0, y: 4 }}
+      initial={{ opacity: 0, y: 6 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.18, ease: "easeOut" }}
+      transition={{ duration: 0.2, ease: "easeOut" }}
     >
       {children}
     </motion.div>

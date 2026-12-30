@@ -35,6 +35,7 @@ import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { reportsBashExit127 } from "@/lib/bash-exit-status";
 import { formatBytes } from "@/lib/format";
+import { assembleMessageBody, assembleMessageDetail } from "@/lib/transcript-message";
 import { splitPreview } from "@/lib/transcript-preview";
 import type { Activity, InterceptPending, RunInterruptionInfo } from "@/lib/types";
 
@@ -1214,32 +1215,33 @@ function MessageBlock({
   // like ToolBlock: keyed by the group's step seqs so streamed steps arriving
   // after an early expand re-fetch instead of being cached out.
   const loadedKey = React.useRef<string | null>(null);
-  const speak = group.steps.filter((s) => s.kind !== "thinking");
-  const thinking = group.steps.filter((s) => s.kind === "thinking");
-  const hasThinking = thinking.length > 0;
+  const hasThinking = group.steps.some((s) => s.kind === "thinking");
   const isError = group.steps.some((s) => s.is_error);
-  const body =
-    [...thinking, ...speak]
-      .map((s) => s.summary)
-      .filter(Boolean)
-      .join("\n") || "…";
+  const body = assembleMessageBody(group.steps);
   const preview = splitPreview(body);
   const Icon = isError ? Flag : MessageSquare;
   const tone = isError ? "text-red-600 dark:text-red-400" : "text-foreground";
 
   const detailKey = group.steps.map((s) => s.seq).join(",");
   React.useEffect(() => {
-    if (!open || loadedKey.current === detailKey) return;
+    if (!open) return;
+    if (loadedKey.current === detailKey) return;
+    setDetail(null);
     let live = true;
     void Promise.all(
       group.steps.map((s) =>
         getDetail(s.seq)
-          .then((d) => d || s.summary)
-          .catch(() => s.summary),
+          .then((d) => d || s.summary || "")
+          .catch(() => s.summary || ""),
       ),
     ).then((parts) => {
       if (!live) return;
-      setDetail(group.steps.map((s, i) => `[${kindLabel(s.kind)}]\n${parts[i]}`).join("\n\n"));
+      const detailSteps = group.steps.map((s, i) => ({
+        kind: s.kind,
+        text: parts[i] ?? "",
+        metadata: s.metadata,
+      }));
+      setDetail(assembleMessageDetail(detailSteps, { thinking: kindLabel("thinking"), other: kindLabel }));
       loadedKey.current = detailKey;
     });
     return () => {

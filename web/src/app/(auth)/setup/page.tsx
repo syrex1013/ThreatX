@@ -64,19 +64,16 @@ export default function SetupPage() {
 
   if (checking) {
     return (
-      <div className="flex min-h-dvh items-center justify-center" role="status">
+      <div className="flex min-h-[40vh] items-center justify-center" role="status">
         <Spinner className="size-6 text-muted-foreground" />
       </div>
     );
   }
 
   return (
-    <div className="auth-screen flex min-h-dvh items-center justify-center bg-background p-5 sm:p-8">
-      <Card className="auth-card w-full max-w-md motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-3 motion-safe:duration-500">
-        <CardHeader className="gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mb-1 size-11" />
-          <h1 data-page-title="entry" className="text-3xl font-semibold tracking-tight">
+    <Card className="auth-card w-full rounded-lg border bg-card text-card-foreground shadow-sm">
+      <CardHeader className="gap-3">
+        <h1 data-page-title="entry" className="text-3xl font-semibold tracking-tight">
             {unavailable ? t("Cannot confirm initialization state") : t("Set initial password")}
           </h1>
           <CardDescription>
@@ -89,74 +86,76 @@ export default function SetupPage() {
                 )}
           </CardDescription>
         </CardHeader>
-        <CardContent>
-          {unavailable ? (
-            <div className="flex flex-col gap-4">
-              {error ? (
-                <Alert variant="destructive">
-                  <AlertDescription>{error}</AlertDescription>
-                </Alert>
-              ) : null}
-              <Button type="button" className="w-full" onClick={() => window.location.reload()}>
-                {t("Retry")}
-              </Button>
+      <CardContent>
+        {unavailable ? (
+          <div id="auth-content" tabIndex={-1} className="flex flex-col gap-4">
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+            <Button type="button" className="min-h-11 w-full" onClick={() => window.location.reload()}>
+              {t("Retry")}
+            </Button>
+          </div>
+        ) : (
+          <form id="auth-content" tabIndex={-1} onSubmit={handleSubmit} className="flex flex-col gap-4">
+            <div className="space-y-1.5">
+              <Label htmlFor="setup-token">{t("Setup token")}</Label>
+              <Input
+                id="setup-token"
+                value={setupToken}
+                onChange={(e) => setSetupToken(e.target.value)}
+                placeholder={t("Printed in the server log at startup")}
+                autoFocus
+                autoComplete="off"
+                className="min-h-11"
+              />
             </div>
-          ) : (
-            <form onSubmit={handleSubmit} className="flex flex-col gap-4">
-              <div className="space-y-1.5">
-                <Label htmlFor="setup-token">{t("Setup token")}</Label>
-                <Input
-                  id="setup-token"
-                  value={setupToken}
-                  onChange={(e) => setSetupToken(e.target.value)}
-                  placeholder={t("Printed in the server log at startup")}
-                  autoFocus
-                  autoComplete="off"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="password">{t("New password")}</Label>
-                <Input
-                  id="password"
-                  type="password"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={t("At least 12 characters")}
-                  autoComplete="new-password"
-                />
-              </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="confirm">{t("Confirm password")}</Label>
-                <Input
-                  id="confirm"
-                  type="password"
-                  value={confirm}
-                  onChange={(e) => setConfirm(e.target.value)}
-                  placeholder={t("Enter the password again")}
-                  autoComplete="new-password"
-                />
-              </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="password">{t("New password")}</Label>
+              <Input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder={t("At least 12 characters")}
+                autoComplete="new-password"
+                className="min-h-11"
+              />
+            </div>
+            <div className="space-y-1.5">
+              <Label htmlFor="confirm">{t("Confirm password")}</Label>
+              <Input
+                id="confirm"
+                type="password"
+                value={confirm}
+                onChange={(e) => setConfirm(e.target.value)}
+                placeholder={t("Enter the password again")}
+                autoComplete="new-password"
+                className="min-h-11"
+              />
+            </div>
               {error ? (
                 <Alert variant="destructive">
                   <AlertDescription>{error}</AlertDescription>
                 </Alert>
               ) : null}
-              <Button
-                type="submit"
-                className="w-full"
-                disabled={loading || !setupToken.trim() || !password || !confirm}
-              >
-                {loading ? t("Saving...") : t("Set password and sign in")}
-              </Button>
-              <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
-                {t(
-                  "Traffic capture is off by default. Enable it in System settings after setup if you need provable HTTP findings — captured traffic is required for findings to prove goals.",
-                )}
-              </p>
-            </form>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+            <Button
+              type="submit"
+              className="min-h-11 w-full"
+              disabled={loading || !setupToken.trim() || !password || !confirm}
+            >
+              {loading ? t("Saving...") : t("Set password and sign in")}
+            </Button>
+            <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground">
+              {t(
+                "Traffic capture is off by default. Enable it in System settings after setup if you need provable HTTP findings — captured traffic is required for findings to prove goals.",
+              )}
+            </p>
+          </form>
+        )}
+      </CardContent>
+    </Card>
   );
 }

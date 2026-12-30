@@ -2,8 +2,6 @@
 
 import Link from "next/link";
 
-import { useShallow } from "zustand/react/shallow";
-
 import {
   Sidebar,
   SidebarContent,
@@ -17,28 +15,17 @@ import {
 import { APP_CONFIG } from "@/config/app-config";
 import { useCurrentUser } from "@/hooks/use-current-user";
 import { sidebarItems } from "@/navigation/sidebar/sidebar-items";
-import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
 
 import { CompanySwitcher } from "./company-switcher";
 import { NavMain } from "./nav-main";
 import { NavUser } from "./nav-user";
 
-export function AppSidebar({ ...props }: React.ComponentProps<typeof Sidebar>) {
+export function AppSidebar(props: React.ComponentProps<typeof Sidebar>) {
   const { setOpenMobile } = useSidebar();
   const currentUser = useCurrentUser();
-  const { sidebarVariant, sidebarCollapsible, isSynced } = usePreferencesStore(
-    useShallow((s) => ({
-      sidebarVariant: s.sidebarVariant,
-      sidebarCollapsible: s.sidebarCollapsible,
-      isSynced: s.isSynced,
-    })),
-  );
-
-  const variant = isSynced ? sidebarVariant : props.variant;
-  const collapsible = isSynced ? sidebarCollapsible : props.collapsible;
 
   return (
-    <Sidebar {...props} variant={variant} collapsible={collapsible} className="threatx-sidebar print:hidden">
+    <Sidebar {...props} variant="inset" collapsible="icon" className="threatx-sidebar print:hidden">
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>

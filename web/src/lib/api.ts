@@ -170,12 +170,20 @@ export async function http<T>(path: string, init?: RequestInit): Promise<T> {
     },
   });
   if (r.status === 401) {
+    const reqPath = path;
+    const onAuthPage =
+      typeof window !== "undefined" &&
+      (window.location.pathname.startsWith("/login") || window.location.pathname.startsWith("/setup"));
+    const isChangePassword = reqPath === "/auth/change-password";
+    if (onAuthPage || isChangePassword) {
+      throw new ApiError(t("Unauthorized"), 401);
+    }
     if (typeof window !== "undefined") {
       localStorage.removeItem("artex_token");
       document.cookie = `artex_token=; path=/; max-age=0; SameSite=Lax${window.location.protocol === "https:" ? "; Secure" : ""}`;
       window.location.href = "/login";
     }
-    throw new Error(t("Unauthorized"));
+    throw new ApiError(t("Unauthorized"), 401);
   }
   if (!r.ok) {
     const fallback = `${init?.method ?? "GET"} ${path}: ${r.status}`;

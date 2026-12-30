@@ -62,7 +62,7 @@ export function OperationsMetric({
       </CardHeader>
       <CardContent className="flex items-end justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-semibold text-4xl tabular-nums tracking-tighter md:text-5xl">
+          <div className="font-mono font-semibold text-2xl tabular-nums tracking-tight md:text-3xl">
             {value === undefined ? "—" : new Intl.NumberFormat().format(value)}
           </div>
           <p className="mt-2 text-muted-foreground text-xs leading-relaxed">
@@ -132,10 +132,12 @@ export function OperationsTasks({ tasks, relative }: { tasks: Task[]; relative: 
                         variant="ghost"
                         className="group h-auto min-h-14 w-full justify-start gap-3 rounded-none px-0 py-2 text-left hover:bg-transparent"
                       >
-                        <span className="flex min-w-0 flex-1 flex-col items-start">
-                          <span className="w-full truncate font-medium">{title}</span>
-                          <span className="text-muted-foreground text-xs">
-                            {relative(task.last_activity_unix ?? task.created_unix)}
+                        <span className="flex min-w-0 flex-1 flex-col items-start gap-1">
+                          <span className="w-full whitespace-normal break-words font-medium">{title}</span>
+                          <span className="flex w-full flex-wrap gap-x-3 gap-y-1 text-muted-foreground text-xs">
+                            <span className="font-mono">#{task.id}</span>
+                            {task.engine_mode && <span className="font-mono">{task.engine_mode}</span>}
+                            <span>{relative(task.last_activity_unix ?? task.created_unix)}</span>
                           </span>
                         </span>
                         <StatusBadge domain="task" value={task.status} dot />
@@ -351,7 +353,7 @@ export function OperationsTimeline({
                       {relative(entry.ts)}
                     </time>
                   </div>
-                  <p className="line-clamp-2 break-words text-muted-foreground text-sm">
+                  <p className="whitespace-pre-wrap break-words text-muted-foreground text-xs leading-relaxed">
                     {entry.summary || entry.worker}
                   </p>
                 </motion.li>

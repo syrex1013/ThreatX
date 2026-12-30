@@ -16,6 +16,7 @@ import { Label } from "@/components/ui/label";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
 import { auth } from "@/lib/auth";
+import { getHomeRoute } from "@/lib/operator-preferences";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -50,7 +51,7 @@ export default function LoginPage() {
       // localStorage may still hold credentials while the cookie is gone. Sync first, then start a fresh request,
       // so a server-side guard or route cache cannot bounce the redirect back to the login page still in its checking state.
       auth.setToken(token);
-      window.location.replace("/function/tasks");
+      window.location.replace(getHomeRoute());
       return;
     }
     api
@@ -73,7 +74,7 @@ export default function LoginPage() {
     try {
       const { token } = await api.login("administrator", password);
       auth.setToken(token);
-      window.location.replace("/function/tasks");
+      window.location.replace(getHomeRoute());
     } catch {
       setError(t("Incorrect username or password"));
     } finally {
@@ -86,7 +87,7 @@ export default function LoginPage() {
       // Prerendered in the build-time locale; the reader's locale may differ for this brief state.
       <div
         role="status"
-        className="flex min-h-dvh items-center justify-center text-muted-foreground"
+        className="flex min-h-[40vh] items-center justify-center text-muted-foreground"
         suppressHydrationWarning
       >
         {t("Checking login state…")}
@@ -98,14 +99,9 @@ export default function LoginPage() {
   const [agreeBefore, agreeAfter = ""] = t("I have read and agree to {terms}").split("{terms}");
 
   return (
-    <div className="auth-screen flex min-h-dvh items-center justify-center bg-background p-5 sm:p-8">
-      <a className="workspace-skip" href="#auth-content">
-        {t("Skip to content")}
-      </a>
-      <Card className="auth-card w-full max-w-md motion-safe:animate-in motion-safe:fade-in-0 motion-safe:slide-in-from-bottom-3 motion-safe:duration-500">
+    <>
+      <Card className="auth-card w-full rounded-lg border bg-card text-card-foreground shadow-sm">
         <CardHeader className="gap-3">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/logo.svg" alt="ThreatX" width={48} height={48} className="mb-1 size-11" />
           <h1 data-page-title="entry" className="text-3xl font-semibold tracking-tight">
             {t("Sign in")}
           </h1>
@@ -115,7 +111,12 @@ export default function LoginPage() {
           <form id="auth-content" tabIndex={-1} onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="username">{t("Username")}</Label>
-              <Input id="username" value="administrator" readOnly className="bg-muted text-muted-foreground" />
+              <Input
+                id="username"
+                value="administrator"
+                readOnly
+                className="min-h-11 bg-muted text-muted-foreground"
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="password">{t("Password")}</Label>
@@ -126,6 +127,7 @@ export default function LoginPage() {
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder={t("Enter your password")}
                 autoComplete="current-password"
+                className="min-h-11"
               />
             </div>
             <div className="flex items-start gap-2">
@@ -157,7 +159,7 @@ export default function LoginPage() {
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             ) : null}
-            <Button type="submit" className="w-full" disabled={loading || !password || !agreed}>
+            <Button type="submit" className="min-h-11 w-full" disabled={loading || !password || !agreed}>
               {loading ? t("Signing in...") : t("Sign in")}
             </Button>
           </form>
@@ -353,6 +355,6 @@ export default function LoginPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </>
   );
 }

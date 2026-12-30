@@ -2,11 +2,11 @@
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
-/* Theme preset styles: these override CSS variables based on the selected data-theme-preset */
 @import "../styles/presets/brutalist.css";
 @import "../styles/presets/neon.css";
 @import "../styles/presets/soft-pop.css";
 @import "../styles/presets/tangerine.css";
+@import "../styles/presets/threatsoft.css";
 @import "../styles/presets/threatvector.css";
 
 @custom-variant dark (&:is(.dark *));
@@ -54,79 +54,96 @@
   --font-sans: var(--font-sans);
 }
 
-/* Default theme styles (used when no data-theme-preset is set or when 'default' is selected).
-These serve as the fallback; there is no separate default.css file. */
 :root {
-  --radius: 0.625rem;
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
-
-  /* fonts */
+  --radius: 0.4375rem;
+  --background: #f7f5f2;
+  --foreground: #26262b;
+  --card: #ffffff;
+  --card-foreground: #26262b;
+  --popover: #ffffff;
+  --popover-foreground: #26262b;
+  --primary: #c8202f;
+  --primary-foreground: #ffffff;
+  --secondary: #ffffff;
+  --secondary-foreground: #c8202f;
+  --muted: #f1efec;
+  --muted-foreground: #6f6f77;
+  --accent: #f7f5f2;
+  --accent-foreground: #26262b;
+  --destructive: #c8202f;
+  --border: #e8e7e5;
+  --input: #e8e7e5;
+  --ring: #c8202f;
+  --chart-1: #c8202f;
+  --chart-2: #26262b;
+  --chart-3: #dc7484;
+  --chart-4: #6f6f77;
+  --chart-5: #e8e7e5;
+  --sidebar: #ffffff;
+  --sidebar-foreground: #26262b;
+  --sidebar-primary: #c8202f;
+  --sidebar-primary-foreground: #ffffff;
+  --sidebar-accent: #f7f5f2;
+  --sidebar-accent-foreground: #26262b;
+  --sidebar-border: #e8e7e5;
+  --sidebar-ring: #c8202f;
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 1px 2px 0 rgb(38 38 43 / 0.04);
+  --shadow-sm: 0 1px 2px 0 rgb(38 38 43 / 0.06);
+  --shadow: 0 1px 3px 0 rgb(38 38 43 / 0.06);
+  --shadow-md: 0 2px 6px -1px rgb(38 38 43 / 0.08);
+  --shadow-lg: 0 4px 12px -2px rgb(38 38 43 / 0.1);
+  --shadow-xl: 0 8px 20px -4px rgb(38 38 43 / 0.12);
+  --shadow-2xl: 0 12px 28px -6px rgb(38 38 43 / 0.16);
   --font-sans: var(--font-geist);
   --font-mono: var(--font-geist-mono);
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
 }
 
 .dark {
-  --background: #0a0a0a;
-  --foreground: #fafafa;
-  --card: #141414;
-  --card-foreground: #fafafa;
-  --popover: #1a1a1a;
-  --popover-foreground: #fafafa;
-  --primary: #fafafa;
-  --primary-foreground: #0a0a0a;
-  --secondary: #1a1a1a;
-  --secondary-foreground: #fafafa;
-  --muted: #1a1a1a;
-  --muted-foreground: #b0b0b0;
-  --accent: #242424;
-  --accent-foreground: #fafafa;
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: #292929;
-  --input: #505050;
-  --ring: #e5e5e5;
-  --chart-1: #d7e5ef;
-  --chart-2: #82aace;
-  --chart-3: #89ac9e;
-  --chart-4: #c6aa81;
-  --chart-5: #b3a5a0;
-  --sidebar: #101010;
-  --sidebar-foreground: #e5e5e5;
-  --sidebar-primary: #fafafa;
-  --sidebar-primary-foreground: #0a0a0a;
-  --sidebar-accent: #212121;
-  --sidebar-accent-foreground: #fafafa;
-  --sidebar-border: #262626;
-  --sidebar-ring: #e5e5e5;
+  --background: #17171a;
+  --foreground: #f3f1ef;
+  --card: #202024;
+  --card-foreground: #f3f1ef;
+  --popover: #202024;
+  --popover-foreground: #f3f1ef;
+  --primary: #dc7484;
+  --primary-foreground: #26262b;
+  --secondary: #2a2a30;
+  --secondary-foreground: #f3f1ef;
+  --muted: #2a2a30;
+  --muted-foreground: #a8a5ad;
+  --accent: #2e2e34;
+  --accent-foreground: #f3f1ef;
+  --destructive: #e05260;
+  --border: #34343b;
+  --input: #3d3d46;
+  --ring: #dc7484;
+  --chart-1: #dc7484;
+  --chart-2: #f3f1ef;
+  --chart-3: #c8202f;
+  --chart-4: #a8a5ad;
+  --chart-5: #34343b;
+  --sidebar: #1b1b1f;
+  --sidebar-foreground: #f3f1ef;
+  --sidebar-primary: #dc7484;
+  --sidebar-primary-foreground: #26262b;
+  --sidebar-accent: #2a2a30;
+  --sidebar-accent-foreground: #f3f1ef;
+  --sidebar-border: #2e2e34;
+  --sidebar-ring: #dc7484;
+  --shadow-2xs: 0 0 #0000;
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.2);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.25);
+  --shadow: 0 1px 3px 0 rgb(0 0 0 / 0.3);
+  --shadow-md: 0 2px 6px -1px rgb(0 0 0 / 0.35);
+  --shadow-lg: 0 4px 12px -2px rgb(0 0 0 / 0.4);
+  --shadow-xl: 0 8px 20px -4px rgb(0 0 0 / 0.45);
+  --shadow-2xl: 0 12px 28px -6px rgb(0 0 0 / 0.5);
+}
+
+:root,
+.dark {
+  --workspace-accent: var(--primary);
 }
 
 @layer base {
@@ -179,91 +196,36 @@ These serve as the fallback; there is no separate default.css file. */
 }
 
 @layer utilities {
-  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-2xs {
+  .shadow-2xs {
     box-shadow: var(--shadow-2xs);
   }
 
-  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-xs {
+  .shadow-xs {
     box-shadow: var(--shadow-xs);
   }
 
-  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-sm {
+  .shadow-sm {
     box-shadow: var(--shadow-sm);
   }
 
-  [data-theme-preset]:not([data-theme-preset="default"]) .shadow {
+  .shadow {
     box-shadow: var(--shadow);
   }
 
-  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-md {
+  .shadow-md {
     box-shadow: var(--shadow-md);
   }
 
-  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-lg {
+  .shadow-lg {
     box-shadow: var(--shadow-lg);
   }
 
-  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-xl {
+  .shadow-xl {
     box-shadow: var(--shadow-xl);
   }
 
-  [data-theme-preset]:not([data-theme-preset="default"]) .shadow-2xl {
+  .shadow-2xl {
     box-shadow: var(--shadow-2xl);
-  }
-
-  html[data-font="inter"] body {
-    --font-sans: var(--font-inter);
-  }
-  html[data-font="notoSans"] body {
-    --font-sans: var(--font-noto-sans);
-  }
-  html[data-font="nunitoSans"] body {
-    --font-sans: var(--font-nunito-sans);
-  }
-  html[data-font="figtree"] body {
-    --font-sans: var(--font-figtree);
-  }
-  html[data-font="roboto"] body {
-    --font-sans: var(--font-roboto);
-  }
-  html[data-font="geist"] body {
-    --font-sans: var(--font-geist);
-  }
-  html[data-font="raleway"] body {
-    --font-sans: var(--font-raleway);
-  }
-  html[data-font="dmSans"] body {
-    --font-sans: var(--font-dm-sans);
-  }
-  html[data-font="publicSans"] body {
-    --font-sans: var(--font-public-sans);
-  }
-  html[data-font="outfit"] body {
-    --font-sans: var(--font-outfit);
-  }
-  html[data-font="geistMono"] body {
-    --font-sans: var(--font-geist-mono);
-  }
-  html[data-font="geistPixelSquare"] body {
-    --font-sans: var(--font-geist-pixel-square);
-  }
-  html[data-font="jetBrainsMono"] body {
-    --font-sans: var(--font-jetbrains-mono);
-  }
-  html[data-font="notoSerif"] body {
-    --font-sans: var(--font-noto-serif);
-  }
-  html[data-font="robotoSlab"] body {
-    --font-sans: var(--font-roboto-slab);
-  }
-  html[data-font="merriweather"] body {
-    --font-sans: var(--font-merriweather);
-  }
-  html[data-font="lora"] body {
-    --font-sans: var(--font-lora);
-  }
-  html[data-font="playfairDisplay"] body {
-    --font-sans: var(--font-playfair-display);
   }
 }
 
@@ -347,15 +309,16 @@ html {
   }
 
   .workspace-view h1 {
-    @apply text-balance text-2xl font-semibold tracking-tight sm:text-3xl;
+    @apply text-balance text-lg font-semibold tracking-tight sm:text-xl;
   }
 
   .workspace-view [data-slot="card"] {
-    @apply min-w-0 rounded-lg ring-border;
+    --card-spacing: --spacing(3);
+    @apply min-w-0 rounded-md ring-border;
   }
 
   .workspace-view [data-slot="card-title"] {
-    @apply font-semibold tracking-tight;
+    @apply text-sm font-semibold leading-snug tracking-tight;
   }
 
   [data-slot="table-container"] {
@@ -363,11 +326,11 @@ html {
   }
 
   [data-slot="table-head"] {
-    @apply h-11 bg-muted/55 text-xs font-semibold tracking-wide text-muted-foreground;
+    @apply h-10 bg-muted/55 text-xs font-semibold tracking-wide text-muted-foreground;
   }
 
   [data-slot="table-cell"] {
-    @apply px-3 py-2.5;
+    @apply px-3 py-2;
   }
 
   [data-slot="table-row"]:hover {
@@ -440,30 +403,25 @@ html {
 
 @layer components {
   .operations-dashboard {
-    --threatx-chart-tone: #557a70;
-    --threatx-accent: #bb472b;
-  }
-
-  .dark .operations-dashboard {
-    --threatx-chart-tone: #94baae;
-    --threatx-accent: #f38365;
+    --threatx-chart-tone: var(--chart-3);
+    --threatx-accent: var(--workspace-accent);
   }
 
   .operations-hero {
-    @apply border-b border-border ps-4 pb-5 sm:ps-5;
+    @apply border-b border-border ps-3 pb-3 sm:ps-4;
     border-inline-start: 2px solid var(--threatx-accent);
   }
 
   .workspace-view .operations-hero h1 {
-    @apply text-3xl tracking-tighter md:text-5xl;
+    @apply text-lg tracking-tight sm:text-xl;
   }
 
   .operations-heading {
-    @apply font-semibold text-lg leading-tight tracking-tight;
+    @apply font-semibold text-base leading-tight tracking-tight;
   }
 
   .operations-metric {
-    @apply min-h-32;
+    @apply min-h-24;
   }
 
   .operations-attention {
@@ -483,7 +441,7 @@ html {
   }
 
   .threatx-nav-link[data-active="true"] {
-    border-inline-start: 2px solid #e66c4e;
+    border-inline-start: 2px solid var(--workspace-accent);
   }
 
   .threatx-sidebar [data-slot="sidebar-header"] {
@@ -498,12 +456,21 @@ html {
 }
 
 @layer components {
-  [data-workspace] {
-    --workspace-accent: #bb472b;
+  .hover-lift {
+    @apply transition-[transform,box-shadow] duration-200 ease-out;
   }
 
-  .dark [data-workspace] {
-    --workspace-accent: #f38365;
+  .hover-lift:hover {
+    @apply -translate-y-0.5;
+    box-shadow: var(--shadow-md);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hover-lift,
+    .hover-lift:hover {
+      transform: none;
+      transition: none;
+    }
   }
 
   .workspace-toolbar {
@@ -511,7 +478,7 @@ html {
   }
 
   .workspace-page-heading {
-    @apply mb-4 border-b border-s-2 ps-3 pb-4 sm:ps-4 sm:pb-5;
+    @apply mb-3 border-b border-s-2 ps-3 pb-3 sm:ps-4;
     border-inline-start-color: var(--workspace-accent);
   }
 
@@ -520,7 +487,7 @@ html {
   }
 
   .threatx-sidebar [data-slot="sidebar-menu-sub-button"][data-active="true"] {
-    border-inline-start: 2px solid var(--workspace-accent, #e66c4e);
+    border-inline-start: 2px solid var(--workspace-accent);
   }
 
   [data-workspace] [data-slot="tabs-trigger"][data-state="active"] {
@@ -535,11 +502,15 @@ html {
 
 @layer components {
   .workspace-view [data-page-title="compact"] {
-    @apply font-semibold text-base leading-tight tracking-tight md:text-lg;
+    @apply font-semibold text-sm leading-tight tracking-tight md:text-base;
   }
 
   .workspace-view [data-page-title="record"] {
-    @apply font-semibold text-xl leading-tight tracking-tight sm:text-2xl;
+    @apply font-semibold text-lg leading-tight tracking-tight sm:text-xl;
+  }
+
+  .workspace-view > :is(.flex.flex-col):has(> .workspace-page-heading) {
+    @apply gap-4;
   }
 
   .workspace-view :is([data-page-title="configuration"], [data-page-title="workspace"]) {
@@ -580,11 +551,21 @@ html {
       min-height: 44px;
     }
   }
+
+  @media (min-width: 768px) {
+    [data-table-density="compact"] [data-slot="table-head"] {
+      height: 2rem;
+    }
+
+    [data-table-density="compact"] [data-slot="table-cell"] {
+      padding-block: 0.25rem;
+    }
+  }
 }
 
 .workspace-view :is([data-page-title="configuration"], [data-page-title="workspace"], .workspace-page-heading h1) {
-  font-size: clamp(1.5rem, 1.05rem + 1vw, 2.25rem);
-  line-height: 1.12;
+  font-size: clamp(1.0625rem, 0.95rem + 0.35vw, 1.3125rem);
+  line-height: 1.2;
 }
 
 .workspace-view :is([data-page-title="configuration"], [data-page-title="workspace"]) + p {

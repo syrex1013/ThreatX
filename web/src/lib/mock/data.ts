@@ -3552,6 +3552,8 @@ export const settings: Settings = {
   llm_pool_enabled: true,
   llm_pool_bind_fallback: false,
   noa_compaction: false,
+  triage_profile_id: 0,
+  triage_min_confidence: 0.5,
 };
 
 // ── LLM polling (failover)──────────────────────────────────────────────────────

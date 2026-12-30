@@ -13,28 +13,27 @@ const LIVE_LABEL: Record<LiveState, string> = {
   off: "Off",
 };
 
-export function PageHeader({
-  title,
-  description,
-  actions,
-  live,
-}: {
+export type PageHeaderProps = {
   title: ReactNode;
   description?: ReactNode;
   actions?: ReactNode;
   live?: { state: LiveState; label?: string };
-}) {
+};
+
+export function PageHeader({ title, description, actions, live }: PageHeaderProps) {
   return (
-    <header className="workspace-page-heading flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-      <div className="min-w-0 space-y-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <h1 className="font-semibold tracking-tight">{title}</h1>
+    <header className="workspace-page-heading flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <div className="min-w-0 space-y-0.5">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <h1 className="font-semibold leading-snug tracking-tight">{title}</h1>
           {live != null ? <LiveBadge state={live.state} label={live.label} /> : null}
         </div>
-        {description != null ? <p className="text-muted-foreground text-sm">{description}</p> : null}
+        {description != null ? (
+          <p className="text-muted-foreground text-xs leading-snug sm:text-sm">{description}</p>
+        ) : null}
       </div>
       {actions != null ? (
-        <div className="flex min-w-0 flex-wrap items-center gap-2 sm:justify-end">{actions}</div>
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5 sm:justify-end">{actions}</div>
       ) : null}
     </header>
   );

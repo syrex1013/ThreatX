@@ -35,6 +35,8 @@ var noTargetTools = toolSet(
 	// recon_lookup: the domain names a recon query, not a connection — the
 	// tool only ever contacts its fixed provider hosts.
 	"recon_lookup",
+	// public_rpc: fixed public chain RPC endpoints, not task target traffic.
+	"public_rpc",
 	// memory tools read/write the platform's own Postgres memory store.
 	"memory_search", "memory_remember",
 	// cross-task orchestration, findings and retests (server)

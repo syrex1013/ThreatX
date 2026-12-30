@@ -7,6 +7,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { APP_CONFIG } from "@/config/app-config";
 import { fontVars } from "@/lib/fonts/registry";
 import { PREFERENCE_DEFAULTS } from "@/lib/preferences/preferences-config";
+import { OperatorPreferencesBoot } from "@/lib/operator-preferences";
 import { ThemeBootScript } from "@/scripts/theme-boot";
 import { PreferencesStoreProvider } from "@/stores/preferences/preferences-provider";
 
@@ -17,8 +18,6 @@ export const metadata: Metadata = {
   description: APP_CONFIG.meta.description,
 };
 
-// Matches the default (threatsoft) preset surfaces; other presets keep their
-// own backgrounds, so this only tints browser chrome for the stock theme.
 export const viewport: Viewport = {
   themeColor: [
     { media: "(prefers-color-scheme: light)", color: "#f7f5f2" },
@@ -27,36 +26,18 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
-  const { theme_mode, theme_preset, content_layout, navbar_style, sidebar_variant, sidebar_collapsible, font } =
-    PREFERENCE_DEFAULTS;
+  const { theme_mode } = PREFERENCE_DEFAULTS;
   return (
-    <html
-      data-type="software"
-      lang="en"
-      data-theme-mode={theme_mode}
-      data-theme-preset={theme_preset}
-      data-content-layout={content_layout}
-      data-navbar-style={navbar_style}
-      data-sidebar-variant={sidebar_variant}
-      data-sidebar-collapsible={sidebar_collapsible}
-      data-font={font}
-      suppressHydrationWarning
-    >
+    <html className={fontVars} data-type="software" lang="en" data-theme-mode={theme_mode} suppressHydrationWarning>
       <head>
         <meta name="page-type" content="software" />
         <meta name="site-kind" content="software" />
-        {/* Applies theme and layout preferences on load to avoid flicker and unnecessary server rerenders. */}
         <ThemeBootScript />
       </head>
-      <body className={`${fontVars} min-h-screen antialiased`}>
+      <body className="min-h-screen antialiased">
         <TooltipProvider>
-          <PreferencesStoreProvider
-            themeMode={theme_mode}
-            themePreset={theme_preset}
-            contentLayout={content_layout}
-            navbarStyle={navbar_style}
-            font={font}
-          >
+          <PreferencesStoreProvider themeMode={theme_mode}>
+            <OperatorPreferencesBoot />
             {children}
             <Toaster />
           </PreferencesStoreProvider>

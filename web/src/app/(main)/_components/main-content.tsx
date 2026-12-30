@@ -28,7 +28,7 @@ import { cn } from "@/lib/utils";
 import { findSidebarLocation } from "@/navigation/sidebar/sidebar-items";
 
 import { AccountSwitcher } from "./sidebar/account-switcher";
-import { LayoutControls } from "./sidebar/layout-controls";
+import { LocaleMenu } from "./sidebar/locale-menu";
 import { SearchDialog } from "./sidebar/search-dialog";
 import { ThemeSwitcher } from "./sidebar/theme-switcher";
 
@@ -174,8 +174,7 @@ export function MainContent({ children }: { children: ReactNode }) {
       {updateBanner}
       <header
         className={cn(
-          "workspace-toolbar flex min-h-14 shrink-0 items-center gap-2 border-b transition-[width,height] duration-200 ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:min-h-12",
-          "[html[data-navbar-style=sticky]_&]:sticky [html[data-navbar-style=sticky]_&]:top-0 [html[data-navbar-style=sticky]_&]:z-50 [html[data-navbar-style=sticky]_&]:overflow-hidden [html[data-navbar-style=sticky]_&]:rounded-t-[inherit] [html[data-navbar-style=sticky]_&]:bg-background/50 [html[data-navbar-style=sticky]_&]:backdrop-blur-md",
+          "workspace-toolbar sticky top-0 z-50 flex min-h-14 shrink-0 items-center gap-2 border-b bg-background/50 backdrop-blur-md transition-[width,height] duration-200 ease-linear group-has-data-[collapsible=icon]/sidebar-wrapper:min-h-12",
         )}
       >
         <div className="flex w-full min-w-0 items-center justify-between gap-2 px-3 sm:px-5 lg:px-7">
@@ -205,13 +204,13 @@ export function MainContent({ children }: { children: ReactNode }) {
                 {t("Version · {version}", { version })}
               </span>
             )}
-            <LayoutControls />
+            <LocaleMenu />
             <ThemeSwitcher />
             <AccountSwitcher users={[currentUser]} />
           </div>
         </div>
       </header>
-      <div className="min-h-0 min-w-0 flex-1 overflow-x-clip p-4 has-data-[content-padding=false]:p-0 md:p-7 md:has-data-[content-padding=false]:p-0">
+      <div className="min-h-0 min-w-0 flex-1 overflow-x-clip p-4 has-data-[content-padding=false]:p-0 md:p-6 lg:p-8 md:has-data-[content-padding=false]:p-0">
         <PageTransition>{children}</PageTransition>
       </div>
     </>

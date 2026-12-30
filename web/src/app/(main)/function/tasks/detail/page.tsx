@@ -102,10 +102,25 @@ const ReportTab = dynamic(() => import("./_tabs/report-tab").then((m) => ({ defa
   ssr: false,
   loading: () => null,
 });
+const ActivityTab = dynamic(() => import("./_tabs/activity-tab").then((m) => ({ default: m.ActivityTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const LlmTab = dynamic(() => import("./_tabs/llm-tab").then((m) => ({ default: m.LlmTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const ScopeTab = dynamic(() => import("./_tabs/scope-tab").then((m) => ({ default: m.ScopeTab })), {
+  ssr: false,
+  loading: () => null,
+});
 
 const TABS = [
   { value: "sessions", label: t("Sessions") },
   { value: "overview", label: t("Overview") },
+  { value: "scope", label: t("Scope & goals") },
+  { value: "activity", label: t("Activity") },
+  { value: "llm", label: t("LLM usage") },
   { value: "graph", label: t("Exploration graph") },
   { value: "broadcast", label: t("Broadcast") },
   { value: "findings", label: t("Findings") },
@@ -608,6 +623,15 @@ function TaskDetailInner() {
         </TabsContent>
         <TabsContent data-evidence-panel="" value="overview" className="mt-0">
           <OverviewTab taskId={id} />
+        </TabsContent>
+        <TabsContent data-evidence-panel="" value="scope" className="mt-0">
+          <ScopeTab taskId={id} />
+        </TabsContent>
+        <TabsContent data-evidence-panel="" value="activity" className="mt-0">
+          <ActivityTab taskId={id} />
+        </TabsContent>
+        <TabsContent data-evidence-panel="" value="llm" className="mt-0">
+          <LlmTab taskId={id} />
         </TabsContent>
         <TabsContent data-evidence-panel="" value="graph" className="mt-0">
           <GraphTab taskId={id} />

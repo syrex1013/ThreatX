@@ -102,7 +102,13 @@ function StatCard({
   );
 }
 
-export function OverviewTab({ taskId }: { taskId: string }) {
+export function OverviewTab({
+  taskId,
+  mode = "overview",
+}: {
+  taskId: string;
+  mode?: "overview" | "scope" | "llm";
+}) {
   const [task, setTask] = React.useState<Task | null>(null);
   const [stats, setStats] = React.useState<Stats | null>(null);
   const [intents, setIntents] = React.useState<TaskNode[]>([]);
@@ -431,9 +437,13 @@ export function OverviewTab({ taskId }: { taskId: string }) {
     { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, calls: 0 },
   );
 
+  const showOverview = mode === "overview";
+  const showScope = mode === "scope";
+  const showLlm = mode === "llm";
+
   return (
     <div className="flex flex-col gap-4">
-      {/* Original task description and goal (as filled in at creation), pinned at the top for reference. */}
+      {(showOverview || showScope) && (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -451,6 +461,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           </div>
         </CardContent>
       </Card>
+      )}
+      {showScope && (
+      <>
       {/* Goal management: view/add/edit/delete this task's exploration goals. Adds and edits notify the planner and revive the task;
           deletes only notify the planner (no revival). A goal = a final deliverable/verifiable outcome, not an attack step or recon action. */}
       <Card>
@@ -713,7 +726,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
         </CardContent>
       </Card>
       <TaskInterceptRulesCard taskId={taskId} />
-      {coverage && coverage.enabled && (coverage.scope_rows > 0 || (coverage.gaps?.length ?? 0) > 0) && (
+      </>
+      )}
+      {showOverview && coverage && coverage.enabled && (coverage.scope_rows > 0 || (coverage.gaps?.length ?? 0) > 0) && (
         <Card>
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
@@ -764,10 +779,10 @@ export function OverviewTab({ taskId }: { taskId: string }) {
                 </ul>
               </div>
             )}
-          </CardContent>
-        </Card>
+        </CardContent>
+      </Card>
       )}
-      {/* LLM token usage: grouped by model, data from llm_records (requires LLM recording enabled). */}
+      {showLlm && (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -842,7 +857,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           )}
         </CardContent>
       </Card>
-      {/* Test scope: coverage denominator (coverage scope, not enforced); can be edited manually. */}
+      )}
+      {showScope && (
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -930,7 +946,9 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           )}
         </CardContent>
       </Card>
-      {/* Heartbeat */}
+      )}
+      {showOverview && (
+      <>
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2 text-base">
@@ -1094,6 +1112,8 @@ export function OverviewTab({ taskId }: { taskId: string }) {
           sub={t("all intents of this task")}
         />
       </div>
+      </>
+      )}
     </div>
   );
 }

@@ -1,5 +1,12 @@
-import { redirect } from "next/navigation";
+"use client";
+
+import { useEffect } from "react";
+
+import { getHomeRoute } from "@/lib/operator-preferences";
 
 export default function Home() {
-  redirect("/function/tasks");
+  useEffect(() => {
+    window.location.replace(getHomeRoute());
+  }, []);
+  return null;
 }

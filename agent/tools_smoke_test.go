@@ -132,6 +132,7 @@ func TestSafeToolHandlers(t *testing.T) {
 		{"sast_audit", `{"action":"trace","content":"x := r.URL.Query().Get(\"id\")\ndb.Query(x)","source":"r\\.URL","sink":"db\\.Query"}`},
 		{"sast_audit", `{"action":"scan_local","path":"` + dir + `"}`},
 		{"browser_capture", `{"action":"status"}`},
+		{"public_rpc", `{"action":"list"}`},
 		{"chain_plan", `{"action":"plan","findings":[]}`},
 		{"nuclei_scan", `{"action":"list"}`},
 		{"diff_finding", `{"before":{"status":200,"body":"a"},"after":{"status":200,"body":"b"}}`},

@@ -75,11 +75,16 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 			bufMu.Unlock()
 			return
 		}
-		text := strings.TrimSpace(tbuf.String())
+		raw := tbuf.String()
 		kind := tkind
 		tbuf.Reset()
 		tkind = ""
 		bufMu.Unlock()
+		if kind == "thinking" {
+			rec(db.Activity{Kind: kind, Summary: raw, Detail: raw, Metadata: json.RawMessage(`{"thinking_delta":true}`)})
+			return
+		}
+		text := strings.TrimSpace(raw)
 		if text != "" {
 			rec(db.Activity{Kind: kind, Summary: firstLine(text, 200), Detail: text})
 		}

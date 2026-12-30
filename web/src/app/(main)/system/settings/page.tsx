@@ -15,18 +15,29 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { ChangePasswordForm } from "@/components/change-password-form";
+import { WorkspacePanel } from "@/components/workspace-panel";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardAction,
+  CardContent,
+  CardDescription,
+  CardHeader,
+  CardTitle,
+} from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import { CHAT_SEND_MODE_OPTIONS, type ChatSendMode, setChatSendMode, useChatSendMode } from "@/lib/chat-send-mode";
 import type { Settings } from "@/lib/types";
+import Link from "next/link";
 
 import { NoiseProfileCard } from "./noise-profile-card";
+import { InterfaceSection } from "./_sections/interface";
 
 // Renders a translated string, turning <b>…</b> and <code>…</code> spans into elements, so a sentence with emphasis stays one key.
 function rich(s: string): React.ReactNode[] {
@@ -69,9 +80,37 @@ export default function SystemSettingsPage() {
   const [injectWorker, setInjectWorker] = React.useState(true);
   // Experimental: noa context compaction (off by default).
   const [noaCompaction, setNoaCompaction] = React.useState(false);
-  // Pure frontend preference: bypasses /api/settings, reads and writes localStorage directly.
-  const sendMode = useChatSendMode();
-
+  const SECTION_KEYS = [
+    "account",
+    "traffic",
+    "network",
+    "agents",
+    "llm",
+    "findings",
+    "notifications",
+    "interface",
+    "about",
+  ] as const;
+  const [section, setSection] = useQueryState("section", "traffic", [...SECTION_KEYS]);
+  const [triageProfileId, setTriageProfileId] = React.useState("0");
+  const [triageMinConfidence, setTriageMinConfidence] = React.useState("0.5");
+  const [profiles, setProfiles] = React.useState<{ id: string; name: string }[]>([]);
+  const [notifyEnabled, setNotifyEnabled] = React.useState(true);
+  const [notifyBaseUrl, setNotifyBaseUrl] = React.useState("");
+  const [notifyDigestMin, setNotifyDigestMin] = React.useState("30");
+  const [notifySummaryMax, setNotifySummaryMax] = React.useState("120");
+  const [notifyAssetsMax, setNotifyAssetsMax] = React.useState("3");
+  const [llmRecord, setLlmRecord] = React.useState(false);
+  const [llmPoolEnabled, setLlmPoolEnabled] = React.useState(false);
+  const [llmPoolBindFallback, setLlmPoolBindFallback] = React.useState(false);
+  const [taskConcurrencyEnabled, setTaskConcurrencyEnabled] = React.useState(false);
+  const [taskConcurrencyLimit, setTaskConcurrencyLimit] = React.useState("5");
+  const [health, setHealth] = React.useState<{
+    version?: string;
+    build?: { commit?: string };
+    isolation?: { mode?: string };
+    latest_version?: string;
+  } | null>(null);
   const apply = React.useCallback((s: Settings) => {
     setTrafficCapture(!!s.traffic_capture);
     setAgentTrafficBinding(!!s.agent_traffic_binding);
@@ -88,6 +127,18 @@ export default function SystemSettingsPage() {
     setInjectPlanner(s.constraints_inject_planner !== false);
     setInjectWorker(s.constraints_inject_worker !== false);
     setNoaCompaction(!!s.noa_compaction);
+    setTriageProfileId(String(s.triage_profile_id ?? 0));
+    setTriageMinConfidence(String(s.triage_min_confidence ?? 0.5));
+    setNotifyEnabled(s.notify_enabled !== false);
+    setNotifyBaseUrl(s.notify_public_base_url ?? "");
+    setNotifyDigestMin(String(s.notify_digest_interval_min ?? 30));
+    setNotifySummaryMax(String(s.notify_summary_max_runes ?? 120));
+    setNotifyAssetsMax(String(s.notify_assets_max_shown ?? 3));
+    setLlmRecord(!!s.llm_record);
+    setLlmPoolEnabled(!!s.llm_pool_enabled);
+    setLlmPoolBindFallback(!!s.llm_pool_bind_fallback);
+    setTaskConcurrencyEnabled(!!s.task_concurrency_enabled);
+    setTaskConcurrencyLimit(String(s.task_concurrency_limit ?? 5));
   }, []);
 
   const saveAgentLanguage = (value: string) => {
@@ -148,6 +199,14 @@ export default function SystemSettingsPage() {
       .then(apply)
       .catch(() => undefined)
       .finally(() => setLoaded(true));
+    api
+      .llmProfiles()
+      .then((rows) => setProfiles(rows.map((p) => ({ id: p.id, name: p.name }))))
+      .catch(() => setProfiles([]));
+    api
+      .health()
+      .then(setHealth)
+      .catch(() => setHealth(null));
   }, [apply]);
 
   const toggleTraffic = (v: boolean) => {
@@ -324,29 +383,16 @@ export default function SystemSettingsPage() {
   const braveNeedsKey = webSearch && backend === "brave-free" && !braveKeySet;
 
   const sections = [
+    { id: "account", label: t("Account"), icon: ShieldAlertIcon },
     { id: "traffic", label: t("Traffic & evidence"), icon: RadioTowerIcon },
     { id: "network", label: t("Network egress"), icon: GlobeIcon },
     { id: "agents", label: t("Agents & runtime"), icon: BotIcon },
-    { id: "web-search", label: t("Web search"), icon: SearchIcon },
+    { id: "llm", label: t("LLM"), icon: CpuIcon },
+    { id: "findings", label: t("Findings"), icon: FlaskConicalIcon },
+    { id: "notifications", label: t("Notifications"), icon: RadioTowerIcon },
     { id: "interface", label: t("Interface"), icon: KeyboardIcon },
+    { id: "about", label: t("About"), icon: BotIcon },
   ];
-  const [activeSection, setActiveSection] = React.useState("traffic");
-  React.useEffect(() => {
-    const ids = ["traffic", "network", "agents", "web-search", "interface"];
-    const obs = new IntersectionObserver(
-      (entries) => {
-        for (const e of entries) {
-          if (e.isIntersecting) setActiveSection(e.target.id);
-        }
-      },
-      { rootMargin: "-15% 0px -75% 0px" },
-    );
-    for (const id of ids) {
-      const el = document.getElementById(id);
-      if (el) obs.observe(el);
-    }
-    return () => obs.disconnect();
-  }, []);
 
   return (
     <div className="flex flex-1 flex-col gap-4 md:gap-6">
@@ -357,27 +403,15 @@ export default function SystemSettingsPage() {
         <p className="text-muted-foreground text-sm">{t("Global runtime switches")}</p>
       </div>
 
-      {/* Section chips: horizontal scroll on small screens, sticky sidebar on lg+. */}
-      <nav aria-label={t("Settings sections")} className="flex gap-1.5 overflow-x-auto pb-1 lg:hidden">
-        {sections.map((s) => {
-          const Icon = s.icon;
-          const active = activeSection === s.id;
-          return (
-            <a
-              key={s.id}
-              href={"#" + s.id}
-              className={
-                "flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs transition-colors " +
-                (active
-                  ? "border-foreground/20 bg-accent text-foreground"
-                  : "border-border text-muted-foreground hover:bg-accent/60 hover:text-foreground")
-              }
-            >
-              <Icon className="size-3.5" />
-              {s.label}
-            </a>
-          );
-        })}
+      <nav aria-label={t("Settings sections")} className="lg:hidden">
+        <select
+          aria-label={t("Settings sections")}
+          value={section}
+          onChange={(event) => setSection(event.target.value)}
+          className="min-h-11 w-full rounded-md border bg-background px-3 text-sm"
+        >
+          {sections.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+        </select>
       </nav>
 
       <div className="grid flex-1 gap-8 lg:grid-cols-[190px_minmax(0,1fr)] lg:gap-10">
@@ -385,13 +419,15 @@ export default function SystemSettingsPage() {
           <nav aria-label={t("Settings sections")} className="sticky top-4 flex flex-col gap-0.5">
             {sections.map((s) => {
               const Icon = s.icon;
-              const active = activeSection === s.id;
+              const active = section === s.id;
               return (
-                <a
+                <button
                   key={s.id}
-                  href={"#" + s.id}
+                  type="button"
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => setSection(s.id)}
                   className={
-                    "flex items-center gap-2 rounded-md px-2.5 py-2 text-sm transition-colors " +
+                    "flex min-h-11 w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-sm transition-colors " +
                     (active
                       ? "bg-accent font-medium text-foreground"
                       : "text-muted-foreground hover:bg-accent/60 hover:text-foreground")
@@ -399,25 +435,32 @@ export default function SystemSettingsPage() {
                 >
                   <Icon className="size-4 shrink-0" />
                   {s.label}
-                </a>
+                </button>
               );
             })}
           </nav>
         </aside>
 
-        <div className="flex min-w-0 flex-col gap-10">
+        <div className="flex min-w-0 flex-col gap-6">
+          {section === "account" && (
+            <WorkspacePanel title={t("Account")} description={t("Credentials for the local operator account.")}>
+              <ChangePasswordForm />
+            </WorkspacePanel>
+          )}
+
+          {section === "traffic" && (
           <SettingsSection
             id="traffic"
             title={t("Traffic & evidence")}
             description={t("What agents send and receive, how much is retained, and how findings bind to it.")}
           >
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <RadioTowerIcon className="size-4" />
                   {t("Traffic capture")}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-xs leading-relaxed">
                   {t(
                     "When enabled, every agent's HTTP traffic is stored in full through the recording proxy, and agents are injected with the traffic_search / traffic_get tools and proxy configuration (the prompt includes proxy notes).",
                   )}
@@ -428,10 +471,8 @@ export default function SystemSettingsPage() {
                     ),
                   )}
                 </CardDescription>
-              </CardHeader>
-              <CardContent className="space-y-2.5">
-                <div className="flex items-center justify-between gap-4">
-                  <Label htmlFor="traffic-capture" className="text-sm font-normal text-muted-foreground">
+                <CardAction className="flex max-w-full flex-col items-end gap-1">
+                  <Label htmlFor="traffic-capture" className="text-xs font-normal text-muted-foreground text-right">
                     {trafficCapture
                       ? t("On · recording traffic and injecting proxy")
                       : t("Off · no recording, no proxy injection")}
@@ -442,23 +483,25 @@ export default function SystemSettingsPage() {
                     disabled={!loaded || saving}
                     onCheckedChange={toggleTraffic}
                   />
-                </div>
-                {loaded && !trafficCapture && (
+                </CardAction>
+              </CardHeader>
+              {loaded && !trafficCapture && (
+                <CardContent className="space-y-2.5 pt-0">
                   <p className="rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-600 dark:text-amber-400">
                     {t(
                       "Traffic capture is off: findings stay recorded, but captured HTTP traffic is required for provable findings.",
                     )}
                   </p>
-                )}
-              </CardContent>
+                </CardContent>
+              )}
             </Card>
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <RadioTowerIcon className="size-4" />
                   {t("Automatic agent traffic binding")}
                 </CardTitle>
-                <CardDescription id="agent-traffic-binding-description">
+                <CardDescription id="agent-traffic-binding-description" className="text-xs leading-relaxed">
                   {rich(
                     t(
                       "Off by default. When enabled, the report agent triggered on vulnerability creation reviews existing HTTP requests/responses and links the matching traffic before writing the report. <b>Reading packets and the extra tool calls increase token consumption.</b>",
@@ -469,40 +512,46 @@ export default function SystemSettingsPage() {
                     "Reporting still works for TCP, uncaptured traffic, or when no traffic matches. This switch does not affect traffic capture, manual binding, or viewing saved evidence. It takes effect for the next round of agents; once disabled, new automatic bindings are rejected immediately.",
                   )}
                 </CardDescription>
+                <CardAction className="flex max-w-full flex-col items-end gap-1">
+                  <Label
+                    htmlFor="agent-traffic-binding"
+                    className="text-xs font-normal text-muted-foreground text-right"
+                  >
+                    {agentTrafficBinding
+                      ? t("On · increases token consumption")
+                      : t("Off · manual binding still available")}
+                  </Label>
+                  <Switch
+                    id="agent-traffic-binding"
+                    aria-describedby="agent-traffic-binding-description"
+                    checked={agentTrafficBinding}
+                    disabled={!loaded || saving}
+                    onCheckedChange={toggleAgentTrafficBinding}
+                  />
+                </CardAction>
               </CardHeader>
-              <CardContent className="flex items-center justify-between gap-4">
-                <Label htmlFor="agent-traffic-binding" className="text-sm font-normal text-muted-foreground">
-                  {agentTrafficBinding
-                    ? t("On · increases token consumption")
-                    : t("Off · manual binding still available")}
-                </Label>
-                <Switch
-                  id="agent-traffic-binding"
-                  aria-describedby="agent-traffic-binding-description"
-                  checked={agentTrafficBinding}
-                  disabled={!loaded || saving}
-                  onCheckedChange={toggleAgentTrafficBinding}
-                />
-              </CardContent>
             </Card>
             <div className="md:col-span-2">
               <NoiseProfileCard />
             </div>
           </SettingsSection>
+          )}
 
+          {section === "network" && (
+          <>
           <SettingsSection
             id="network"
             title={t("Network egress")}
             description={t("Where agent traffic leaves the host.")}
             single
           >
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <RadioTowerIcon className="size-4" />
                   {t("Global proxy")}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-xs leading-relaxed">
                   {rich(
                     t(
                       "All agents' <b>target traffic</b> egresses through this proxy (hide the source IP / use a jump host). Supports <b>http / https / socks5</b>, optionally with <code>user:pass</code> authentication. Empty = direct connection.",
@@ -522,20 +571,26 @@ export default function SystemSettingsPage() {
                   )}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-2">
-                <Label htmlFor="global-proxy" className="text-sm font-normal text-muted-foreground">
+              <CardContent className="flex flex-col gap-2 pt-0">
+                <Label htmlFor="global-proxy" className="text-xs font-normal text-muted-foreground">
                   {t("Proxy address")}
                 </Label>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <Input
                     id="global-proxy"
+                    className="min-h-11 min-w-0 font-mono text-sm"
                     autoComplete="off"
                     placeholder={t("socks5://user:pass@host:1080 or http://host:port (empty = direct)")}
                     value={globalProxyInput}
                     disabled={!loaded || savingGlobalProxy}
                     onChange={(e) => setGlobalProxyInput(e.target.value)}
                   />
-                  <Button type="button" onClick={saveGlobalProxy} disabled={!loaded || savingGlobalProxy}>
+                  <Button
+                    type="button"
+                    className="min-h-11 shrink-0"
+                    onClick={saveGlobalProxy}
+                    disabled={!loaded || savingGlobalProxy}
+                  >
                     {t("Save")}
                   </Button>
                 </div>
@@ -547,30 +602,33 @@ export default function SystemSettingsPage() {
               </CardContent>
             </Card>
           </SettingsSection>
+          </>
+          )}
 
+          {section === "agents" && (
           <SettingsSection
             id="agents"
             title={t("Agents & runtime")}
             description={t("Model behavior, parallelism, constraint injection, and runtime plumbing.")}
           >
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <LanguagesIcon className="size-4" />
                   {t("Agent output language")}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-xs leading-relaxed">
                   {t(
                     "Choose the language planner, worker, main and chat agents use for natural-language replies, intent summaries, facts, findings and reports. Code, commands, URLs, HTTP payloads and quoted evidence remain verbatim. Applies to subsequent agent runs immediately.",
                   )}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-2">
-                <Label htmlFor="agent-language" className="text-sm font-normal text-muted-foreground">
+              <CardContent className="flex flex-col gap-2 pt-0">
+                <Label htmlFor="agent-language" className="text-xs font-normal text-muted-foreground">
                   {t("Language")}
                 </Label>
                 <Select value={agentLanguage} onValueChange={saveAgentLanguage} disabled={!loaded}>
-                  <SelectTrigger id="agent-language" className="max-w-xs">
+                  <SelectTrigger id="agent-language" className="min-h-11 max-w-full sm:max-w-xs">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -589,13 +647,13 @@ export default function SystemSettingsPage() {
                 </p>
               </CardContent>
             </Card>
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <ShieldAlertIcon className="size-4" />
                   {t("Operation constraint injection")}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-xs leading-relaxed">
                   {rich(
                     t(
                       'When enabled, each task\'s <b>operation constraints</b> (the allow/deny entries maintained under "Operation constraints" in the task overview) are spliced into the corresponding agent\'s system prompt to bound the exploration scope (e.g. "only test the current port", "no brute forcing").',
@@ -609,9 +667,9 @@ export default function SystemSettingsPage() {
                   )}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex items-center justify-between gap-4">
-                  <Label htmlFor="inject-planner" className="text-sm font-normal text-muted-foreground">
+              <CardContent className="divide-y rounded-md border pt-0">
+                <div className="flex min-h-11 items-center justify-between gap-4 py-2 first:pt-0">
+                  <Label htmlFor="inject-planner" className="text-xs font-normal text-muted-foreground">
                     {injectPlanner ? t("Inject into planner · On") : t("Inject into planner · Off")}
                   </Label>
                   <Switch
@@ -621,8 +679,8 @@ export default function SystemSettingsPage() {
                     onCheckedChange={toggleInjectPlanner}
                   />
                 </div>
-                <div className="flex items-center justify-between gap-4">
-                  <Label htmlFor="inject-worker" className="text-sm font-normal text-muted-foreground">
+                <div className="flex min-h-11 items-center justify-between gap-4 py-2">
+                  <Label htmlFor="inject-worker" className="text-xs font-normal text-muted-foreground">
                     {injectWorker ? t("Inject into worker · On") : t("Inject into worker · Off")}
                   </Label>
                   <Switch
@@ -634,13 +692,13 @@ export default function SystemSettingsPage() {
                 </div>
               </CardContent>
             </Card>
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <FlaskConicalIcon className="size-4" />
                   {t("Experimental features")}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-xs leading-relaxed">
                   {t(
                     "Mechanisms still being validated, off by default. They may change agent behavior or affect stability; enable only after understanding the impact.",
                   )}
@@ -651,26 +709,26 @@ export default function SystemSettingsPage() {
                     ),
                   )}
                 </CardDescription>
+                <CardAction className="flex max-w-full flex-col items-end gap-1">
+                  <Label htmlFor="noa-compaction" className="text-xs font-normal text-muted-foreground text-right">
+                    {noaCompaction ? t("noa context compaction · On") : t("noa context compaction · Off")}
+                  </Label>
+                  <Switch
+                    id="noa-compaction"
+                    checked={noaCompaction}
+                    disabled={!loaded}
+                    onCheckedChange={toggleNoaCompaction}
+                  />
+                </CardAction>
               </CardHeader>
-              <CardContent className="flex items-center justify-between gap-4">
-                <Label htmlFor="noa-compaction" className="text-sm font-normal text-muted-foreground">
-                  {noaCompaction ? t("noa context compaction · On") : t("noa context compaction · Off")}
-                </Label>
-                <Switch
-                  id="noa-compaction"
-                  checked={noaCompaction}
-                  disabled={!loaded}
-                  onCheckedChange={toggleNoaCompaction}
-                />
-              </CardContent>
             </Card>
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <RadioTowerIcon className="size-4" />
                   {t("Custom scripts · Python interpreter")}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-xs leading-relaxed">
                   {rich(
                     t(
                       "Custom <b>script</b> tools run Python with it. Auto-detected at startup (python3 first); you can enter an absolute path to a venv / specific version here; leave empty to auto-detect at runtime.",
@@ -678,31 +736,85 @@ export default function SystemSettingsPage() {
                   )}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-3">
-                <div className="flex items-center gap-2">
+              <CardContent className="flex flex-col gap-3 pt-0">
+                <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
                   <Input
-                    className="font-mono text-sm"
+                    className="min-h-11 min-w-0 flex-1 font-mono text-sm"
                     placeholder={t("/usr/bin/python3 (empty = auto-detect)")}
                     value={pyInterp}
                     disabled={!loaded || saving}
                     onChange={(e) => setPyInterp(e.target.value)}
                   />
-                  <Button variant="outline" onClick={detectPython} disabled={!loaded || saving}>
-                    {t("Re-detect")}
-                  </Button>
-                  <Button onClick={savePython} disabled={!loaded || saving}>
+                  <div className="flex shrink-0 flex-wrap gap-2">
+                    <Button variant="outline" className="min-h-11" onClick={detectPython} disabled={!loaded || saving}>
+                      {t("Re-detect")}
+                    </Button>
+                    <Button className="min-h-11" onClick={savePython} disabled={!loaded || saving}>
+                      {t("Save")}
+                    </Button>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+            <Card size="sm">
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-sm">
+                  <CpuIcon className="size-4" />
+                  {t("Running task concurrency cap")}
+                </CardTitle>
+                <CardDescription className="text-xs leading-relaxed">{t("Limit how many tasks may run at once.")}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 pt-0">
+                <div className="flex min-h-11 items-center justify-between gap-4 rounded-md border px-3">
+                  <Label htmlFor="task-concurrency" className="text-xs">
+                    {t("Enable cap")}
+                  </Label>
+                  <Switch
+                    id="task-concurrency"
+                    checked={taskConcurrencyEnabled}
+                    disabled={!loaded}
+                    onCheckedChange={setTaskConcurrencyEnabled}
+                  />
+                </div>
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                  <Input
+                    type="number"
+                    min={1}
+                    className="min-h-11 w-full sm:w-32"
+                    value={taskConcurrencyLimit}
+                    disabled={!loaded || !taskConcurrencyEnabled}
+                    onChange={(e) => setTaskConcurrencyLimit(e.target.value)}
+                    aria-label={t("Task concurrency limit")}
+                  />
+                  <Button
+                    type="button"
+                    className="min-h-11 shrink-0"
+                    disabled={!loaded}
+                    onClick={() =>
+                      void api
+                        .setSettings({
+                          task_concurrency_enabled: taskConcurrencyEnabled,
+                          task_concurrency_limit: Number(taskConcurrencyLimit) || 5,
+                        })
+                        .then((s) => {
+                          apply(s);
+                          toast.success(t("Saved task concurrency"));
+                        })
+                        .catch((e) => toast.error(t("Save failed: {error}", { error: (e as Error).message })))
+                    }
+                  >
                     {t("Save")}
                   </Button>
                 </div>
               </CardContent>
             </Card>
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <CpuIcon className="size-4" />
                   {t("Work concurrency · worker agent count")}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-xs leading-relaxed">
                   {rich(
                     t(
                       "The number of worker agents running concurrently per task (default 3). Higher values mean more parallel probing and higher consumption. Changes <b>apply to tasks started afterwards</b>; running tasks are unaffected.",
@@ -710,38 +822,40 @@ export default function SystemSettingsPage() {
                   )}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-3">
-                <div className="flex items-center gap-2">
+              <CardContent className="flex flex-col gap-3 pt-0">
+                <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                   <Input
                     type="number"
                     min={1}
-                    className="w-32 font-mono text-sm"
+                    className="min-h-11 w-full font-mono text-sm sm:w-32"
                     placeholder="3"
                     value={workers}
                     disabled={!loaded || savingWorkers}
                     onChange={(e) => setWorkers(e.target.value)}
                   />
-                  <Button onClick={saveWorkers} disabled={!loaded || savingWorkers}>
+                  <Button className="min-h-11 shrink-0" onClick={saveWorkers} disabled={!loaded || savingWorkers}>
                     {t("Save")}
                   </Button>
                 </div>
               </CardContent>
             </Card>
           </SettingsSection>
+          )}
 
+          {section === "network" && (
           <SettingsSection
             id="web-search"
             title={t("Web search")}
             description={t("The search source agents may use for open-source intelligence.")}
             single
           >
-            <Card>
+            <Card size="sm">
               <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
+                <CardTitle className="flex items-center gap-2 text-sm">
                   <SearchIcon className="size-4" />
                   {t("Web search")}
                 </CardTitle>
-                <CardDescription>
+                <CardDescription className="text-xs leading-relaxed">
                   {rich(
                     t(
                       "This is the web search <b>master switch + source config</b>. Only when it is enabled can <b>each agent's config</b> separately choose whether to enable <b>web_search</b> (returns only titles/links/snippets without fetching bodies; fetching is handled by WebFetch). Web search does <b>not</b> go through the recording proxy and is independent of traffic capture.",
@@ -755,9 +869,9 @@ export default function SystemSettingsPage() {
                   )}
                 </CardDescription>
               </CardHeader>
-              <CardContent className="flex flex-col gap-4">
-                <div className="flex items-center justify-between gap-4">
-                  <Label htmlFor="web-search" className="text-sm font-normal text-muted-foreground">
+              <CardContent className="flex flex-col gap-3 pt-0">
+                <div className="flex min-h-11 items-center justify-between gap-4 rounded-md border px-3">
+                  <Label htmlFor="web-search" className="text-xs font-normal text-muted-foreground">
                     {webSearch
                       ? t("Master switch on · can be enabled per agent config")
                       : t("Off · agents cannot enable web search")}
@@ -774,8 +888,8 @@ export default function SystemSettingsPage() {
                 </div>
 
                 {webSearch && (
-                  <div className="flex items-center justify-between gap-4">
-                    <Label className="text-sm font-normal text-muted-foreground">{t("Search source")}</Label>
+                  <div className="flex min-h-11 flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                    <Label className="text-xs font-normal text-muted-foreground">{t("Search source")}</Label>
                     <Select
                       value={backend}
                       disabled={!loaded || saving}
@@ -784,7 +898,7 @@ export default function SystemSettingsPage() {
                         saveWebSearch({ web_search_backend: v });
                       }}
                     >
-                      <SelectTrigger className="w-48 shrink-0">
+                      <SelectTrigger className="min-h-11 w-full min-w-0 sm:w-48">
                         <SelectValue placeholder={t("Choose a source")} />
                       </SelectTrigger>
                       <SelectContent>
@@ -982,45 +1096,258 @@ export default function SystemSettingsPage() {
               </CardContent>
             </Card>
           </SettingsSection>
+          )}
 
-          <SettingsSection id="interface" title={t("Interface")} description={t("Browser-local preferences.")} single>
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2 text-base">
-                  <KeyboardIcon className="size-4" />
-                  {t("Chat input send key binding")}
-                </CardTitle>
-                <CardDescription>
-                  {t(
-                    "Shared by the main-agent chat inputs on the chat page and task details; takes effect immediately on selection, no saving needed.",
-                  )}
-                  <br />
-                  {rich(
-                    t(
-                      "This preference <b>lives only in this browser</b>, does not sync with the account, and must be set again after switching browsers or clearing site data.",
-                    ),
-                  )}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex items-center justify-between gap-4">
-                <Label htmlFor="chat-send-mode" className="text-sm font-normal text-muted-foreground">
-                  {t("Send mode")}
-                </Label>
-                <Select value={sendMode} onValueChange={(v) => setChatSendMode(v as ChatSendMode)}>
-                  <SelectTrigger id="chat-send-mode" className="w-72">
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {CHAT_SEND_MODE_OPTIONS.map((option) => (
-                      <SelectItem key={option.value} value={option.value}>
-                        {option.label}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </CardContent>
-            </Card>
-          </SettingsSection>
+          {section === "llm" && (
+            <WorkspacePanel title={t("LLM recording & pool")} description={t("Global LLM behavior switches.")}>
+              <div className="divide-y rounded-md border text-sm">
+                <div className="flex min-h-11 items-center justify-between gap-4 px-3 py-2">
+                  <Label htmlFor="llm-record" className="text-xs">
+                    {t("Record LLM calls")}
+                  </Label>
+                  <Switch
+                    id="llm-record"
+                    checked={llmRecord}
+                    disabled={!loaded}
+                    onCheckedChange={(v) =>
+                      void api.setSettings({ llm_record: v }).then(apply).catch(() => toast.error(t("Save failed")))
+                    }
+                  />
+                </div>
+                <div className="flex min-h-11 items-center justify-between gap-4 px-3 py-2">
+                  <Label htmlFor="llm-pool" className="text-xs">
+                    {t("LLM pool failover")}
+                  </Label>
+                  <Switch
+                    id="llm-pool"
+                    checked={llmPoolEnabled}
+                    disabled={!loaded}
+                    onCheckedChange={(v) =>
+                      void api.setSettings({ llm_pool_enabled: v }).then(apply).catch(() => toast.error(t("Save failed")))
+                    }
+                  />
+                </div>
+                <div className="flex min-h-11 items-center justify-between gap-4 px-3 py-2">
+                  <Label htmlFor="llm-pool-fallback" className="text-xs">
+                    {t("Pool fallback for bound profiles")}
+                  </Label>
+                  <Switch
+                    id="llm-pool-fallback"
+                    checked={llmPoolBindFallback}
+                    disabled={!loaded}
+                    onCheckedChange={(v) =>
+                      void api
+                        .setSettings({ llm_pool_bind_fallback: v })
+                        .then(apply)
+                        .catch(() => toast.error(t("Save failed")))
+                    }
+                  />
+                </div>
+              </div>
+              <Button asChild variant="outline" className="mt-4 min-h-11 w-fit">
+                <Link href="/system/llm">{t("Manage LLM profiles")}</Link>
+              </Button>
+            </WorkspacePanel>
+          )}
+
+          {section === "findings" && (
+            <WorkspacePanel
+              title={t("Finding triage")}
+              description={t("Duplicate finding suppression uses the decision model profile and confidence floor.")}
+            >
+              <div className="flex flex-col gap-4">
+                <div className="grid gap-4 md:grid-cols-2">
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="triage-profile" className="text-xs">
+                      {t("Triage model profile")}
+                    </Label>
+                    <Select value={triageProfileId} onValueChange={setTriageProfileId} disabled={!loaded}>
+                      <SelectTrigger id="triage-profile" className="min-h-11 w-full min-w-0">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="0">{t("Off")}</SelectItem>
+                        {profiles.map((p) => (
+                          <SelectItem key={p.id} value={String(p.id)}>
+                            {p.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <div className="flex flex-col gap-2">
+                    <Label htmlFor="triage-confidence" className="text-xs">
+                      {t("Minimum confidence")}
+                    </Label>
+                    <Input
+                      id="triage-confidence"
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      className="min-h-11 w-full min-w-0 md:max-w-xs"
+                      value={triageMinConfidence}
+                      onChange={(e) => setTriageMinConfidence(e.target.value)}
+                      disabled={!loaded}
+                    />
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  className="min-h-11 w-fit"
+                  disabled={!loaded}
+                  onClick={() => {
+                    const conf = Number(triageMinConfidence);
+                    if (Number.isNaN(conf) || conf < 0 || conf > 1) {
+                      toast.error(t("Confidence must be between 0 and 1"));
+                      return;
+                    }
+                    void api
+                      .setSettings({
+                        triage_profile_id: Number(triageProfileId),
+                        triage_min_confidence: conf,
+                      })
+                      .then((s) => {
+                        apply(s);
+                        toast.success(t("Saved finding triage settings"));
+                      })
+                      .catch((e) => toast.error(t("Save failed: {error}", { error: (e as Error).message })));
+                  }}
+                >
+                  {t("Save")}
+                </Button>
+              </div>
+            </WorkspacePanel>
+          )}
+
+          {section === "notifications" && (
+            <WorkspacePanel title={t("Notification delivery")} description={t("Global IM delivery options.")}>
+              <div className="flex flex-col gap-4">
+                <div className="flex min-h-11 items-center justify-between gap-4 rounded-md border px-3">
+                  <Label htmlFor="notify-enabled" className="text-xs">
+                    {t("Master notifications switch")}
+                  </Label>
+                  <Switch
+                    id="notify-enabled"
+                    checked={notifyEnabled}
+                    disabled={!loaded}
+                    onCheckedChange={setNotifyEnabled}
+                  />
+                </div>
+                <div className="flex flex-col gap-2">
+                  <Label htmlFor="notify-base" className="text-xs">
+                    {t("Public base URL for finding links")}
+                  </Label>
+                  <Input
+                    id="notify-base"
+                    className="min-h-11 min-w-0"
+                    value={notifyBaseUrl}
+                    onChange={(e) => setNotifyBaseUrl(e.target.value)}
+                    disabled={!loaded}
+                    placeholder="https://..."
+                  />
+                </div>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="notify-digest-min" className="text-xs text-muted-foreground">
+                      {t("Digest interval (minutes)")}
+                    </Label>
+                    <Input
+                      id="notify-digest-min"
+                      type="number"
+                      className="min-h-11"
+                      value={notifyDigestMin}
+                      onChange={(e) => setNotifyDigestMin(e.target.value)}
+                      disabled={!loaded}
+                      aria-label={t("Digest interval minutes")}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="notify-summary-max" className="text-xs text-muted-foreground">
+                      {t("Summary max runes")}
+                    </Label>
+                    <Input
+                      id="notify-summary-max"
+                      type="number"
+                      className="min-h-11"
+                      value={notifySummaryMax}
+                      onChange={(e) => setNotifySummaryMax(e.target.value)}
+                      disabled={!loaded}
+                      aria-label={t("Summary max runes")}
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    <Label htmlFor="notify-assets-max" className="text-xs text-muted-foreground">
+                      {t("Assets max shown")}
+                    </Label>
+                    <Input
+                      id="notify-assets-max"
+                      type="number"
+                      className="min-h-11"
+                      value={notifyAssetsMax}
+                      onChange={(e) => setNotifyAssetsMax(e.target.value)}
+                      disabled={!loaded}
+                      aria-label={t("Assets max shown")}
+                    />
+                  </div>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    className="min-h-11"
+                    disabled={!loaded}
+                    onClick={() =>
+                      void api
+                        .setSettings({
+                          notify_enabled: notifyEnabled,
+                          notify_public_base_url: notifyBaseUrl.trim(),
+                          notify_digest_interval_min: Number(notifyDigestMin),
+                          notify_summary_max_runes: Number(notifySummaryMax),
+                          notify_assets_max_shown: Number(notifyAssetsMax),
+                        })
+                        .then((s) => {
+                          apply(s);
+                          toast.success(t("Saved notification settings"));
+                        })
+                        .catch((e) => toast.error(t("Save failed: {error}", { error: (e as Error).message })))
+                    }
+                  >
+                    {t("Save")}
+                  </Button>
+                  <Button asChild variant="outline" className="min-h-11">
+                    <Link href="/system/notify">{t("Manage channels")}</Link>
+                  </Button>
+                </div>
+              </div>
+            </WorkspacePanel>
+          )}
+
+          {section === "about" && (
+            <WorkspacePanel title={t("About")} description={t("Build and runtime identity.")}>
+              <dl className="grid gap-2 text-sm sm:grid-cols-2">
+                <div className="flex min-h-11 items-center justify-between gap-4 rounded-md border px-3 py-2">
+                  <dt className="text-xs text-muted-foreground">{t("Version")}</dt>
+                  <dd className="font-mono text-xs">{health?.version ?? "—"}</dd>
+                </div>
+                <div className="flex min-h-11 items-center justify-between gap-4 rounded-md border px-3 py-2">
+                  <dt className="text-xs text-muted-foreground">{t("Commit")}</dt>
+                  <dd className="truncate font-mono text-xs">{health?.build?.commit ?? "—"}</dd>
+                </div>
+                <div className="flex min-h-11 items-center justify-between gap-4 rounded-md border px-3 py-2">
+                  <dt className="text-xs text-muted-foreground">{t("Isolation")}</dt>
+                  <dd className="text-xs">{health?.isolation?.mode ?? "—"}</dd>
+                </div>
+                {health?.latest_version ? (
+                  <div className="flex min-h-11 items-center justify-between gap-4 rounded-md border px-3 py-2">
+                    <dt className="text-xs text-muted-foreground">{t("Latest release")}</dt>
+                    <dd className="text-xs">{health.latest_version}</dd>
+                  </div>
+                ) : null}
+              </dl>
+            </WorkspacePanel>
+          )}
+
+          {section === "interface" && <InterfaceSection />}
         </div>
       </div>
     </div>
@@ -1047,9 +1374,9 @@ function SettingsSection({
         {description ? <p className="text-muted-foreground mt-0.5 text-xs">{description}</p> : null}
       </div>
       {single ? (
-        <div className="flex flex-col gap-4">{children}</div>
+        <div className="flex min-w-0 flex-col gap-3">{children}</div>
       ) : (
-        <div className="grid gap-4 md:grid-cols-2">{children}</div>
+        <div className="grid min-w-0 gap-3 md:grid-cols-2">{children}</div>
       )}
     </section>
   );

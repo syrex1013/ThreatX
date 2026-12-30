@@ -58,12 +58,32 @@ func WithLLMErrorContext(err error, ctx LLMErrorContext) error {
 	return &llmErrorWrap{err: err, ctx: ctx}
 }
 
+// llmErrorContextOf returns the routing context for the profile that actually
+// failed. Nested wraps contribute the innermost identity-bearing layer; failover
+// hints merge on the walk outward→inward (inner overwrites hint fields).
 func llmErrorContextOf(err error) (LLMErrorContext, bool) {
-	var w *llmErrorWrap
-	if errors.As(err, &w) {
-		return w.ctx, true
+	var merged LLMErrorContext
+	found := false
+	for {
+		var w *llmErrorWrap
+		if !errors.As(err, &w) {
+			break
+		}
+		found = true
+		c := w.ctx
+		if c.ProfileID > 0 || c.ProfileName != "" || c.Model != "" || c.Provider != "" {
+			merged.ProfileID = c.ProfileID
+			merged.ProfileName = c.ProfileName
+			merged.Provider = c.Provider
+			merged.Model = c.Model
+		}
+		if c.FailoverTo != "" {
+			merged.FailoverTo = c.FailoverTo
+		}
+		merged.ChainExhausted = merged.ChainExhausted || c.ChainExhausted
+		err = w.err
 	}
-	return LLMErrorContext{}, false
+	return merged, found
 }
 
 // llmErrorKinds are the stable kind values emitted in LLMErrorInfo.Kind.

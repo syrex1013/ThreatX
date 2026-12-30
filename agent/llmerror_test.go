@@ -78,6 +78,59 @@ func TestLLMErrorInfoForGeminiRetryDelay(t *testing.T) {
 	}
 }
 
+func TestLLMErrorInfoForNestedContextIdentity(t *testing.T) {
+	providerErr := errors.New(`gemini: status 429: {"error":{"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED"}}`)
+	inner := WithLLMErrorContext(providerErr, LLMErrorContext{
+		ProfileID: 12, ProfileName: "Openscale", Provider: "gemini", Model: "gemini-3.5-flash-lite",
+	})
+	err := WithLLMErrorContext(inner, LLMErrorContext{
+		ProfileID: 7, ProfileName: "Sideren", Provider: "openai", Model: "gpt-5", FailoverTo: "Openscale",
+	})
+	info := LLMErrorInfoFor(err)
+	if info == nil {
+		t.Fatal("expected structured info")
+	}
+	if info.ProfileName != "Openscale" || info.Model != "gemini-3.5-flash-lite" || info.ProfileID != 12 {
+		t.Fatalf("innermost identity: %+v", info)
+	}
+	if info.FailoverTo != "Openscale" {
+		t.Fatalf("failover_to = %q, want outer hint", info.FailoverTo)
+	}
+	if !strings.Contains(info.Summary, "Openscale") {
+		t.Fatalf("summary should name failed profile: %q", info.Summary)
+	}
+	if strings.Contains(info.Summary, "Sideren") {
+		t.Fatalf("summary must not use outer primary label: %q", info.Summary)
+	}
+}
+
+func TestLLMErrorInfoForPartialContextNoHybrid(t *testing.T) {
+	err := WithLLMErrorContext(
+		errors.New(`gemini: status 429: quota`),
+		LLMErrorContext{Model: "gemini-3.5-flash-lite", Provider: "gemini"},
+	)
+	info := LLMErrorInfoFor(err)
+	if info == nil {
+		t.Fatal("expected structured info")
+	}
+	if info.ProfileName != "" || info.ProfileID != 0 {
+		t.Fatalf("partial model context must not invent profile name: %+v", info)
+	}
+	if info.Model != "gemini-3.5-flash-lite" {
+		t.Fatalf("model = %q", info.Model)
+	}
+}
+
+func TestLLMErrorInfoForUnknownContextNoIdentity(t *testing.T) {
+	info := LLMErrorInfoFor(errors.New(`openai: status 429: rate limit`))
+	if info == nil {
+		t.Fatal("expected structured info")
+	}
+	if info.ProfileName != "" || info.ProfileID != 0 || info.Model != "" {
+		t.Fatalf("provider-only error should not invent profile identity: %+v", info)
+	}
+}
+
 func TestLLMErrorInfoForIgnoresNonLLM(t *testing.T) {
 	for _, err := range []error{
 		nil,

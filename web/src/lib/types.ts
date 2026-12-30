@@ -761,6 +761,8 @@ export interface Activity {
     llm_error?: LLMErrorInfo;
     operator_prompt?: { question?: string } | boolean;
     run_interruption?: RunInterruptionInfo;
+    /** Lossless streamed thinking flush (capture.go); summary/detail are raw window bytes. */
+    thinking_delta?: boolean;
   };
   source_task_id?: string;
   inherited?: boolean;
@@ -1196,6 +1198,10 @@ export interface Settings {
   notify_assets_max_shown?: number; // asset names listed per finding, 0-50, default 3
   // Target noise profile; the stored setting wins over ARTEX_NOISE_PROFILE. Applies to the next request.
   noise_profile?: NoiseProfileName;
+  triage_profile_id?: number;
+  triage_min_confidence?: number;
+  web_search_proxy_set?: boolean;
+  global_proxy_set?: boolean;
 }
 
 export type NoiseProfileName = "off" | "quiet" | "balanced" | "aggressive";
