@@ -237,7 +237,7 @@ func (f sessionFixture) run(t *testing.T, kind string, p *sessionProbe, tx *tran
 	workDir := t.TempDir()
 	switch kind {
 	case "worker":
-		_, _, err := NewWorker(p, "test-model", workDir, tx, 0, 3).Execute(t.Context(), "work#1", f.expID, nil, f.ts, f.intent, passHooks{}, nil, nil, nil)
+		_, _, _, _, err := NewWorker(p, "test-model", workDir, tx, 0, 3).Execute(t.Context(), "work#1", f.expID, nil, f.ts, f.intent, passHooks{}, nil, nil, nil)
 		return WorkerSessionID(f.expID, f.intentID), err
 	case "planner":
 		_, _, err := NewPlanner(p, "test-model", workDir, tx, 0, 3).Plan(t.Context(), f.expID, nil, f.ts, "probe goal", nil, passHooks{}, nil)

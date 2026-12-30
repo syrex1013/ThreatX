@@ -3059,5 +3059,21 @@
   "Show less": "Pokaż mniej",
   "Turn cap": "Limit tur",
   "Time cap": "Limit czasu",
-  "LLM error": "Błąd LLM"
+  "LLM error": "Błąd LLM",
+  "Idle turn": "Pusta tura",
+  "Notifications, {count} waiting": "Powiadomienia, {count} oczekujących",
+  "Operator input": "Dane od operatora",
+  "No operator requests": "Brak próśb do operatora",
+  "Operator input requested": "Wymagane dane od operatora",
+  "Offense capabilities": "Możliwości ofensywne",
+  "Agents catalog routes, skip dead hosts, pace WAF and 429 responses, track auth roles, and correlate OOB callbacks automatically.": "Agenci katalogują trasy, pomijają martwe hosty, regulują WAF i 429, śledzą role uwierzytelniania i automatycznie korelują wywołania OOB.",
+  "Automatic": "Automatyczne",
+  "Callbacks mapped to the intent and traffic that issued the token.": "Wywołania zwrotne są mapowane na intencję i ruch, które wydały token.",
+  "Dead hosts": "Martwe hosty",
+  "No dead hosts cached": "Brak martwych hostów w pamięci",
+  "Route catalog": "Katalog tras",
+  "No routes cataloged yet": "Nie skatalogowano jeszcze tras",
+  "Auth matrix": "Macierz uwierzytelniania",
+  "No auth checks recorded": "Brak zapisanych kontroli uwierzytelniania",
+  "OAST and shared indicators": "OAST i wspólne wskaźniki"
 }

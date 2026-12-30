@@ -161,7 +161,7 @@ func TestWorkerToolCallReachesHooks(t *testing.T) {
 	raw, _ := json.Marshal(payload)
 	hooks := &recordingHooks{}
 	worker := NewWorker(toolCallThenStop("Bash", f.bash), "test-model", f.workDir, nil, 0, 3)
-	if _, _, err := worker.Execute(f.ctx, "work#1", f.expID, nil, f.ts, &db.Node{ID: intentID, Payload: raw}, hooks, nil, nil, nil); err != nil {
+	if _, _, _, _, err := worker.Execute(f.ctx, "work#1", f.expID, nil, f.ts, &db.Node{ID: intentID, Payload: raw}, hooks, nil, nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	hooks.assertOneScopedCall(t, "Bash", f.taskID)

@@ -3059,5 +3059,21 @@
   "Show less": "收起",
   "Turn cap": "轮次上限",
   "Time cap": "时限",
-  "LLM error": "模型错误"
+  "LLM error": "模型错误",
+  "Idle turn": "空转轮次",
+  "Notifications, {count} waiting": "通知，{count} 条待处理",
+  "Operator input": "操作员输入",
+  "No operator requests": "没有待处理的操作员请求",
+  "Operator input requested": "需要操作员输入",
+  "Offense capabilities": "进攻能力",
+  "Agents catalog routes, skip dead hosts, pace WAF and 429 responses, track auth roles, and correlate OOB callbacks automatically.": "智能体会自动编目路由、跳过失效主机、对 WAF/429 限速、跟踪认证角色并关联 OOB 回调。",
+  "Automatic": "自动",
+  "Callbacks mapped to the intent and traffic that issued the token.": "回调映射到签发令牌的意图与流量。",
+  "Dead hosts": "失效主机",
+  "No dead hosts cached": "没有缓存的失效主机",
+  "Route catalog": "路由目录",
+  "No routes cataloged yet": "尚未编目路由",
+  "Auth matrix": "认证矩阵",
+  "No auth checks recorded": "未记录认证检查",
+  "OAST and shared indicators": "OAST 与共享指示器"
 }

@@ -75,6 +75,7 @@ import type {
   NotificationDelivery,
   NotificationFilter,
   NotificationMeta,
+  OperatorNotification,
   PromptVar,
   PromptVersion,
   Report,
@@ -346,6 +347,8 @@ export const api = {
       tasks: arr(r.tasks),
       active: r.active ?? "",
     })),
+  notifications: () =>
+    get<{ notifications: OperatorNotification[] }>("/notifications").then((r) => arr(r.notifications)),
   task: (id: string) => get<Task>(`/tasks/${encodeURIComponent(id)}`),
   createTask: (input: {
     name?: string;
@@ -451,6 +454,9 @@ export const api = {
     get<{ domains: any[] }>(`/tasks/${id}/coverage-domains`).then((r) => arr(r.domains)),
   taskFailedAngles: (id: string, limit = 50) =>
     get<{ failed_angles: any[] }>(`/tasks/${id}/failed-angles?limit=${limit}`).then((r) => arr(r.failed_angles)),
+  taskDeadHosts: (id: string) => get<{ dead_hosts: any[] }>(`/tasks/${id}/dead-hosts`).then((r) => arr(r.dead_hosts)),
+  taskRouteCatalog: (id: string) => get<{ routes: any[] }>(`/tasks/${id}/route-catalog`).then((r) => arr(r.routes)),
+  taskAuthMatrix: (id: string) => get<{ checks: any[] }>(`/tasks/${id}/auth-matrix`).then((r) => arr(r.checks)),
   findingRecordings: (id: string) =>
     get<{ recordings: any[] }>(`/findings/${id}/recordings`).then((r) => arr(r.recordings)),
   scanAudit: (input: { path?: string; repo_url?: string; task_id?: string }) =>

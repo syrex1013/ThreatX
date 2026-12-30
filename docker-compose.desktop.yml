@@ -45,6 +45,7 @@ services:
   artex-runner:
     volumes:
       - skills:/app/skills:ro
+      - wordlists:/usr/share/wordlists:ro
 
     image: ${ARTEX_RUNNER_IMAGE:-ghcr.io/syrex1013/threatx-runner:0.8.0}
 
@@ -52,3 +53,4 @@ volumes:
   data:
   keys:
   skills:
+  wordlists:

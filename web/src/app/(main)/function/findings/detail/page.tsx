@@ -14,6 +14,7 @@ import { FindingRecordingsPanel } from "@/components/finding-recordings-panel";
 import { FindingRetestPanel } from "@/components/finding-retest-panel";
 import { FindingTrafficPanel } from "@/components/finding-traffic-panel";
 import { Markdown } from "@/components/markdown";
+import { NotificationMenu } from "@/components/notification-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -235,6 +236,9 @@ function FindingDetailInner() {
           {finding.inherited && finding.source_task_id && (
             <Badge variant="outline">{t("Source task #{id} · read-only", { id: finding.source_task_id })}</Badge>
           )}
+          <div className="ml-auto">
+            <NotificationMenu />
+          </div>
         </div>
         <TabsList aria-label={t("Findings")} variant="line">
           <TabsTrigger value="overview">{t("Overview")}</TabsTrigger>
@@ -383,6 +387,30 @@ function FindingDetailInner() {
                 readOnly={finding.inherited}
                 onChanged={load}
               />
+              {(finding.oob && finding.oob.length > 0) ||
+              (finding.shared_indicators && finding.shared_indicators.length > 0) ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm">{t("OAST and shared indicators")}</CardTitle>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-2">
+                    {(finding.oob ?? []).map((c) => (
+                      <pre key={c.token} className="overflow-auto rounded-md bg-muted/40 p-2 font-mono text-[11px]">
+                        {JSON.stringify(c, null, 2)}
+                      </pre>
+                    ))}
+                    {(finding.shared_indicators ?? []).map((s) => (
+                      <p
+                        key={`${s.kind}-${s.task_id}-${s.finding_id ?? 0}-${s.masked}`}
+                        className="text-muted-foreground text-xs"
+                      >
+                        {s.kind}: {s.masked} · #{s.task_id}
+                        {s.finding_id ? ` · finding #${s.finding_id}` : ""}
+                      </p>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : null}
               {/* Below evidence: detailed report (rendered Markdown) */}
               <Card>
                 <CardHeader className="flex-row items-center justify-between">

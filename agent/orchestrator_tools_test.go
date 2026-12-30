@@ -204,7 +204,7 @@ func TestOrchestratorAgentsExcludeExecutionTools(t *testing.T) {
 		raw, _ := json.Marshal(payload)
 		prov := &captureToolNamesProvider{}
 		w := NewWorker(prov, "test-model", workDir, nil, 0, 1)
-		if _, _, err := w.Execute(t.Context(), "work#1", expID, nil, es, &db.Node{ID: intentID, Payload: raw}, nil, nil, nil, nil); err != nil {
+		if _, _, _, _, err := w.Execute(t.Context(), "work#1", expID, nil, es, &db.Node{ID: intentID, Payload: raw}, nil, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 		got := prov.seen()

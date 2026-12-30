@@ -673,8 +673,24 @@ func (t *ToolSet) adaptiveFetchTool() actool.CoreTool {
 				}
 				return evaloop.Response{Status: pres.Status, Headers: pres.Headers, Body: string(pres.Body), Profile: profile}, nil
 			}
+			if t.as != nil && t.taskID > 0 {
+				if pol, err := t.as.DB().GetHostRatePolicy(t.taskID, hostFromURL(a.URL)); err == nil {
+					if pol.CooldownUntil != nil && pol.CooldownUntil.After(time.Now()) {
+						time.Sleep(time.Until(*pol.CooldownUntil))
+					}
+				}
+			}
 			res := evaloop.Default.Run(ctx, fetcher, req)
+			if t.as != nil && t.taskID > 0 && (res.Status == 429 || res.Status == 403) {
+				_, _ = t.as.DB().NoteHostSignal(t.taskID, hostFromURL(a.URL), res.Status, 0, res.Status == 403)
+			}
 			out := map[string]any{"result": res}
+			if t.as != nil && t.taskID > 0 {
+				if pol, err := t.as.DB().GetHostRatePolicy(t.taskID, hostFromURL(a.URL)); err == nil && pol.BrowserRequired {
+					out["browser_required"] = true
+					out["hint"] = "repeated challenges: use challenge_solve before retrying"
+				}
+			}
 			if best := evaloop.Default.BestFor(hostFromURL(a.URL)); best != "" {
 				out["winner"] = best
 			}

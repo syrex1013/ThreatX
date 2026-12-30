@@ -21,7 +21,7 @@ func TestWorkerNoaBudgetRefusalKeepsSentinelThroughHarness(t *testing.T) {
 	inner := &countingProvider{}
 	w := NewWorker(inner, "test-model", t.TempDir(), nil, 2000, 3)
 	w.SetNoaEnabled(func() bool { return true })
-	reason, _, err := w.Execute(t.Context(), "work#1", f.expID, nil, f.ts, f.intent, passHooks{}, nil, nil, nil)
+	reason, _, _, _, err := w.Execute(t.Context(), "work#1", f.expID, nil, f.ts, f.intent, passHooks{}, nil, nil, nil)
 	if reason != harness.ReasonModelError || !errors.Is(err, ErrNoaBudget) || inner.calls != 0 {
 		t.Fatalf("reason=%q err=%v provider calls=%d; want model_error wrapping ErrNoaBudget and no call", reason, err, inner.calls)
 	}

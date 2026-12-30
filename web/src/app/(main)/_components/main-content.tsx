@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 
 import { X } from "lucide-react";
 
+import { NotificationMenu } from "@/components/notification-menu";
 import { PageTransition } from "@/components/page-transition";
 import {
   Breadcrumb,
@@ -157,6 +158,9 @@ export function MainContent({ children }: { children: ReactNode }) {
           <div className="workspace-toolbar flex min-h-12 items-center gap-2 px-3 sm:px-5">
             <SidebarTrigger />
             <WorkspaceLocation pathname={pathname} />
+            <div className="ml-auto">
+              <NotificationMenu />
+            </div>
           </div>
         )}
         <PageTransition>{children}</PageTransition>
@@ -187,6 +191,7 @@ export function MainContent({ children }: { children: ReactNode }) {
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <SearchDialog />
+            <NotificationMenu />
             <span
               className="inline-flex items-center gap-1.5 rounded-full border bg-secondary p-1.5 text-muted-foreground text-xs sm:px-2.5 sm:py-1"
               aria-label={live ? t("Live") : t("Periodic refresh")}

@@ -51,11 +51,13 @@ const (
 	ExhaustedTurnCap  = "turn_cap"
 	ExhaustedTimeCap  = "time_cap"
 	ExhaustedLLMError = "llm_error"
+	ExhaustedIdleTurn = "idle_turn"
 )
 
 // ExhaustedReason classifies why a worker run ended without normal completion:
 // turn cap → turn_cap, wall-clock cap → time_cap, provider/LLM failure → llm_error.
-// Returns "" for a normal completion.
+// Returns "" for a normal completion. An idle-turn finish is classified by the
+// engine as idle_turn, because ReasonCompleted alone does not distinguish it.
 func ExhaustedReason(reason harness.TerminalReason, err error) string {
 	if err != nil || reason == harness.ReasonModelError {
 		return ExhaustedLLMError

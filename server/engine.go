@@ -753,6 +753,21 @@ func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []s
 	return false, nil, ""
 }
 
+func (h steerHooks) FireSessionStart(ctx context.Context) {
+	if f, ok := h.inner.(interface{ FireSessionStart(context.Context) }); ok {
+		f.FireSessionStart(ctx)
+	}
+}
+
+func (h steerHooks) FireUserPromptSubmit(ctx context.Context, prompt string) string {
+	if f, ok := h.inner.(interface {
+		FireUserPromptSubmit(context.Context, string) string
+	}); ok {
+		return f.FireUserPromptSubmit(ctx, prompt)
+	}
+	return ""
+}
+
 // KillWork cancels the in-flight work running intentID (planner's kill_work tool).
 // The work's agent-core session honors ctx cancellation and aborts promptly.
 func (e *Engine) KillWork(intentID int64) error {
@@ -942,6 +957,9 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 		return
 	}
 	e.touch(t.ID)
+	autoCtx, autoCancel := context.WithTimeout(ctx, 45*time.Second)
+	e.seedOffenseAutouse(autoCtx, t)
+	autoCancel()
 	runTaskRoutine(rt, func(loopCtx context.Context) { e.plannerLoop(loopCtx, t) })
 	runTaskRoutine(rt, func(loopCtx context.Context) { e.claimSweepLoop(loopCtx, t) })
 	for i := 0; i < workers; i++ {

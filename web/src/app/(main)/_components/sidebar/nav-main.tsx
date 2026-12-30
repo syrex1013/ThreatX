@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/sidebar";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { useOperatorNotifications } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import { cn } from "@/lib/utils";
 import type {
@@ -215,7 +216,9 @@ function InterceptPendingBadge() {
 }
 
 // RunningTasksBadge polls tasks every 5 s and shows how many are running.
+// A pending operator-input request replaces that count with a red attention pill.
 function RunningTasksBadge() {
+  const waiting = useOperatorNotifications().length;
   const [count, setCount] = React.useState(0);
   React.useEffect(() => {
     let live = true;
@@ -234,6 +237,13 @@ function RunningTasksBadge() {
       stopPolling();
     };
   }, []);
+  if (waiting > 0) {
+    return (
+      <SidebarMenuBadge className="h-auto min-w-0 border-0 bg-transparent p-0 shadow-none ring-0">
+        <CountPill count={waiting} tone="danger" />
+      </SidebarMenuBadge>
+    );
+  }
   if (count <= 0) return null;
   return (
     <SidebarMenuBadge className="h-auto min-w-0 border-0 bg-transparent p-0 shadow-none ring-0">

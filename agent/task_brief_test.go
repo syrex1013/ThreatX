@@ -152,7 +152,7 @@ func TestTaskBriefAndCompetingMutatingIntentRejection(t *testing.T) {
 	capProv := &captureLaunchPromptProvider{}
 	wk := NewWorker(capProv, "test-model", t.TempDir(), nil, 0, 1)
 	wCtx := intercept.WithStatefulActor(intercept.WithStatefulGuard(t.Context(), sg), taskStr, runningID)
-	if _, _, err := wk.Execute(wCtx, "work#2", task.ID, as, store, intentNode, nil, nil, nil, nil); err != nil {
+	if _, _, _, _, err := wk.Execute(wCtx, "work#2", task.ID, as, store, intentNode, nil, nil, nil, nil); err != nil {
 		t.Fatalf("Worker.Execute failed: %v", err)
 	}
 	userMsg := capProv.firstUserText()

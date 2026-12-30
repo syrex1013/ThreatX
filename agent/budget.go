@@ -485,6 +485,14 @@ func (h plannerBudgetHooks) Stop(ctx context.Context, messages []llm.Message) (b
 	return false, nil, ""
 }
 
+func (h plannerBudgetHooks) FireSessionStart(ctx context.Context) {
+	forwardSessionStart(h.inner, ctx)
+}
+
+func (h plannerBudgetHooks) FireUserPromptSubmit(ctx context.Context, prompt string) string {
+	return forwardUserPromptSubmit(h.inner, ctx, prompt)
+}
+
 // turnCap is the planner's MaxTurns for this round: its own, clamped by the
 // round's remaining turn budget (and tightly bounded on forced budget wrap-up).
 func (p *Planner) turnCap(ctx context.Context) int {

@@ -43,6 +43,57 @@ func (s *Server) taskOOB(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"callbacks": rows})
 }
 
+func (s *Server) taskDeadHosts(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.offensiveTaskID(w, r)
+	if !ok {
+		return
+	}
+	if s.m.pg == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	rows, err := s.m.pg.ListDeadHosts(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"dead_hosts": rows})
+}
+
+func (s *Server) taskRouteCatalog(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.offensiveTaskID(w, r)
+	if !ok {
+		return
+	}
+	if s.m.pg == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	rows, err := s.m.pg.ListRouteCatalog(id, 200)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"routes": rows})
+}
+
+func (s *Server) taskAuthMatrix(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.offensiveTaskID(w, r)
+	if !ok {
+		return
+	}
+	if s.m.pg == nil {
+		writeErr(w, 503, "database unavailable")
+		return
+	}
+	rows, err := s.m.pg.ListAuthChecks(id, 50)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"checks": rows})
+}
+
 func (s *Server) taskAttackState(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.offensiveTaskID(w, r)
 	if !ok {

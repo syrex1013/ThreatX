@@ -98,6 +98,14 @@ func (d *DB) Assets() *AssetStore {
 // Companies returns the company store associated with this asset store.
 func (s *AssetStore) Companies() *CompanyStore { return s.company }
 
+// DB returns the underlying database handle for task-scoped intel tables.
+func (s *AssetStore) DB() *DB {
+	if s == nil {
+		return nil
+	}
+	return s.db
+}
+
 // withCompanyScopeMutation serializes scope resolution and every asset write
 // that consumes its result in one transaction. Nested asset side effects reuse
 // the same transaction through the scoped store.

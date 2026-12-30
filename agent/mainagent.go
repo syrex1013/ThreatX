@@ -105,11 +105,13 @@ const mainAgentDefaultTmpl = `You are the "main agent" of an authorized penetrat
 
 Current task goal: {{.Goal}}
 
-Do not fabricate findings; answer only from real data returned by tools.`
+Do not fabricate findings; answer only from real data returned by tools.
+
+**Turn contract**: a turn that ends with only thinking, and neither a tool call nor a written reply, is unfinished. Call a tool or answer the operator. Do not stop on thinking alone.`
 
 func mainAgentSystem(goal, dataDir, _ string) string {
 	body := renderSystem("mainagent", mainAgentDefaultTmpl, MainVars{Goal: goal, DataDir: dataDir, Now: nowStr()})
-	return body + untrustedContentTail(body)
+	return body + untrustedContentTail(body) + mainOffenseIntelRules
 }
 
 // Chat handles one human message and returns the assistant reply. emit, if
@@ -182,6 +184,7 @@ func (m *MainAgent) Chat(ctx context.Context, taskID int64, mainSeg int, as *db.
 		opts.Hooks = hooks
 	}
 	opts.Hooks = SpillHooks(opts.Hooks, opts.ToolOutputDir)
+	opts.Hooks = WrapIdleTurnHooks(opts.Hooks, IdleTurnLimit(ctx), "mainagent")
 	// Segment 0 keeps the legacy "exp%d-main" name so existing transcripts still
 	// load; each new session (seg>=1) gets its own file for a clean context. The id
 	// is the provider-side identity (session header, usage metering) with or without

@@ -2180,6 +2180,9 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 		if t.findingRecordedHook != nil && recorded != nil {
 			t.findingRecordedHook(recorded.FindingID, input.Severity)
 		}
+		if t.as != nil && recorded != nil {
+			_, _ = t.as.DB().RecordFindingIndicators(recorded.FindingID)
+		}
 		if t.notifyFinding != nil {
 			iid := input.IntentID
 			if iid <= 0 {
@@ -3178,7 +3181,7 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.httpLoginCheck(), t.fingerprintResponse(), t.wafBypassTool(), t.httpImpersonateTool(), t.challengeSolveTool(),
 		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
 		t.memorySearchTool(), t.memoryRememberTool(),
-		t.credentialMatrix(),
+		t.credentialMatrix(), t.deadHostTool(), t.routeCatalogTool(), t.authMatrixTool(),
 		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.reconLookupTool(), t.apkTool(), t.wechatTool(),
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
 		t.retestRecordTool(), t.egressPlanTool(), t.browserCaptureTool(),

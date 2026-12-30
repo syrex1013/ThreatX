@@ -1,0 +1,189 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"strings"
+	"time"
+
+	"github.com/Autumn-27/artex/db"
+	actool "github.com/Autumn-27/norma/tool"
+)
+
+func (t *ToolSet) deadHostTool() actool.CoreTool {
+	return writeTool("dead_host",
+		"Mark or list hosts the planner should skip. Mark NXDOMAIN and Cloudflare 1016/origin-DNS failures so workers do not retry retired hosts. List returns unexpired dead hosts for this task.",
+		obj(map[string]any{
+			"action": map[string]any{"type": "string", "enum": []string{"mark", "list"}, "description": "mark a dead host or list cached hosts"},
+			"host":   str("hostname"),
+			"reason": str("nxdomain, cf-1016, or another unreachable reason"),
+		}, "action"),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			if t.as == nil || t.taskID <= 0 {
+				return actool.Errorf("dead_host requires a task context"), nil
+			}
+			var a struct {
+				Action, Host, Reason string
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			pg := t.as.DB()
+			switch strings.ToLower(strings.TrimSpace(a.Action)) {
+			case "list":
+				rows, err := pg.ListDeadHosts(t.taskID)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				return jsonResult(map[string]any{"dead_hosts": rows})
+			case "mark":
+				if strings.TrimSpace(a.Host) == "" {
+					return actool.Errorf("host is required"), nil
+				}
+				if err := pg.MarkDeadHost(t.taskID, a.Host, a.Reason, time.Now().Add(6*time.Hour)); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				return jsonResult(map[string]any{"marked": a.Host, "reason": a.Reason})
+			default:
+				return actool.Errorf("action must be mark or list"), nil
+			}
+		})
+}
+
+func (t *ToolSet) routeCatalogTool() actool.CoreTool {
+	return writeTool("route_catalog",
+		"Read or extend the task route catalog built from JS bundles, OpenAPI documents, and traffic before workers start. Use list before planning new endpoint tests.",
+		obj(map[string]any{
+			"action": map[string]any{"type": "string", "enum": []string{"list"}, "description": "list cataloged routes"},
+		}, "action"),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			if t.as == nil || t.taskID <= 0 {
+				return actool.Errorf("route_catalog requires a task context"), nil
+			}
+			rows, err := t.as.DB().ListRouteCatalog(t.taskID, 200)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			return jsonResult(map[string]any{"routes": rows})
+		})
+}
+
+func (t *ToolSet) authMatrixTool() actool.CoreTool {
+	return writeTool("auth_matrix",
+		"Track role/session access checks for unauth, userA, userB, and admin. Record stores one observation (status + allowed/denied). List returns recent checks. Session cookies are stored hashed.",
+		obj(map[string]any{
+			"action":       map[string]any{"type": "string", "enum": []string{"record", "list", "session"}, "description": "record a check, list checks, or remember a session"},
+			"role":         str("unauth | userA | userB | admin"),
+			"url":          str("requested URL"),
+			"method":       str("HTTP method"),
+			"status":       map[string]any{"type": "integer", "description": "HTTP status"},
+			"outcome":      str("allowed | denied | error"),
+			"cookie":       str("session cookie value; stored hashed"),
+			"header_names": str("auth header names used, never raw secrets"),
+		}, "action"),
+		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+			if t.as == nil || t.taskID <= 0 {
+				return actool.Errorf("auth_matrix requires a task context"), nil
+			}
+			var a struct {
+				Action, Role, URL, Method, Outcome, Cookie, HeaderNames string
+				Status                                                  int
+			}
+			if err := json.Unmarshal(in, &a); err != nil {
+				return actool.Errorf("invalid input: " + err.Error()), nil
+			}
+			pg := t.as.DB()
+			switch strings.ToLower(strings.TrimSpace(a.Action)) {
+			case "list":
+				rows, err := pg.ListAuthChecks(t.taskID, 50)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				return jsonResult(map[string]any{"checks": rows})
+			case "session":
+				role, err := pg.EnsureAuthRole(t.taskID, a.Role)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				if err := pg.RecordAuthSession(t.taskID, role.ID, a.Cookie, a.HeaderNames, ""); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				return jsonResult(map[string]any{"role": role.Label, "stored": "hashed"})
+			case "record":
+				if _, err := pg.EnsureAuthRole(t.taskID, a.Role); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				if err := pg.RecordAuthCheck(t.taskID, db.AuthCheck{RoleLabel: a.Role, Method: a.Method, URL: a.URL, Status: a.Status, Outcome: a.Outcome}); err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				return jsonResult(map[string]any{"recorded": true})
+			default:
+				return actool.Errorf("action must be record, list, or session"), nil
+			}
+		})
+}
+
+func deadHostsContext(taskID int64, as *db.AssetStore) string {
+	if taskID <= 0 || as == nil || as.DB() == nil {
+		return ""
+	}
+	rows, err := as.DB().ListDeadHosts(taskID)
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("### dead hosts (skip; do not retry)\n")
+	for _, h := range rows {
+		fmt.Fprintf(&b, "- %s (%s)\n", h.Host, h.Reason)
+	}
+	return b.String()
+}
+
+func routeCatalogContext(taskID int64, as *db.AssetStore) string {
+	if taskID <= 0 || as == nil || as.DB() == nil {
+		return ""
+	}
+	rows, err := as.DB().ListRouteCatalog(taskID, 30)
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("### route catalog (JS/OpenAPI/traffic; test these before inventing paths)\n")
+	for _, r := range rows {
+		fmt.Fprintf(&b, "- %s %s\n", r.Method, r.URL)
+	}
+	return b.String()
+}
+
+func authMatrixContext(taskID int64, as *db.AssetStore) string {
+	if taskID <= 0 || as == nil || as.DB() == nil {
+		return ""
+	}
+	rows, err := as.DB().ListAuthChecks(taskID, 20)
+	if err != nil || len(rows) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("### auth matrix (record each role/URL check with auth_matrix; do not repeat the same check blindly)\n")
+	for _, c := range rows {
+		fmt.Fprintf(&b, "- %s %s %s status=%d outcome=%s\n", c.RoleLabel, c.Method, c.URL, c.Status, c.Outcome)
+	}
+	return b.String()
+}
+
+// Code-owned tails: survive a customized DB prompt so agents still see the tools.
+const plannerOffenseIntelRules = "\n\n**Offense intel**: read dead_hosts, route_catalog, and auth_matrix situation blocks when present. Call dead_host, route_catalog, or auth_matrix to refresh them. Do not dispatch work against an unexpired dead host. Prefer cataloged JS/OpenAPI/traffic routes over invented paths. After findings exist, call chain_plan action=plan and dispatch the next unmet chain step as one serial intent. Dispatch auth checks across unauth, userA, userB, and admin on cataloged authenticated routes; workers must record those checks with auth_matrix."
+
+const workerOffenseIntelRules = "\n\n**Offense intel**: before inventing paths, call route_catalog action=list or read the route_catalog block, then test cataloged routes first. If a host is NXDOMAIN or a Cloudflare 1016/origin-DNS failure, call dead_host action=mark; before retrying a host, call dead_host action=list and skip unexpired entries. After each role/URL access check, record it with auth_matrix (roles unauth, userA, userB, admin); list prior checks before repeating the same role and URL. Reuse task credentials with credential_matrix. After findings exist, call chain_plan action=plan and work the next unmet step. Use surface_schema when recorded traffic can infer request shapes."
+
+const mainOffenseIntelRules = "\n\n**Offense intel**: when the operator asks about routes, unreachable hosts, or role access, call route_catalog, dead_host, or auth_matrix and answer from those results."
+
+func hostFromMaybeURL(raw string) string {
+	raw = strings.TrimSpace(raw)
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		return u.Hostname()
+	}
+	return raw
+}

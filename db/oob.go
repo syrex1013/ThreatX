@@ -17,6 +17,9 @@ type OOBCallbackRecord struct {
 	RequestHash string `json:"request_hash"`
 	HitCount    int    `json:"hit_count"`
 	ExpiresAt   string `json:"expires_at"`
+	IntentID    int64  `json:"intent_id,omitempty"`
+	FindingID   int64  `json:"finding_id,omitempty"`
+	TrafficID   string `json:"traffic_id,omitempty"`
 }
 
 // CreateOOBCallback persists an issued callback token for one task.
@@ -50,7 +53,8 @@ func (s *AssetStore) RecordOOBHit(taskID int64, token, requestHash, responseHash
 
 // ListOOBCallbacks returns one task's callback rows, newest first.
 func (s *AssetStore) ListOOBCallbacks(taskID int64) ([]OOBCallbackRecord, error) {
-	rows, err := s.db.Query(`SELECT id, task_id, token, protocol, request_hash, hit_count, COALESCE(expires_at::text,'')
+	rows, err := s.db.Query(`SELECT id, task_id, token, protocol, request_hash, hit_count, COALESCE(expires_at::text,''),
+		COALESCE(intent_id,0), COALESCE(finding_id, correlated_finding_id, 0), COALESCE(traffic_id,'')
 		FROM oob_callbacks WHERE task_id=$1 ORDER BY created_at DESC`, taskID)
 	if err != nil {
 		return nil, err
@@ -59,7 +63,7 @@ func (s *AssetStore) ListOOBCallbacks(taskID int64) ([]OOBCallbackRecord, error)
 	var out []OOBCallbackRecord
 	for rows.Next() {
 		var r OOBCallbackRecord
-		if err := rows.Scan(&r.ID, &r.TaskID, &r.Token, &r.Protocol, &r.RequestHash, &r.HitCount, &r.ExpiresAt); err != nil {
+		if err := rows.Scan(&r.ID, &r.TaskID, &r.Token, &r.Protocol, &r.RequestHash, &r.HitCount, &r.ExpiresAt, &r.IntentID, &r.FindingID, &r.TrafficID); err != nil {
 			return nil, err
 		}
 		out = append(out, r)

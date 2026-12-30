@@ -47,6 +47,11 @@ func WithStopTracker(ctx context.Context) context.Context {
 	return llmrec.WithStopSink(ctx, t.set)
 }
 
+func hasStopTracker(ctx context.Context) bool {
+	t, _ := ctx.Value(stopTrackerKey{}).(*stopTracker)
+	return t != nil
+}
+
 // LastStopReason returns the stop reason of the latest model call made under ctx
 // by the run that owns it, or "" when none was observed.
 func LastStopReason(ctx context.Context) string {

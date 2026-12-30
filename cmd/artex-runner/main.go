@@ -39,6 +39,8 @@ func main() {
 	hostAuditRoot := envOr("ARTEX_HOST_AUDIT_ROOT", auditRoot)
 	skillsRoot := envOr(sandbox.EnvSkillsRoot, sandbox.DefaultSkillsRoot)
 	hostSkillsRoot := envOr("ARTEX_HOST_SKILLS_ROOT", skillsRoot)
+	wordlistsRoot := envOr(sandbox.EnvWordlistsRoot, sandbox.DefaultWordlistsRoot)
+	hostWordlistsRoot := envOr("ARTEX_HOST_WORDLISTS_ROOT", wordlistsRoot)
 	backend := sandbox.NewDockerBackend(sandbox.DockerConfig{
 		SocketPath:        sock,
 		WorkerImage:       envOr(sandbox.EnvWorkerImage, sandbox.DefaultWorkerImage),
@@ -49,6 +51,8 @@ func main() {
 		HostAuditRoot:     hostAuditRoot,
 		SkillsRoot:        skillsRoot,
 		HostSkillsRoot:    hostSkillsRoot,
+		WordlistsRoot:     wordlistsRoot,
+		HostWordlistsRoot: hostWordlistsRoot,
 		TaskNetPrefix:     envOr(sandbox.EnvTaskNetPrefix, sandbox.DefaultTaskNetPrefix),
 		EgressNet:         envOr(sandbox.EnvEgressNet, sandbox.DefaultEgressNet),
 	})

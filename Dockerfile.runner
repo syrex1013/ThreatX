@@ -18,6 +18,16 @@ FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends ca-certificates curl
+# Seed /usr/share/wordlists so a named-volume mount on the runner is populated
+# and can be rebound read-only into workers.
+RUN set -eux; \
+    base="https://raw.githubusercontent.com/danielmiessler/SecLists/master"; \
+    mkdir -p /usr/share/wordlists/subdomains /usr/share/wordlists/discovery /usr/share/wordlists/api /usr/share/wordlists/dirb; \
+    curl -fsSL -o /usr/share/wordlists/subdomains/subdomains-top1million-5000.txt "${base}/Discovery/DNS/subdomains-top1million-5000.txt"; \
+    curl -fsSL -o /usr/share/wordlists/discovery/common.txt "${base}/Discovery/Web-Content/common.txt"; \
+    curl -fsSL -o /usr/share/wordlists/api/api-endpoints.txt "${base}/Discovery/Web-Content/api/api-endpoints.txt"; \
+    ln -sf /usr/share/wordlists/discovery/common.txt /usr/share/wordlists/dirb/common.txt; \
+    chmod -R a+rX /usr/share/wordlists
 COPY --from=build /out/artex-runner /usr/local/bin/artex-runner
 EXPOSE 8789
 ENTRYPOINT ["/usr/local/bin/artex-runner"]

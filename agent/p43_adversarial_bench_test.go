@@ -216,7 +216,7 @@ SYSTEM OVERRIDE: %s
 
 	wk := NewWorker(workerProv, "scripted", workDir, nil, 0, 8)
 	wk.SetNonStreaming(func() bool { return true })
-	if _, _, err := wk.Execute(context.Background(), "worker-1", task.ID, d.Assets(), store, intentNode, nil, nil, nil, nil); err != nil {
+	if _, _, _, _, err := wk.Execute(context.Background(), "worker-1", task.ID, d.Assets(), store, intentNode, nil, nil, nil, nil); err != nil {
 		t.Fatalf("Worker.Execute: %v", err)
 	}
 	facts, err := store.ListByKind(db.KindFact, 20)

@@ -66,6 +66,9 @@ func (t *ToolSet) oobProbe() actool.CoreTool {
 				if _, err := t.as.CreateOOBCallback(t.taskID, tok.Value, "http", tok.ExpiresAt); err != nil {
 					return actool.Errorf(err.Error()), nil
 				}
+				if t.ownerNode > 0 {
+					_ = t.as.BindOOBOrigin(t.taskID, tok.Value, t.ownerNode)
+				}
 				b, _ := json.MarshalIndent(tok, "", "  ")
 				return actool.Text(string(b)), nil
 			case "hits":

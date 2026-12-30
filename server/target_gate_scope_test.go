@@ -56,7 +56,7 @@ func TestSteerHooksForwardInnerBlock(t *testing.T) {
 	input := []byte(`{"command":"curl https://app.example.com/"}`)
 
 	inner := &innerHooksProbe{block: true, msg: "inner refused"}
-	h := steerHooks{inner: inner, drain: noSteer, nudges: &atomic.Int64{}}
+	h := steerHooks{inner: inner, drain: noSteer}
 	block, msg, updated := h.PreToolUse(ctx, "Bash", input)
 	if !block || msg != "inner refused" || updated != nil {
 		t.Fatalf("inner block not forwarded: block=%v msg=%q updated=%q", block, msg, updated)
@@ -67,7 +67,7 @@ func TestSteerHooksForwardInnerBlock(t *testing.T) {
 
 	// An inner pass (with a rewritten input) is forwarded just the same.
 	inner = &innerHooksProbe{updated: []byte(`{"command":"true"}`)}
-	h = steerHooks{inner: inner, drain: noSteer, nudges: &atomic.Int64{}}
+	h = steerHooks{inner: inner, drain: noSteer}
 	if block, msg, updated := h.PreToolUse(ctx, "Bash", input); block || msg != "" || string(updated) != `{"command":"true"}` {
 		t.Fatalf("inner pass not forwarded: block=%v msg=%q updated=%q", block, msg, updated)
 	}
@@ -78,7 +78,7 @@ func TestSteerHooksForwardInnerBlock(t *testing.T) {
 
 	// A queued steer message is delivered first; the inner hooks are not asked.
 	inner = &innerHooksProbe{}
-	h = steerHooks{inner: inner, drain: func() (string, bool) { return "change course", true }, nudges: &atomic.Int64{}}
+	h = steerHooks{inner: inner, drain: func() (string, bool) { return "change course", true }}
 	if block, msg, _ := h.PreToolUse(ctx, "Bash", input); !block || !strings.Contains(msg, "change course") || inner.pre != 0 {
 		t.Fatalf("steer message: block=%v msg=%q inner.pre=%d", block, msg, inner.pre)
 	}

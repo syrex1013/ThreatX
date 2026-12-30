@@ -2399,6 +2399,12 @@ func (s *Server) getFinding(w http.ResponseWriter, r *http.Request) {
 	}
 	assets := s.resolveAssetIDs(f.AssetIDs)
 	dto := findingFromDB(f, assets)
+	if oob, err := s.m.pg.FindingOOBCorrelations(id); err == nil {
+		dto.OOB = oob
+	}
+	if shared, err := s.m.pg.RecordFindingIndicators(id); err == nil {
+		dto.Shared = shared
+	}
 	if contextTaskID := strings.TrimSpace(r.URL.Query().Get("context_task")); contextTaskID != "" {
 		contextTask := s.m.ResolveTask(contextTaskID)
 		if contextTask == nil {
@@ -2612,6 +2618,12 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 400, "bad status: "+*body.Status)
 			return
 		}
+		if *body.Status == db.FindingConfirmed {
+			if err := s.requireFindingPromotion(id); err != nil {
+				writeErr(w, 409, err.Error())
+				return
+			}
+		}
 		// Use the notifying variant: the status update and the "status-change push event" land in the same transaction,
 		// avoiding a window where the status changed but the push event was lost. Event-registration failure does not affect the status update,
 		// so it is only logged, not reported to the caller.
@@ -2758,6 +2770,14 @@ func (s *Server) bulkPatchFindingStatus(w http.ResponseWriter, r *http.Request) 
 	if len(ids) == 0 {
 		writeErr(w, 400, "no finding ids")
 		return
+	}
+	if body.Status == db.FindingConfirmed {
+		for _, id := range ids {
+			if err := s.requireFindingPromotion(id); err != nil {
+				writeErr(w, 409, err.Error())
+				return
+			}
+		}
 	}
 	results, err := s.m.pg.SetFindingStatusesWithNotify(r.Context(), ids, body.Status)
 	if err != nil {

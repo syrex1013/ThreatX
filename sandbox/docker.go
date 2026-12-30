@@ -32,6 +32,8 @@ type DockerConfig struct {
 	HostAuditRoot     string // host path used in Docker bind mounts for AuditRoot
 	SkillsRoot        string // runner-local skills dir mounted into workers at this path, default /app/skills
 	HostSkillsRoot    string // host path/volume source for the skills bind (defaults to SkillsRoot)
+	WordlistsRoot     string // runner-local wordlists dir mounted into workers, default /usr/share/wordlists
+	HostWordlistsRoot string // host path/volume source for the wordlists bind (defaults to WordlistsRoot)
 	TaskNetPrefix     string // default artex-task-
 	EgressNet         string // default egress-net
 }
@@ -115,6 +117,12 @@ func NewDockerBackend(cfg DockerConfig) *DockerBackend {
 	}
 	if cfg.HostSkillsRoot == "" {
 		cfg.HostSkillsRoot = cfg.SkillsRoot
+	}
+	if cfg.WordlistsRoot == "" {
+		cfg.WordlistsRoot = DefaultWordlistsRoot
+	}
+	if cfg.HostWordlistsRoot == "" {
+		cfg.HostWordlistsRoot = cfg.WordlistsRoot
 	}
 	if cfg.TaskNetPrefix == "" {
 		cfg.TaskNetPrefix = DefaultTaskNetPrefix
@@ -576,14 +584,49 @@ func (b *DockerBackend) resolveHostSkillsRoot(ctx context.Context) string {
 	return ""
 }
 
+// resolveHostWordlistsRoot returns the host-side source for a read-only
+// /usr/share/wordlists bind, or "" when the runner has no wordlists mount.
+func (b *DockerBackend) resolveHostWordlistsRoot(ctx context.Context) string {
+	if filepath.IsAbs(b.cfg.HostWordlistsRoot) && b.cfg.HostWordlistsRoot != b.cfg.WordlistsRoot {
+		return b.cfg.HostWordlistsRoot
+	}
+	hostname, err := os.Hostname()
+	if err == nil && hostname != "" {
+		resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/"+url.PathEscape(hostname)+"/json", nil)
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var info struct {
+					Mounts []struct {
+						Source      string `json:"Source"`
+						Destination string `json:"Destination"`
+					} `json:"Mounts"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&info) == nil {
+					clean := filepath.Clean(b.cfg.WordlistsRoot)
+					for _, m := range info.Mounts {
+						if filepath.Clean(m.Destination) == clean && m.Source != "" {
+							b.cfg.HostWordlistsRoot = m.Source
+							return m.Source
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
 // workerBinds is the worker container's bind list: the task dir rw at
-// /workspace, plus the skills dir read-only when the runner can resolve
-// a host source for it (skill wordlists/scripts reference /app/skills
-// paths that otherwise do not exist inside the worker).
+// /workspace, plus skills and wordlists read-only when the runner can
+// resolve a host source for them.
 func (b *DockerBackend) workerBinds(ctx context.Context, taskID string) []string {
 	binds := []string{b.hostTaskDir(ctx, taskID) + ":/workspace:rw"}
 	if src := b.resolveHostSkillsRoot(ctx); src != "" {
 		binds = append(binds, src+":"+b.cfg.SkillsRoot+":ro")
+	}
+	if src := b.resolveHostWordlistsRoot(ctx); src != "" {
+		binds = append(binds, src+":"+b.cfg.WordlistsRoot+":ro")
 	}
 	return binds
 }

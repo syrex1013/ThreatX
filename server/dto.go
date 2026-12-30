@@ -228,7 +228,7 @@ type TaskNodeDTO struct {
 	SourceTaskID    string `json:"source_task_id,omitempty"`
 	Inherited       bool   `json:"inherited,omitempty"`
 	DeleteReason    string `json:"delete_reason,omitempty"`    // deletion reason when the intent is soft-deleted (state='deleted')
-	ExhaustedReason string `json:"exhausted_reason,omitempty"` // turn_cap | time_cap | llm_error
+	ExhaustedReason string `json:"exhausted_reason,omitempty"` // turn_cap | time_cap | llm_error | idle_turn
 }
 
 func taskNodeDTO(n *db.Node) TaskNodeDTO {
@@ -381,14 +381,16 @@ type FindingDTO struct {
 	Evidence    string `json:"evidence"`
 	Report      string `json:"report,omitempty"` // detailed report (Markdown); returned only by the detail endpoint, empty in lists
 
-	IntentID        string            `json:"intent_id,omitempty"`
-	ParamID         string            `json:"param_id,omitempty"`
-	TaskID          string            `json:"task_id,omitempty"`
-	TaskDescription string            `json:"task_description,omitempty"`
-	SourceTaskID    string            `json:"source_task_id,omitempty"`
-	Inherited       bool              `json:"inherited,omitempty"`
-	Assets          []FindingAssetDTO `json:"assets,omitempty"`
-	TS              string            `json:"ts"`
+	IntentID        string               `json:"intent_id,omitempty"`
+	ParamID         string               `json:"param_id,omitempty"`
+	TaskID          string               `json:"task_id,omitempty"`
+	TaskDescription string               `json:"task_description,omitempty"`
+	SourceTaskID    string               `json:"source_task_id,omitempty"`
+	Inherited       bool                 `json:"inherited,omitempty"`
+	Assets          []FindingAssetDTO    `json:"assets,omitempty"`
+	TS              string               `json:"ts"`
+	OOB             []db.OOBCorrelation  `json:"oob,omitempty"`
+	Shared          []db.SharedIndicator `json:"shared_indicators,omitempty"`
 }
 
 // FindingAssetDTO is one asset a finding is anchored to, pre-labelled for display.

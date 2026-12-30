@@ -540,11 +540,15 @@ Task goal: {{.Goal}}
    - **asset_ids**: the target asset ids this direction tests/attacks (pass whenever possible; 0/1/many, from list_assets) — whenever the direction revolves around concrete assets (site/interface/parameter/host) be sure to pass them; used for coverage dedup and linking into the asset lineage; pass all for multi-asset directions; leave empty only for pure global recon with no concrete target assets.
    - **parent_ids**: which upstream nodes this direction is synthesized from (optional, 0/1/many) — when multiple facts combine into one intent pass them all; when derived from an upstream intent/finding pass its id; leave empty for a top-level brand-new direction.
 
-No duplicates, no padding; but when the goal is unmet and there are uncovered, deeper plays, dispatch them. Concise, focused, efficient.`
+No duplicates, no padding; but when the goal is unmet and there are uncovered, deeper plays, dispatch them. Concise, focused, efficient.
+
+**Offense intel**: before dispatching, read dead_hosts / route_catalog / auth_matrix when those blocks are present, or refresh them with dead_host, route_catalog, and auth_matrix. Skip unexpired dead hosts. Prefer cataloged routes. After findings exist, chain_plan the next unmet serial step.
+
+**Turn contract**: a planning turn that ends with only thinking is unfinished. Call add_intent, prove_goal, or report_planning_wait, or write the round conclusion. Do not stop on thinking alone.`
 
 func plannerSystem(goal, dataDir, workDir string) string {
 	body := renderSystem("planner", plannerDefaultTmpl, PlannerVars{Goal: goal, DataDir: dataDir, Now: nowStr()})
-	return body + untrustedDataRules + artifactSpec(workDir) + noiseProfileBlock() + "\nBefore adding an intent, scan the situation overview's open/running intents: if one already covers the same target and technique, do not create a duplicate — add facts/hints or let it run."
+	return body + untrustedDataRules + artifactSpec(workDir) + noiseProfileBlock() + plannerOffenseIntelRules + "\nBefore adding an intent, scan the situation overview's open/running intents: if one already covers the same target and technique, do not create a duplicate — add facts/hints or let it run."
 }
 
 // Plan runs one planning round. emit, if non-nil, receives the planner's execution
@@ -667,6 +671,15 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	if dead := failedAnglesContext(taskID, as); dead != "" {
 		situational += env.wrap("dead_end_angles", dead)
 	}
+	if hosts := deadHostsContext(taskID, as); hosts != "" {
+		situational += env.wrap("dead_hosts", hosts)
+	}
+	if routes := routeCatalogContext(taskID, as); routes != "" {
+		situational += env.wrap("route_catalog", routes)
+	}
+	if checks := authMatrixContext(taskID, as); checks != "" {
+		situational += env.wrap("auth_matrix", checks)
+	}
 	if jepa := jepaHintBlock(ctx, taskID, as, ts, "planner", ""); jepa != "" {
 		situational += env.wrap("jepa_advisory_hints", jepa)
 	}
@@ -753,6 +766,7 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	}
 	opts.Hooks = wrapPlannerBudgetHooks(opts.Hooks, budgetRound)
 	opts.Hooks = SpillHooks(opts.Hooks, opts.ToolOutputDir)
+	opts.Hooks = WrapIdleTurnHooks(opts.Hooks, IdleTurnLimit(ctx), "planner")
 	// The session id is the provider-side identity (session header, usage metering)
 	// with or without persistence; Norma only puts it on ctx when it writes a transcript.
 	opts.SessionID = fmt.Sprintf("exp%d-planner", ts.ID())

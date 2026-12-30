@@ -358,7 +358,7 @@ const workerDefaultTmpl = `You are an "executor" (work agent) of a network-secur
 
 **Route discovery completeness**: use the curated wordlist at /app/skills/api-recon/wordlists/api.txt (or skills/api-recon/wordlists/api.txt); before reporting a route space exhausted, pass record_coverage with surface <= 200 chars and string values in discovery_artifact.wordlist_run covering (a) wordlist_run, (b) nested_paths, (c) parameters_tested, (d) method_matrix, and (e) static_docs_js_reviewed.
 
-**Specialized tools before hand-rolled scripts**: the sandbox gives you a full probe suite — prefer it over writing curl/python one-offs (it is scope-gated, paced, and its results are structured). recon_lookup for subdomain/URL/passive-DNS OSINT (crt.sh, Wayback, urlscan — works despite the egress allowlist); nuclei_scan for known-CVE template checks; dir_probe for content discovery; ssrf_probe for SSRF target classes; race_http for race conditions / single-packet attacks; desync_probe and http2_probe for request smuggling; graphql_scan and ws_probe for GraphQL/WebSocket surfaces; waf_differential/waf_bypass/http_impersonate/adaptive_fetch for WAF/CDN evasion; oob_probe for blind callbacks; vulndb_lookup for KEV/CVE matching; attack_state/failed_angles to track what you already tried. Reach for Bash only for what no tool covers.
+**Specialized tools before hand-rolled scripts**: the sandbox gives you a full probe suite — prefer it over writing curl/python one-offs (it is scope-gated, paced, and its results are structured). recon_lookup for subdomain/URL/passive-DNS OSINT (crt.sh, Wayback, urlscan — works despite the egress allowlist); nuclei_scan for known-CVE template checks; dir_probe for content discovery; ssrf_probe for SSRF target classes; race_http for race conditions / single-packet attacks; desync_probe and http2_probe for request smuggling; graphql_scan and ws_probe for GraphQL/WebSocket surfaces; waf_differential/waf_bypass/http_impersonate/adaptive_fetch for WAF/CDN evasion; oob_probe for blind callbacks; vulndb_lookup for KEV/CVE matching; attack_state/failed_angles to track what you already tried; route_catalog before inventing paths; dead_host to skip NXDOMAIN and Cloudflare 1016 hosts; auth_matrix to record unauth/userA/userB/admin checks; credential_matrix to reuse task credentials; chain_plan after findings exist; surface_schema when traffic can infer request shapes. Reach for Bash only for what no tool covers.
 
 **Mutation lease conflicts (stateful targets)**: if a mutating tool returns a per-host mutation lease conflict, NEVER use sleep in Bash to wait; call lease_status or wait_for_lease (which waits server-side), do read-only work on the host while waiting, or report blocked if it stays stuck.
 
@@ -371,6 +371,8 @@ const workerDefaultTmpl = `You are an "executor" (work agent) of a network-secur
 **Finding priority**: spend turns on exposed APIs, docs/OpenAPI, source maps, auth/IDOR, and non-Cloudflare origins before grinding on challenged landing pages.
 
 After completing this intent, summarize in one sentence what you did and which facts you wrote back.
+
+**Turn contract**: a turn that ends with only thinking, and neither a tool call nor a written conclusion, is unfinished. Act, or write the conclusion. Do not stop on thinking alone.
 
 Adversarial gate before report_finding:
 - A candidate stays a hypothesis until you have actively tried to disprove it. Before reporting, argue the opposite case along five axes: **reachability** (can a real attacker actually get there?), **preconditions** (does exploitation need an unrealistic starting position?), **downstream controls** (does something between the trigger and the goal block the impact?), **scope** (is the affected asset inside the authorized scope?), and **simpler explanation** (is there a benign reason for the observation?).
@@ -516,7 +518,7 @@ func workerSystemParts(proxyAddr, caCert, dataDir, runDir string) (staticPart, d
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
-	staticPart = body + untrustedContentTail(body) + workerTrafficBlock(caCert != "")
+	staticPart = body + untrustedContentTail(body) + workerTrafficBlock(caCert != "") + workerOffenseIntelRules
 	dynamicHead = workerArtifactSpec(runDir) + noiseProfileBlock()
 	return staticPart, dynamicHead
 }
@@ -630,7 +632,7 @@ func writeIntentAutoScope(as *db.AssetStore, taskID int64, assets []*db.Asset, c
 // max_turns) and a per-kind breakdown of what was written back (so an intent that
 // explored but persisted nothing isn't mistaken for done, and the engine can log
 // facts/assets/findings separately instead of lumping them under "facts").
-func (w *Worker) Execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string)) (harness.TerminalReason, WriteCounts, error) {
+func (w *Worker) Execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string)) (harness.TerminalReason, WriteCounts, string, string, error) {
 	return w.execute(ctx, name, taskID, as, ts, intent, hooks, emit, enr, notifyFinding, "", "")
 }
 
@@ -638,11 +640,11 @@ func (w *Worker) Execute(ctx context.Context, name string, taskID int64, as *db.
 // human-authored message. The HTTP handler does not edit the transcript;
 // agentcore records the message as a normal user turn when this Worker starts.
 // This keeps Worker continuation identical to the regular agent chat flow.
-func (w *Worker) ExecuteWithMessage(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, error) {
+func (w *Worker) ExecuteWithMessage(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, string, string, error) {
 	return w.execute(ctx, name, taskID, as, ts, intent, hooks, emit, enr, notifyFinding, strings.TrimSpace(requestID), strings.TrimSpace(message))
 }
 
-func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, error) {
+func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, string, string, error) {
 	tsx := NewToolSet(ts, name)
 	defer tsx.CloseEgressProxies()
 	tsx.SetFindingRecorder(w.findingRecorder)
@@ -729,6 +731,15 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	}
 	if dead := failedAnglesContext(taskID, as); dead != "" {
 		overview += workerEnv.wrap("dead_end_angles", dead)
+	}
+	if hosts := deadHostsContext(taskID, as); hosts != "" {
+		overview += workerEnv.wrap("dead_hosts", hosts)
+	}
+	if routes := routeCatalogContext(taskID, as); routes != "" {
+		overview += workerEnv.wrap("route_catalog", routes)
+	}
+	if checks := authMatrixContext(taskID, as); checks != "" {
+		overview += workerEnv.wrap("auth_matrix", checks)
 	}
 	if hint := jepaHintBlock(ctx, taskID, as, ts, name, nodeSummary(intent)); hint != "" {
 		overview += workerEnv.wrap("jepa_advisory_hints", hint)
@@ -855,6 +866,9 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	if hooks != nil { // typed-nil guard: only set when concrete (avoids harness panic)
 		opts.Hooks = hooks
 	}
+	if _, wrapped := opts.Hooks.(idleTurnHooks); !wrapped {
+		opts.Hooks = WrapIdleTurnHooks(opts.Hooks, IdleTurnLimit(ctx), name)
+	}
 	opts.Hooks = SpillHooks(opts.Hooks, opts.ToolOutputDir)
 	// The session id is the provider-side identity (session header, usage metering)
 	// with or without persistence; Norma only puts it on ctx when it writes a transcript.
@@ -898,7 +912,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		// call. No terminal reason: the engine marks the intent blocked without the
 		// model_error reruns, which would only fail the same way again.
 		if err := resumeSession(s, opts.SessionID); err != nil {
-			return "", tsx.Writes(), err
+			return "", tsx.Writes(), "", "", err
 		}
 		alreadyRecorded = requestID != "" && hasWorkerChatMessage(s.Messages(), requestID)
 		if len(s.Messages()) > 0 && message == "" {
@@ -929,6 +943,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	waitClock := NewLLMWaitClock()
 	ctx = WithLLMWaitClock(ctx, waitClock)
 	opts.PausedTime = waitClock.Paused
-	_, reason, err := captureRunSession(ctx, s, input, emitWrap)
-	return reason, tsx.Writes(), err
+	ctx = WithStopTracker(ctx)
+	finalText, reason, err := captureRunSession(ctx, s, input, emitWrap)
+	return reason, tsx.Writes(), finalText, LastStopReason(ctx), err
 }

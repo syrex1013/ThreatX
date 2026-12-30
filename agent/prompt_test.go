@@ -80,4 +80,17 @@ func TestRenderSystemOverrideAndFallback(t *testing.T) {
 	if strings.Contains(noProxy, "traffic_search") {
 		t.Fatalf("worker without proxy must NOT inject trafficTool: %q", noProxy)
 	}
+
+	SetPromptOverride(func(k string) (string, bool) { return "CUSTOM " + k, true })
+	for _, got := range []string{
+		plannerSystem("g", "/data", "/data"),
+		workerSystem("", "", "/data", "/run"),
+		mainAgentSystem("g", "/data", "/data"),
+	} {
+		for _, want := range []string{"route_catalog", "dead_host", "auth_matrix"} {
+			if !strings.Contains(got, want) {
+				t.Fatalf("custom prompt dropped offense intel %q from %q", want, got)
+			}
+		}
+	}
 }

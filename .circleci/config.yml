@@ -228,7 +228,7 @@ jobs:
             npx tsc --noEmit
             for suite in polling replay upload traffic-stream sse auth tamper-hooks i18n \
                 navigation chat-filter bash openai-compatible reducers activity-merge \
-                chat-mentions format http-href; do
+                chat-mentions format http-href operator-notifications; do
               npm run "test:$suite"
             done
             npm run build:static

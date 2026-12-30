@@ -2,6 +2,8 @@
 
 import * as React from "react";
 
+import { useSearchParams } from "next/navigation";
+
 import {
   ArrowUpIcon,
   BrainIcon,
@@ -56,6 +58,7 @@ import { api, openSSE } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import { formatBytes, formatDurationMs, formatTokens } from "@/lib/format";
 import { MOCK } from "@/lib/mock/enabled";
+import { notificationIntentIds, useOperatorNotifications } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import { isBtwCommand } from "@/lib/side-questions";
 import { statusMeta } from "@/lib/status";
@@ -202,6 +205,7 @@ function exhaustedReasonLabel(reason: string): string {
   if (reason === "turn_cap") return t("Turn cap");
   if (reason === "time_cap") return t("Time cap");
   if (reason === "llm_error") return t("LLM error");
+  if (reason === "idle_turn") return t("Idle turn");
   return "";
 }
 
@@ -396,6 +400,7 @@ function SessionItem({
   deleted,
   badge,
   reason,
+  needsOperator,
 }: {
   s: Session;
   active: boolean;
@@ -408,6 +413,7 @@ function SessionItem({
   deleted?: boolean;
   badge?: string;
   reason?: string;
+  needsOperator?: boolean;
 }) {
   const icon = deleted ? (
     <Trash2Icon className="size-3.5 text-destructive" />
@@ -452,6 +458,14 @@ function SessionItem({
           <Badge variant="outline" className="shrink-0 border-destructive/40 text-destructive">
             {t("Deleted")}
           </Badge>
+        )}
+        {needsOperator && (
+          <span
+            className="size-2 shrink-0 rounded-full bg-red-500"
+            title={t("Operator input requested")}
+            role="img"
+            aria-label={t("Operator input requested")}
+          />
         )}
         {hasPending && <ShieldAlertIcon className="size-3.5 shrink-0 text-amber-500" />}
         {!active && unread ? (
@@ -508,6 +522,7 @@ function WorkerSessionGroups({
   sessionMeta,
   store,
   hasPendingForSession,
+  operatorIntentIds,
   controllingIntent,
   intentsHasMore,
   loadingOlderIntents,
@@ -527,6 +542,7 @@ function WorkerSessionGroups({
   >;
   store: SessionStore;
   hasPendingForSession: (s: Session) => boolean;
+  operatorIntentIds: Set<string>;
   controllingIntent: string | null | undefined;
   intentsHasMore: boolean;
   loadingOlderIntents: boolean;
@@ -599,6 +615,7 @@ function WorkerSessionGroups({
                     active={s.id === activeId}
                     displayTitle={meta?.label ?? meta?.title ?? s.title}
                     hasPending={hasPendingForSession(s)}
+                    needsOperator={Boolean(s.intent_id && operatorIntentIds.has(s.intent_id))}
                     unread={store[keyForSession(s)]?.unread}
                     badge={workerTurnTimeBadge(
                       store[keyForSession(s)]?.items.filter((item) => item.kind === "tool_use").length,
@@ -671,7 +688,13 @@ function WorkerAssetBadge({ assets }: { assets: IntentAsset[] }) {
 
 export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; taskPaused?: boolean }) {
   const approvalFocus = useApprovalFocus({ taskId });
-  const [selectedSessionId, setActiveId] = React.useState(MAIN_ID);
+  const searchParams = useSearchParams();
+  const requestedSession = searchParams.get("session");
+  const [selectedSessionId, setActiveId] = React.useState(requestedSession || MAIN_ID);
+  const operatorIntentIds = notificationIntentIds(useOperatorNotifications(), taskId);
+  React.useEffect(() => {
+    if (requestedSession) setActiveId(requestedSession);
+  }, [requestedSession]);
   const [workerFilter, setWorkerFilter] = React.useState<WorkerFilter>("all");
   const [exhaustedOpen, setExhaustedOpen] = React.useState<boolean | null>(null);
   const focusSession = React.useMemo<Session | undefined>(() => {
@@ -2006,6 +2029,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
                   sessionMeta={sessionMeta}
                   store={store}
                   hasPendingForSession={hasPendingForSession}
+                  operatorIntentIds={operatorIntentIds}
                   controllingIntent={controllingIntent}
                   intentsHasMore={intentsHasMore}
                   loadingOlderIntents={loadingOlderIntents}

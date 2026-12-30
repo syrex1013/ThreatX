@@ -18,4 +18,5 @@ func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/logs/history", s.getLogsHistory)
 	mux.HandleFunc("GET /api/logs/stream", s.streamLogs)
 	mux.HandleFunc("GET /api/ui/events", s.streamUIEvents)
+	mux.HandleFunc("GET /api/notifications", s.listNotifications)
 }

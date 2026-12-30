@@ -11,9 +11,10 @@
 # Set POSTGRES_PASSWORD in .env. The images default to 0.13.1: an upgrade is an
 # explicit ARTEX_IMAGE_TAG edit, not an implicit `pull` of a moving tag (set
 # ARTEX_IMAGE_TAG=latest to opt back into floating images). The image carries the
-# built-in /app/skills; this file does not mount a host skills/ directory. To use
-# custom skills, copy them into a host directory and add
-# `- ./skills:/app/skills` to the artex volumes.
+# built-in /app/skills. A named skills volume seeds from that image and is
+# remounted read-only on artex-runner so workers can bind it. To use custom
+# skills, copy them into a host directory and replace the named volume with
+# `- ./skills:/app/skills`.
 services:
   postgres:
     image: postgres:16-alpine
@@ -90,6 +91,7 @@ services:
     volumes:
       - ./data:/app/data
       - ./keys:/app/keys
+      - skills:/app/skills
     restart: unless-stopped
 
   artex-runner:
@@ -100,6 +102,8 @@ services:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./data/tasks:/app/data/tasks
       - ./data/egress-audit:/app/data/egress-audit
+      - skills:/app/skills:ro
+      - wordlists:/usr/share/wordlists:ro
     environment:
       ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
       ARTEX_WORKER_IMAGE: ${ARTEX_WORKER_IMAGE:-ghcr.io/syrex1013/threatx-worker:0.13.1}
@@ -136,3 +140,5 @@ networks:
 
 volumes:
   pgdata:
+  skills:
+  wordlists:

@@ -80,7 +80,7 @@ func (e *Engine) modelErrorRetryPolicy() (retries int, backoff time.Duration) {
 }
 
 // emptyTurnNudgeLimit resolves how many empty-turn continuations one work may
-// inject (see steerHooks.Stop). It deliberately reuses layer ②'s knob — "empty-response
+// inject (see agent.WrapIdleTurnHooks). It deliberately reuses layer ②'s knob — "empty-response
 // retry count": the two are two means to the same end. The SDK layer handles "not a single
 // content block" by resending the very same request; this one handles "only thinking, neither
 // body nor tools" by appending an instruction so the model continues from its existing thinking

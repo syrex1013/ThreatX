@@ -220,6 +220,7 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 		MaxTurns:     8,
 		NonStreaming: nonStreaming, // when this profile selects non-streaming, use Provider.Complete
 		MaxTokens:    maxTokens,    // 0 = send no cap, the server's default decides
+		Hooks:        WrapIdleTurnHooks(nil, IdleTurnLimit(ctx), "goals"),
 	})
 	defer session.Close()
 

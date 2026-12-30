@@ -43,7 +43,7 @@ func (s *Server) autoVerifyRecordedFinding(findingID int64, severity string) {
 	if sev == "" {
 		sev = strings.ToLower(strings.TrimSpace(f.Severity))
 	}
-	if sev != db.SeverityCritical && sev != db.SeverityHigh &&
+	if sev != db.SeverityCritical && sev != db.SeverityHigh && sev != db.SeverityMedium && sev != db.SeverityLow &&
 		!scannerVulnClasses[strings.ToLower(strings.TrimSpace(f.VulnClass))] {
 		return
 	}

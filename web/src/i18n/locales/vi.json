@@ -3059,5 +3059,21 @@
   "Show less": "Thu gọn",
   "Turn cap": "Giới hạn lượt",
   "Time cap": "Giới hạn thời gian",
-  "LLM error": "Lỗi LLM"
+  "LLM error": "Lỗi LLM",
+  "Idle turn": "Lượt trống",
+  "Notifications, {count} waiting": "Thông báo, {count} đang chờ",
+  "Operator input": "Đầu vào từ người vận hành",
+  "No operator requests": "Không có yêu cầu từ người vận hành",
+  "Operator input requested": "Cần người vận hành nhập liệu",
+  "Offense capabilities": "Khả năng tấn công",
+  "Agents catalog routes, skip dead hosts, pace WAF and 429 responses, track auth roles, and correlate OOB callbacks automatically.": "Tác nhân tự lập danh mục tuyến, bỏ qua máy chủ chết, điều tiết WAF/429, theo dõi vai trò xác thực và đối chiếu callback OOB.",
+  "Automatic": "Tự động",
+  "Callbacks mapped to the intent and traffic that issued the token.": "Callback được gắn với ý định và lưu lượng đã cấp token.",
+  "Dead hosts": "Máy chủ chết",
+  "No dead hosts cached": "Chưa có máy chủ chết",
+  "Route catalog": "Danh mục tuyến",
+  "No routes cataloged yet": "Chưa lập danh mục tuyến",
+  "Auth matrix": "Ma trận xác thực",
+  "No auth checks recorded": "Chưa ghi kiểm tra xác thực",
+  "OAST and shared indicators": "OAST và chỉ báo dùng chung"
 }

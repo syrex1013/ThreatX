@@ -3059,5 +3059,21 @@
   "Show less": "Daha az",
   "Turn cap": "Tur sınırı",
   "Time cap": "Süre sınırı",
-  "LLM error": "LLM hatası"
+  "LLM error": "LLM hatası",
+  "Idle turn": "Boş tur",
+  "Notifications, {count} waiting": "Bildirimler, {count} bekliyor",
+  "Operator input": "Operatör girdisi",
+  "No operator requests": "Operatör isteği yok",
+  "Operator input requested": "Operatör girdisi istendi",
+  "Offense capabilities": "Saldırı yetenekleri",
+  "Agents catalog routes, skip dead hosts, pace WAF and 429 responses, track auth roles, and correlate OOB callbacks automatically.": "Ajanlar rotaları kataloglar, ölü ana makineleri atlar, WAF ve 429 yanıtlarını yavaşlatır, kimlik rollerini izler ve OOB geri çağrılarını otomatik eşler.",
+  "Automatic": "Otomatik",
+  "Callbacks mapped to the intent and traffic that issued the token.": "Geri çağrılar, jetonu veren niyet ve trafikle eşlenir.",
+  "Dead hosts": "Ölü ana makineler",
+  "No dead hosts cached": "Önbellekte ölü ana makine yok",
+  "Route catalog": "Rota kataloğu",
+  "No routes cataloged yet": "Henüz kataloglanmış rota yok",
+  "Auth matrix": "Kimlik matrisi",
+  "No auth checks recorded": "Kayıtlı kimlik denetimi yok",
+  "OAST and shared indicators": "OAST ve paylaşılan göstergeler"
 }

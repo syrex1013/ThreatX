@@ -114,3 +114,11 @@ func (h spillHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []s
 	}
 	return false, nil, ""
 }
+
+func (h spillHooks) FireSessionStart(ctx context.Context) {
+	forwardSessionStart(h.inner, ctx)
+}
+
+func (h spillHooks) FireUserPromptSubmit(ctx context.Context, prompt string) string {
+	return forwardUserPromptSubmit(h.inner, ctx, prompt)
+}

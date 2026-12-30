@@ -1454,7 +1454,7 @@ WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state='running' AND uncl
 
 // SettleIntentClaimDetailed is the fenced terminal settlement that also records
 // an exhausted_reason code in the intent payload (e.g. turn_cap, time_cap,
-// llm_error) so the UI can distinguish exhaustion causes. blockedReason is used
+// llm_error, idle_turn) so the UI can distinguish exhaustion causes. blockedReason is used
 // only when state is "blocked" (empty falls back to worker_error).
 func (s *ExplorationStore) SettleIntentClaimDetailed(id int64, token, state, blockedReason, exhaustedReason string) error {
 	terminal := state == "done" || state == "blocked" || state == "exhausted" || state == "stopped"

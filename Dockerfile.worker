@@ -92,7 +92,8 @@ RUN set -eux; \
     chmod -R a+rX /home/exec/.cache/camoucat /home/exec/.cache/ms-playwright
 
 # Curated SecLists wordlists for subdomain, route, API, and parameter discovery.
-# Baked directly into the worker image because worker containers do not mount /app/skills.
+# Baked into the worker image; the runner also rebinds /usr/share/wordlists
+# read-only when that path is mounted on artex-runner.
 RUN set -eux; \
     base="https://raw.githubusercontent.com/danielmiessler/SecLists/master"; \
     mkdir -p /usr/share/wordlists/subdomains /usr/share/wordlists/discovery /usr/share/wordlists/api /usr/share/wordlists/dirb; \

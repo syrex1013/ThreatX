@@ -196,7 +196,7 @@ func TestWorkerExecuteCachePrefixEndToEnd(t *testing.T) {
 		w := NewWorker(prov, "test-model", workDir, nil, 0, 2)
 		w.SetProxy("127.0.0.1:8788", "/ca.pem")
 		w.SetLessonsBlock(lessons)
-		if _, _, err := w.Execute(t.Context(), "work#1", task.ID, as, ts, intent, passHooks{}, nil, nil, nil); err != nil {
+		if _, _, _, _, err := w.Execute(t.Context(), "work#1", task.ID, as, ts, intent, passHooks{}, nil, nil, nil); err != nil {
 			t.Fatalf("Worker.Execute(intent=%d): %v", intent.ID, err)
 		}
 		return prov.last()

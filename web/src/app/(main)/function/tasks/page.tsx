@@ -127,6 +127,7 @@ import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { formatBytes, formatTokens } from "@/lib/format";
 import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.client";
+import { notificationsForTask, useOperatorNotifications } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import { type SortDirection, useStoredSortPreference } from "@/lib/sort-preference";
 import type {
@@ -1310,6 +1311,19 @@ function ConcurrencySettingsDialog() {
 // the POLL_MS list refresh only re-render the rows whose data actually moved — a table page
 // is 20 rows × (StatusBadge + Link + a Radix AlertDialog tree), far too heavy to rebuild
 // wholesale on every parent render.
+function TaskOperatorMark({ taskId }: { taskId: string }) {
+  const count = notificationsForTask(useOperatorNotifications(), taskId).length;
+  if (count <= 0) return null;
+  return (
+    <span
+      className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-semibold text-[10px] text-white tabular-nums leading-none"
+      title={t("Operator input requested")}
+    >
+      {count > 99 ? "99+" : count}
+    </span>
+  );
+}
+
 const TaskRow = React.memo(function TaskRow({
   task,
   nowSec,
@@ -1348,6 +1362,7 @@ const TaskRow = React.memo(function TaskRow({
           <TaskNameEditor task={task} onRename={onRename} />
           {task.active && <StarIcon className="size-4 shrink-0 fill-amber-400 text-amber-400" />}
           {taskIsPinned(task) && <PinIcon className="size-4 shrink-0 text-primary" aria-label={t("Pinned")} />}
+          <TaskOperatorMark taskId={task.id} />
         </div>
       </TableCell>
       <TableCell className="max-w-40 text-muted-foreground">
@@ -1392,11 +1407,14 @@ const TaskRow = React.memo(function TaskRow({
         })()}
       </TableCell>
       <TableCell className="text-center text-xs tabular-nums">
-        {task.in_flight && task.in_flight > 0 ? (
-          <span className="font-medium text-foreground">{task.in_flight}</span>
-        ) : (
-          <span className="text-muted-foreground">0</span>
-        )}
+        <span className="inline-flex items-center justify-center gap-1.5">
+          {task.in_flight && task.in_flight > 0 ? (
+            <span className="font-medium text-foreground">{task.in_flight}</span>
+          ) : (
+            <span className="text-muted-foreground">0</span>
+          )}
+          <TaskOperatorMark taskId={task.id} />
+        </span>
       </TableCell>
       <TableCell className="whitespace-nowrap text-right text-muted-foreground text-xs tabular-nums">
         {fmtDateTime(task.created_unix)}

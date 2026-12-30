@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 
+import { NotificationMenu } from "@/components/notification-menu";
 import { StatusBadge } from "@/components/status-badge";
 import { TaskLLMProfileChain } from "@/components/task-llm-profile-chain";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
@@ -49,6 +50,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { useQueryState } from "@/hooks/use-query-state";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { notificationsForTask, useOperatorNotifications } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import type { LLMProfile, Task } from "@/lib/types";
 
@@ -290,6 +292,7 @@ function TaskDetailInner() {
   const [archiving, setArchiving] = React.useState(false);
   const [resumingPlanning, setResumingPlanning] = React.useState(false);
   const [retrying, setRetrying] = React.useState(false);
+  const operatorRequests = notificationsForTask(useOperatorNotifications(), id);
 
   React.useEffect(() => {
     api
@@ -495,6 +498,14 @@ function TaskDetailInner() {
           >
             {task.name || task.description}
           </h1>
+          {operatorRequests.length > 0 && (
+            <span
+              className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-red-600 px-1 font-semibold text-[10px] text-white tabular-nums leading-none"
+              title={t("Operator input requested")}
+            >
+              {operatorRequests.length}
+            </span>
+          )}
           <code className="hidden rounded bg-muted px-1.5 py-0.5 font-mono text-xs text-muted-foreground sm:inline">
             {task.id}
           </code>
@@ -565,6 +576,7 @@ function TaskDetailInner() {
             {controlIcon}
             {controlLabel}
           </Button>
+          <NotificationMenu />
         </div>
         <p className="truncate text-xs text-muted-foreground">{task.goal}</p>
         {/* Tabs */}
@@ -573,6 +585,11 @@ function TaskDetailInner() {
             {TABS.map((tabItem) => (
               <TabsTrigger key={tabItem.value} value={tabItem.value}>
                 {tabItem.label}
+                {tabItem.value === "sessions" && operatorRequests.length > 0 && (
+                  <span className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-red-600 px-1 text-[10px] font-semibold leading-none text-white">
+                    {operatorRequests.length > 99 ? "99+" : operatorRequests.length}
+                  </span>
+                )}
                 {tabItem.value === "intercept" && interceptPendingCount > 0 && (
                   <span className="ml-1.5 inline-flex h-4 min-w-[16px] items-center justify-center rounded-full bg-amber-500 px-1 text-[10px] font-semibold leading-none text-white">
                     {interceptPendingCount > 99 ? "99+" : interceptPendingCount}

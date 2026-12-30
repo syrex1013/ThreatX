@@ -561,6 +561,19 @@ func TestWorkerBindsIncludeSkillsOnlyWhenResolved(t *testing.T) {
 	if len(binds) != 1 || binds[0] != filepath.Join(ws, "t1")+":/workspace:rw" {
 		t.Fatalf("binds without skills source = %v, want workspace only", binds)
 	}
+
+	withWordlists := NewDockerBackend(DockerConfig{
+		SocketPath:        deadSock,
+		WorkspaceRoot:     ws,
+		HostWorkspaceRoot: ws,
+		WordlistsRoot:     "/usr/share/wordlists",
+		HostWordlistsRoot: "/host/wordlists",
+	})
+	binds = withWordlists.workerBinds(context.Background(), "t1")
+	wantWordlists := filepath.Join(ws, "t1") + ":/workspace:rw"
+	if len(binds) != 2 || binds[0] != wantWordlists || binds[1] != "/host/wordlists:/usr/share/wordlists:ro" {
+		t.Fatalf("binds with wordlists = %v", binds)
+	}
 }
 
 // Concurrent first Execs for one task (workers claiming in the same

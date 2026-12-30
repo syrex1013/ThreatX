@@ -266,7 +266,7 @@ type loop struct {
 	maxOutputTokensOverride      int
 	maxOutputTokensRecoveryCount int
 	hasAttemptedReactiveCompact  bool
-	stopHookActive               bool
+	stopHookContinues            int
 	budget                       budgetTracker
 	lastContinue                 ContinueReason
 }
@@ -277,6 +277,10 @@ const (
 	budgetDiminishingThreshold   = 500
 	escalatedMaxTokens           = 64000
 	maxOutputTokensRecoveryLimit = 3
+	// maxStopHookContinues bounds consecutive Stop-hook continuations. A hook that
+	// always blocks must not spin until maxLoopIterations; the host's own idle-turn
+	// limit is expected to stop earlier. A tool turn resets the count.
+	maxStopHookContinues = 64
 	// maxLoopIterations is a defensive backstop; turnCount counts only tool-turns,
 	// so this only guards against a pathological recovery/continuation loop.
 	maxLoopIterations = 10000
@@ -556,9 +560,10 @@ func (l *loop) run() {
 				return
 			}
 			// Stop hooks: hard terminate, or force continue with injected errors.
-			// stopHookActive prevents an always-blocking hook from looping forever
-			// without an intervening tool-turn.
-			if l.in.Hooks != nil && !l.stopHookActive {
+			// Consecutive no-tool turns may each consult Stop, so an idle-turn nudge
+			// can fire more than once. maxStopHookContinues stops an always-blocking
+			// hook from looping without an intervening tool turn.
+			if l.in.Hooks != nil && l.stopHookContinues < maxStopHookContinues {
 				prevent, blocking, msg := l.in.Hooks.Stop(l.ctx, l.messages)
 				if prevent {
 					l.finish(ReasonStopHookPrevented, nil, msg)
@@ -570,12 +575,12 @@ func (l *loop) run() {
 						l.messages = append(l.messages, bm)
 						l.record(bm, llm.Usage{})
 					}
-					l.stopHookActive = true
+					l.stopHookContinues++
 					l.lastContinue = ContinueStopHookBlocking
 					continue
 				}
 			}
-			l.stopHookActive = false
+			l.stopHookContinues = 0
 			// Surface any background-task completions before ending the turn; if any
 			// landed, take another turn so the model can react to them.
 			if l.injectTaskNotifications() {
@@ -631,7 +636,7 @@ func (l *loop) run() {
 		}
 
 		// next_turn: only tool-turns advance turnCount.
-		l.stopHookActive = false // a real turn happened; stop hooks may fire fresh
+		l.stopHookContinues = 0 // a real turn happened; stop hooks may fire fresh
 		if l.settling {
 			// wrap-up phase: bounded by its own small turn budget. When spent, finish
 			// with the original budget reason (not "completed").

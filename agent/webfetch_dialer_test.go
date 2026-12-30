@@ -137,7 +137,7 @@ func runAgentKind(t *testing.T, kind string, f hookReachFixture, ctx context.Con
 		}
 		raw, _ := json.Marshal(payload)
 		w := NewWorker(prov, "test-model", f.workDir, nil, 0, 3)
-		if _, _, err := w.Execute(ctx, "work#1", f.expID, nil, f.ts, &db.Node{ID: intentID, Payload: raw}, passHooks{}, nil, nil, nil); err != nil {
+		if _, _, _, _, err := w.Execute(ctx, "work#1", f.expID, nil, f.ts, &db.Node{ID: intentID, Payload: raw}, passHooks{}, nil, nil, nil); err != nil {
 			t.Fatal(err)
 		}
 	case "planner":

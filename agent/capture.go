@@ -47,8 +47,11 @@ func captureRunSession(ctx context.Context, s *agentcore.Session, input string, 
 	ctx, auditTrace := intercept.WithTrace(ctx, input, approvalHistory(s.Messages()))
 	defer auditTrace.Finish()
 	// Observe each model call's stop reason, so a provider refusal is reported as
-	// one (terminalText) and is not answered with an idle-turn rerun (steerHooks).
-	ctx = WithStopTracker(ctx)
+	// one (terminalText) and is not answered with an idle-turn rerun. Reuse a
+	// tracker the caller already attached so the worker can read the last stop.
+	if !hasStopTracker(ctx) {
+		ctx = WithStopTracker(ctx)
+	}
 	var reason harness.TerminalReason
 	var recMu sync.Mutex
 	rec := func(r db.Activity) {

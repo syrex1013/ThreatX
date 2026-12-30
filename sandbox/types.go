@@ -22,6 +22,7 @@ const (
 	EnvTaskNetPrefix = "ARTEX_TASK_NET_PREFIX"
 	EnvEgressNet     = "ARTEX_EGRESS_NET"
 	EnvSkillsRoot    = "ARTEX_SKILLS_ROOT"
+	EnvWordlistsRoot = "ARTEX_WORDLISTS_ROOT"
 
 	DefaultRunnerURL     = "http://artex-runner:8789"
 	DefaultRunnerAddr    = ":8789"
@@ -30,6 +31,7 @@ const (
 	DefaultWorkspaceRoot = "/app/data/tasks"
 	DefaultAuditRoot     = "/app/data/egress-audit"
 	DefaultSkillsRoot    = "/app/skills"
+	DefaultWordlistsRoot = "/usr/share/wordlists"
 	DefaultTaskNetPrefix = "artex-task-"
 	DefaultEgressNet     = "egress-net"
 

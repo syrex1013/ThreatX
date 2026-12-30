@@ -52,6 +52,16 @@ export interface TaskPlanning {
   next_check_at: string | null; // RFC3339; null while waiting for new input or a Resume
 }
 
+export interface OperatorNotification {
+  id: string;
+  kind: "operator_input" | string;
+  task_id: string;
+  task_name: string;
+  intent_id: string;
+  question: string;
+  created_at: string;
+}
+
 export interface TaskCategory {
   id: number;
   name: string;
@@ -485,7 +495,7 @@ export interface TaskNode {
   source_task_id?: string;
   inherited?: boolean;
   delete_reason?: string; // deletion reason when the intent is soft-deleted (state='deleted')
-  exhausted_reason?: string; // turn_cap | time_cap | llm_error
+  exhausted_reason?: string; // turn_cap | time_cap | llm_error | idle_turn
 }
 
 // One broadcast board page: nodes paginated by creation order + the edges involved on this
@@ -593,6 +603,15 @@ export interface Finding {
   inherited?: boolean;
   assets?: FindingAsset[];
   ts: string;
+  oob?: {
+    token: string;
+    intent_id?: number;
+    finding_id?: number;
+    traffic_id?: string;
+    hit_count?: number;
+    protocol?: string;
+  }[];
+  shared_indicators?: { kind: string; masked: string; task_id: number; finding_id?: number }[];
 }
 
 // FindingsPage is the server-side paginated response of the findings list.

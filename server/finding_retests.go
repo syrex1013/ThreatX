@@ -28,6 +28,9 @@ func (s *Server) onFindingRecorded(findingID int64, severity string) {
 	s.autoRetestRecordedFinding(findingID, severity)
 	s.a2aVerifyRecordedFinding(findingID, severity)
 	s.autoVerifyRecordedFinding(findingID, severity)
+	if s.m != nil && s.m.pg != nil {
+		_, _ = s.m.pg.RecordFindingIndicators(findingID)
+	}
 }
 
 // a2aVerifyRecordedFinding asks the configured external verifier agent

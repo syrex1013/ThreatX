@@ -36,6 +36,9 @@ func (s *Server) registerTaskRoutes(mux *http.ServeMux) {
 	// offensive capabilities: OOB evidence, attack state, coverage domains,
 	// failed angles, execution modes, browser capture, audit, recordings, vulndb.
 	mux.HandleFunc("GET /api/tasks/{id}/oob", s.taskOOB)
+	mux.HandleFunc("GET /api/tasks/{id}/dead-hosts", s.taskDeadHosts)
+	mux.HandleFunc("GET /api/tasks/{id}/route-catalog", s.taskRouteCatalog)
+	mux.HandleFunc("GET /api/tasks/{id}/auth-matrix", s.taskAuthMatrix)
 	mux.HandleFunc("GET /api/tasks/{id}/attack-state", s.taskAttackState)
 	mux.HandleFunc("GET /api/tasks/{id}/coverage-domains", s.taskCoverageDomains)
 	mux.HandleFunc("GET /api/tasks/{id}/failed-angles", s.taskFailedAngles)

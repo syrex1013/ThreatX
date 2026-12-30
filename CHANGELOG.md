@@ -10,8 +10,16 @@ All notable changes to this project are documented in this file. The format is b
 - **Dispatch and LLM routing.** The planner wakes immediately when no open intent remains and running workers are below concurrency, with a 20s starvation cooldown. Claims yield to a started task that has ready intents and fewer running workers. Failover pools and task chains spill to a less loaded ready profile when in-flight count, recent latency, or `rate_per_minute` saturates the selected profile.
 - **Session transcript restyle.** The task session transcript, composer, and worker sidebar use a darker operations-workbench treatment. Thinking, assistant text, and tool calls stay readable without expanding every row. The worker sidebar groups Active, Open / Queued, Completed, and Exhausted / Stopped.
 
+### Added
+
+- **Offense autouse.** Task start catalogs JS/OpenAPI/traffic routes, caches NXDOMAIN and Cloudflare 1016 hosts, seeds auth roles, and synthesizes chain/schema context. Planner, worker, and main-agent prompts require `route_catalog`, `dead_host`, `auth_matrix`, `credential_matrix`, `chain_plan`, and `surface_schema`. Workers and the planner also receive dead-host, route-catalog, and auth-matrix situation blocks. The tab keeps egress secrets and shows catalog, dead-host, auth-matrix, and OOB results.
+- **Finding promotion gate.** Confirming a finding requires bound HTTP evidence and independent verification. OOB callbacks carry intent correlation, and engagement-level endpoint/cookie/token hashes surface reuse on the finding page.
+- **Runner skills and wordlists.** `artex-runner` mounts `/app/skills` and `/usr/share/wordlists` read-only and rebinds them into workers when a host source is resolved.
+- **Operator-input notifications.** The navbar bell lists unanswered `ask_operator` requests. Tasks, the Sessions tab, and waiting workers show a red count until the operator replies.
+
 ### Fixed
 
+- **Thinking-only turns.** A turn with only thinking no longer ends the agent after one nudge. Stop hooks can continue consecutive idle turns up to the empty-response retry cap. Planner, main, chat, and goals runs use the same continuation. A worker that finishes with no reply and nothing written back is marked exhausted (`idle_turn`) instead of done.
 - **Compactor resilience.** Each compaction call times out at 90s by default (`ARTEX_COMPACTION_CALL_SECONDS`). A failed or timed-out call retries on a healthy lower-latency pool profile. A failed block still aborts the digest swap so old coverage stays active.
 
 ## [0.13.1] - 2026-12-29
