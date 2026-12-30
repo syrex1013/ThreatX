@@ -80,7 +80,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # sqlmap has no release binaries: it is a shallow clone of a pinned tag, checked
 # against the expected commit, which is the same idea.
 # Shared connectivity/archive toolchain for the parallel fetch stages.
-FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS tools-base
+FROM --platform=$BUILDPLATFORM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS tools-base
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
@@ -183,7 +183,7 @@ RUN set -eux; \
 # >=3.12; bookworm ships 3.11). The browser binary and GeoIP database are fetched
 # here in parallel with the runtime installs below and copied in as a shared
 # cache the executor uid can read via THREATX_CAMOUFOX_CACHE.
-FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS camoufox
+FROM debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c AS camoufox
 ARG UV_VERSION=0.14.0
 ARG CAMOUFOX_MCP_VERSION=0.1.6
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
