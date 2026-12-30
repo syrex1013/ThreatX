@@ -49,6 +49,11 @@ func (d *DB) SetFindingVerification(findingID int64, status string, poe int, not
 	if n == 0 {
 		return ErrFindingNotFound
 	}
+	// Verified at POE L3 (or above) restores the model-reported severity that
+	// the registration cap set aside (db/finding_traffic.go).
+	if status == VerificationVerified && poe >= 3 {
+		return d.restoreCappedSeverity(findingID)
+	}
 	return nil
 }
 

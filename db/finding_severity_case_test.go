@@ -10,10 +10,13 @@ import (
 // A model can write the severity of report_finding as "High" or " critical ".
 // The finding must be stored with the canonical lowercase level, or the
 // severity counters and every min_severity notification channel skip it.
+// A finding with no verification yet is capped to medium (severity gate):
+// the stored level is medium and the model-reported level is kept in
+// severity_capped_from until verification at POE L3.
 func TestRecordFindingStoresCanonicalSeverity(t *testing.T) {
 	d := notifyTestDB(t)
 	ctx := context.Background()
-	ch := newTestChannel(t, d, notify.KindDingTalk, NotifyModeRealtime, `{"min_severity":"high"}`)
+	ch := newTestChannel(t, d, notify.KindDingTalk, NotifyModeRealtime, `{"min_severity":"medium"}`)
 
 	tk, err := d.CreateTask("severity case test", "goal", nil, 0, 0)
 	if err != nil {
@@ -32,12 +35,12 @@ func TestRecordFindingStoresCanonicalSeverity(t *testing.T) {
 		_, _ = d.DeleteFinding(f.FindingID)
 	})
 
-	var severity string
-	if err := d.QueryRow(`SELECT severity FROM findings WHERE id=$1`, f.FindingID).Scan(&severity); err != nil {
+	var severity, capped string
+	if err := d.QueryRow(`SELECT severity, severity_capped_from FROM findings WHERE id=$1`, f.FindingID).Scan(&severity, &capped); err != nil {
 		t.Fatal(err)
 	}
-	if severity != SeverityHigh {
-		t.Fatalf("stored severity = %q, want %q", severity, SeverityHigh)
+	if severity != SeverityMedium || capped != SeverityHigh {
+		t.Fatalf("stored severity = (%q, capped from %q), want (%q, %q)", severity, capped, SeverityMedium, SeverityHigh)
 	}
 	if _, _, err := d.FanOutPendingEvents(ctx, 1000); err != nil {
 		t.Fatal(err)

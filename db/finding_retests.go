@@ -263,6 +263,10 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 			WHERE id=$1 AND verification_status IN ('unverified','not_assessed','blocked')`, findingID, note); err != nil {
 			return err
 		}
+		// The retest proved the claim: lift the registration severity cap.
+		if err := restoreCappedSeverityTx(tx, findingID); err != nil {
+			return err
+		}
 	}
 	if finalStatus == "completed" && verdict == "fixed" {
 		// Go through the notifying version, sharing the same semantics as a

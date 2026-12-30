@@ -1365,6 +1365,9 @@ ALTER TABLE findings ADD COLUMN IF NOT EXISTS report_evidence_version BIGINT NOT
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS poe_level SMALLINT NOT NULL DEFAULT 0;
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS verification_status TEXT NOT NULL DEFAULT 'unverified';
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS verification_note TEXT NOT NULL DEFAULT '';
+-- Severity gate: original model-reported severity when registration capped it
+-- (high/critical on an unverified finding) — restored at POE L3 verification.
+ALTER TABLE findings ADD COLUMN IF NOT EXISTS severity_capped_from TEXT NOT NULL DEFAULT '';
 -- Reporter-supplied reasoning, both optional (empty = not given): counterevidence is what was
 -- tested and did not work; confidence_rationale is why the conclusion holds.
 ALTER TABLE findings ADD COLUMN IF NOT EXISTS counterevidence TEXT NOT NULL DEFAULT '';

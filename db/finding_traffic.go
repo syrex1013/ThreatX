@@ -386,6 +386,9 @@ type RecordedFinding struct {
 	FindingID int64           `json:"finding_id,string"`
 	NodeID    int64           `json:"finding_node_id,string"`
 	Traffic   *FindingTraffic `json:"traffic"`
+	// SeverityNote is set only when the model-reported severity was capped to
+	// medium because the finding was unverified at registration time.
+	SeverityNote string `json:"severity_note,omitempty"`
 }
 
 // ctx is passed in by the caller for this transaction (rather than taking
@@ -418,6 +421,19 @@ func RecordFindingTx(ctx context.Context, tx *sql.Tx, in RecordFindingInput, pre
 	// ("High" -> "high"): the severity counters and the min_severity filter of
 	// the notification channels compare it exactly.
 	in.Severity = strings.ToLower(strings.TrimSpace(in.Severity))
+	// An unverified finding (registration is always POE 0) may not claim
+	// high/critical: WAF 200-vs-403 differentials and pattern speculation have
+	// repeatedly been filed as "high" without execution proof. Cap to medium and
+	// remember the original; verification at POE L3 restores it.
+	cappedFrom := ""
+	if in.Severity == "high" || in.Severity == "critical" {
+		cappedFrom = in.Severity
+		in.Severity = "medium"
+	}
+	severityNote := ""
+	if cappedFrom != "" {
+		severityNote = "severity capped " + cappedFrom + " -> medium at registration: finding is not verified yet (POE<3); verified evidence restores it"
+	}
 	payload, _ := json.Marshal(map[string]any{"vulnclass": in.VulnClass, "name": in.Name, "severity": in.Severity, "summary": in.Summary, "evidence": map[string]any{"by": in.Worker, "poc": in.Evidence}})
 	out := &RecordedFinding{}
 	if err := tx.QueryRow(`INSERT INTO exploration_nodes(exploration_id,kind,payload,priority,state,origin)
@@ -439,10 +455,11 @@ VALUES($1,'finding',$2,9,'confirmed',$3) RETURNING id`, in.ExplorationID, string
 		assets = []int64{}
 	}
 	raw, _ := json.Marshal(assets)
-	if err := tx.QueryRow(`INSERT INTO findings(task_id,node_id,vulnclass,name,severity,summary,evidence,worker,asset_ids,counterevidence,confidence_rationale)
-VALUES(NULLIF($1,0),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`, in.TaskID, out.NodeID, in.VulnClass, in.Name, in.Severity, in.Summary, in.Evidence, in.Worker, string(raw), in.Counterevidence, in.ConfidenceRationale).Scan(&out.FindingID); err != nil {
+	if err := tx.QueryRow(`INSERT INTO findings(task_id,node_id,vulnclass,name,severity,summary,evidence,worker,asset_ids,counterevidence,confidence_rationale,verification_note,severity_capped_from)
+VALUES(NULLIF($1,0),$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id`, in.TaskID, out.NodeID, in.VulnClass, in.Name, in.Severity, in.Summary, in.Evidence, in.Worker, string(raw), in.Counterevidence, in.ConfidenceRationale, severityNote, cappedFrom).Scan(&out.FindingID); err != nil {
 		return nil, err
 	}
+	out.SeverityNote = severityNote
 	// Register a push event in the **same transaction**: committing guarantees
 	// "finding persisted" and "push task exists" are atomic — there is no window
 	// where the commit succeeded but the event was never enqueued and the

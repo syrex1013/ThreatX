@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"sort"
 	"strings"
 )
 
@@ -21,12 +22,15 @@ var publicRPCProviders = map[string]string{
 	"ethereum_cloudflare": "https://cloudflare-eth.com",
 }
 
-// ListPublicRPCProviders returns the provider ids workers may use.
+// ListPublicRPCProviders returns the provider ids workers may use (sorted so
+// tool schemas stay byte-stable across runs — a flaky order here breaks LLM
+// prompt caching whenever the tools JSON changes).
 func ListPublicRPCProviders() []PublicRPCProvider {
 	out := make([]PublicRPCProvider, 0, len(publicRPCProviders))
 	for id, url := range publicRPCProviders {
 		out = append(out, PublicRPCProvider{ID: id, URL: url})
 	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
 	return out
 }
 

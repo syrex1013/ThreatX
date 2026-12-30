@@ -2447,6 +2447,14 @@ func (t *ToolSet) recordOneFact(it factItem, defaultIntent int64) (int64, error)
 	if intent > 0 {
 		_ = t.ts.Link(intent, db.RelYields, id) // chain: intent -> fact
 	}
+	// A negative fact on assets covered by an unverified finding of the same
+	// vuln family is counterevidence: flip that finding to false_positive so a
+	// stale speculative claim does not linger after its surface was disproven
+	// (the 2026-12-30 api.bitmart.com audit). Best-effort: a failed refute must
+	// not fail the fact.
+	if it.Outcome == "negative" && len(anchors) > 0 {
+		_, _ = t.ts.RefuteFindingsByDeadEnd(id, anchors, it.Summary+"\n"+it.Detail)
+	}
 	t.writes.Facts++
 	return id, nil
 }

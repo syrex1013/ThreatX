@@ -592,9 +592,17 @@ func TestSetFindingStatusWithNotifyOnlyEmitsOnRealChange(t *testing.T) {
 	if snap.FromStatus != "pending" || snap.ToStatus != "fixed" {
 		t.Fatalf("wrong status transition in snapshot: %s → %s", snap.FromStatus, snap.ToStatus)
 	}
-	// The snapshot must carry the fields needed for rendering, otherwise the status-change message is an empty shell.
-	if snap.VulnClass != "SQL injection" || snap.Severity != "high" || snap.Name != "status change case" {
+	// The severity is capped to medium at registration (unverified finding);
+	// the snapshot must still carry the render fields, cap included.
+	if snap.VulnClass != "SQL injection" || snap.Severity != "medium" || snap.Name != "status change case" {
 		t.Fatalf("snapshot lacks render fields: %+v", snap)
+	}
+	var cappedFrom string
+	if err := d.QueryRow(`SELECT severity_capped_from FROM findings WHERE id=$1`, f.FindingID).Scan(&cappedFrom); err != nil {
+		t.Fatal(err)
+	}
+	if cappedFrom != "high" {
+		t.Fatalf("capped severity not preserved: %q", cappedFrom)
 	}
 	var status string
 	if err := d.QueryRow(`SELECT status FROM findings WHERE id=$1`, f.FindingID).Scan(&status); err != nil {
