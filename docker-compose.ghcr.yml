@@ -10,7 +10,7 @@
 #
 # Set POSTGRES_PASSWORD in .env. The images default to 0.13.2: an upgrade is an
 # explicit ARTEX_IMAGE_TAG edit, not an implicit `pull` of a moving tag (set
-# ARTEX_IMAGE_TAG=0.13.5 for the current release, or ARTEX_IMAGE_TAG=latest to opt
+# ARTEX_IMAGE_TAG=0.13.6 for the current release, or ARTEX_IMAGE_TAG=latest to opt
 # back into floating images). The image carries the
 # built-in /app/skills. A named skills volume seeds from that image and is
 # remounted read-only on artex-runner so workers can bind it. To use custom
