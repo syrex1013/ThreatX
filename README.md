@@ -492,7 +492,7 @@ Every tagged release publishes self-contained archives for `darwin/amd64`, `darw
 `linux/amd64`, `linux/arm64` and `windows/amd64` with `SHA256SUMS`:
 
 ```bash
-gh release download v0.13.2 -R syrex1013/ThreatX
+gh release download v0.13.5 -R syrex1013/ThreatX
 sha256sum -c SHA256SUMS   # verify before running
 ./artex -h
 ```
@@ -502,7 +502,7 @@ sha256sum -c SHA256SUMS   # verify before running
 Requires Go (the version in `go.mod`) and optionally Bun/Node for the embedded UI:
 
 ```bash
-ARTEX_BUILD_VERSION=v0.13.2 ./build.sh --release --no-compress
+ARTEX_BUILD_VERSION=v0.13.5 ./build.sh --release --no-compress
 # or, for an embedded-UI binary:
 ./build.sh
 ```
