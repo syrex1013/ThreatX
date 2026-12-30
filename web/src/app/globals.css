@@ -232,6 +232,12 @@
 html {
   overscroll-behavior: none;
 }
+html[data-ui-font-size="small"] {
+  font-size: 90%;
+}
+html[data-ui-font-size="large"] {
+  font-size: 112%;
+}
 
 .disable-transitions * {
   transition: none !important;

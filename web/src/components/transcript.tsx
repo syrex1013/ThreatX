@@ -35,7 +35,7 @@ import { intlLocale, t } from "@/i18n";
 import { api } from "@/lib/api";
 import { reportsBashExit127 } from "@/lib/bash-exit-status";
 import { formatBytes } from "@/lib/format";
-import { assembleMessageBody, assembleMessageDetail } from "@/lib/transcript-message";
+import { assembleMessageBody, type MessageDetailStep } from "@/lib/transcript-message";
 import { splitPreview } from "@/lib/transcript-preview";
 import type { Activity, InterceptPending, RunInterruptionInfo } from "@/lib/types";
 
@@ -1211,7 +1211,7 @@ function MessageBlock({
   showWorker?: boolean;
 }) {
   const [open, setOpen] = React.useState(false);
-  const [detail, setDetail] = React.useState<string | null>(null);
+  const [detailSteps, setDetailSteps] = React.useState<MessageDetailStep[] | null>(null);
   // like ToolBlock: keyed by the group's step seqs so streamed steps arriving
   // after an early expand re-fetch instead of being cached out.
   const loadedKey = React.useRef<string | null>(null);
@@ -1219,6 +1219,12 @@ function MessageBlock({
   const isError = group.steps.some((s) => s.is_error);
   const body = assembleMessageBody(group.steps);
   const preview = splitPreview(body);
+  const copyText = detailSteps
+    ? detailSteps
+        .map((s) => s.text)
+        .filter(Boolean)
+        .join("\n\n")
+    : body;
   const Icon = isError ? Flag : MessageSquare;
   const tone = isError ? "text-red-600 dark:text-red-400" : "text-foreground";
 
@@ -1226,7 +1232,7 @@ function MessageBlock({
   React.useEffect(() => {
     if (!open) return;
     if (loadedKey.current === detailKey) return;
-    setDetail(null);
+    setDetailSteps(null);
     let live = true;
     void Promise.all(
       group.steps.map((s) =>
@@ -1236,12 +1242,13 @@ function MessageBlock({
       ),
     ).then((parts) => {
       if (!live) return;
-      const detailSteps = group.steps.map((s, i) => ({
-        kind: s.kind,
-        text: parts[i] ?? "",
-        metadata: s.metadata,
-      }));
-      setDetail(assembleMessageDetail(detailSteps, { thinking: kindLabel("thinking"), other: kindLabel }));
+      setDetailSteps(
+        group.steps.map((s, i) => ({
+          kind: s.kind,
+          text: parts[i] ?? "",
+          metadata: s.metadata,
+        })),
+      );
       loadedKey.current = detailKey;
     });
     return () => {
@@ -1255,21 +1262,24 @@ function MessageBlock({
 
   return (
     <div className="ops-msg text-xs">
-      <button
-        type="button"
-        onClick={toggle}
-        className="ops-msg-toggle flex w-full items-start gap-2 px-2 py-1.5 text-left"
-      >
-        <span className="mt-0.5 text-muted-foreground">
-          {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
-        </span>
-        <Icon className={"mt-0.5 size-3.5 shrink-0 " + tone} />
-        {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
-        <span className={"min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed " + tone}>
-          {open ? body : preview.preview}
-          {hasThinking && <span className="ml-1 font-mono text-[10px] text-muted-foreground">{t("Thinking")}</span>}
-        </span>
-      </button>
+      <div className="flex w-full items-start gap-2 px-2 py-1.5">
+        <button
+          type="button"
+          onClick={toggle}
+          className="ops-msg-toggle flex min-w-0 flex-1 items-start gap-2 text-left"
+        >
+          <span className="mt-0.5 text-muted-foreground">
+            {open ? <ChevronDown className="size-3" /> : <ChevronRight className="size-3" />}
+          </span>
+          <Icon className={"mt-0.5 size-3.5 shrink-0 " + tone} />
+          {showWorker && <span className={chip(group.worker)}>{group.worker}</span>}
+          <span className={"min-w-0 flex-1 whitespace-pre-wrap break-words leading-relaxed " + tone}>
+            {preview.preview}
+            {hasThinking && <span className="ml-1 font-mono text-[10px] text-muted-foreground">{t("Thinking")}</span>}
+          </span>
+        </button>
+        <CopyButton text={copyText} label="" size="icon-xs" variant="ghost" className="mt-0.5 size-6 shrink-0" />
+      </div>
       {preview.truncated && !open && (
         <button
           type="button"
@@ -1280,9 +1290,28 @@ function MessageBlock({
         </button>
       )}
       {open && (
-        <pre className="ops-code ml-7 mb-1.5 max-h-72 overflow-auto whitespace-pre-wrap break-words p-2.5 font-mono text-[11px] leading-relaxed">
-          {detail ?? t("Loading…")}
-        </pre>
+        <div className="ml-7 mb-1.5 max-h-72 min-w-0 overflow-auto">
+          {detailSteps === null ? (
+            <span className="text-muted-foreground">{t("Loading…")}</span>
+          ) : (
+            detailSteps.map((s, i) =>
+              s.kind === "thinking" ? (
+                <div key={i} className="mb-1.5">
+                  <div className="mb-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">
+                    {kindLabel("thinking")}
+                  </div>
+                  <pre className="ops-code m-0 whitespace-pre-wrap break-words rounded-sm p-2 font-mono text-[11px] leading-relaxed">
+                    {s.text}
+                  </pre>
+                </div>
+              ) : (
+                <div key={i} className="mb-1.5 min-w-0">
+                  <Markdown text={s.text} />
+                </div>
+              ),
+            )
+          )}
+        </div>
       )}
     </div>
   );
@@ -1375,13 +1404,16 @@ function UserRow({
           </div>
         )}
         {text && (
-          <div
-            className={
-              "ops-user-bubble min-w-0 max-w-full whitespace-pre-wrap px-3.5 py-2 text-sm [overflow-wrap:anywhere]" +
-              (intent ? " ops-intent-bubble" : "")
-            }
-          >
-            {text}
+          <div className="flex min-w-0 max-w-full items-start gap-2">
+            <div
+              className={
+                "ops-user-bubble min-w-0 max-w-full flex-1 whitespace-pre-wrap px-3.5 py-2 text-sm [overflow-wrap:anywhere]" +
+                (intent ? " ops-intent-bubble" : "")
+              }
+            >
+              {text}
+            </div>
+            <CopyButton text={text} label="" size="icon-xs" variant="ghost" className="mt-0.5 size-6 shrink-0" />
           </div>
         )}
         <ActivityTime ts={step.ts} />
@@ -1415,17 +1447,26 @@ function AnswerBlock({ step, getDetail }: { step: Activity; getDetail: (seq: num
   }, [inView, step.seq, getDetail, step.summary]);
   return (
     <div ref={ref} className="ops-answer mb-3 mt-2 flex min-w-0 flex-col gap-1.5">
-      <div
-        className={
-          "ops-answer-body min-w-0 flex-1 break-words px-3 py-2.5 text-sm " +
-          (step.is_error ? "text-red-600 dark:text-red-400" : "")
-        }
-      >
-        {step.is_error ? (
-          <span className="whitespace-pre-wrap">{full ?? step.summary}</span>
-        ) : (
-          <Markdown text={full ?? step.summary} />
-        )}
+      <div className="flex min-w-0 items-start gap-2">
+        <div
+          className={
+            "ops-answer-body min-w-0 flex-1 break-words px-3 py-2.5 text-sm " +
+            (step.is_error ? "text-red-600 dark:text-red-400" : "")
+          }
+        >
+          {step.is_error ? (
+            <span className="whitespace-pre-wrap">{full ?? step.summary}</span>
+          ) : (
+            <Markdown text={full ?? step.summary} />
+          )}
+        </div>
+        <CopyButton
+          text={full ?? step.summary}
+          label=""
+          size="icon-xs"
+          variant="ghost"
+          className="mt-1 size-6 shrink-0"
+        />
       </div>
       <ActivityTime ts={step.ts} />
     </div>

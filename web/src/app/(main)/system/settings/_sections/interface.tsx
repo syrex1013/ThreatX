@@ -1,6 +1,6 @@
 "use client";
 
-import * as React from "react";
+import type * as React from "react";
 
 import { KeyboardIcon } from "lucide-react";
 
@@ -8,7 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { t } from "@/i18n";
 import { CHAT_SEND_MODE_OPTIONS, type ChatSendMode, setChatSendMode, useChatSendMode } from "@/lib/chat-send-mode";
-import { useHomeRoute, useTableDensity } from "@/lib/operator-preferences";
+import { type UiFontSize, useHomeRoute, useTableDensity, useUiFontSize } from "@/lib/operator-preferences";
 import { persistPreference } from "@/lib/preferences/preferences-storage";
 import { THEME_PRESET_OPTIONS, type ThemePreset } from "@/lib/preferences/theme";
 import { usePreferencesStore } from "@/stores/preferences/preferences-provider";
@@ -27,6 +27,7 @@ export function InterfaceSection() {
   const sendMode = useChatSendMode();
   const [density, setDensity] = useTableDensity();
   const [homeRoute, setHomeRoute] = useHomeRoute();
+  const [fontSize, setFontSize] = useUiFontSize();
   const themePreset = usePreferencesStore((s) => s.themePreset);
   const setThemePreset = usePreferencesStore((s) => s.setThemePreset);
 
@@ -111,6 +112,21 @@ export function InterfaceSection() {
               <SelectContent>
                 <SelectItem value="comfortable">{t("Comfortable")}</SelectItem>
                 <SelectItem value="compact">{t("Compact")}</SelectItem>
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex min-h-11 flex-col gap-2 bg-card px-3 py-3 sm:px-4">
+            <Label htmlFor="ui-font-size" className="text-xs font-medium">
+              {t("Font size")}
+            </Label>
+            <Select value={fontSize} onValueChange={(v) => setFontSize(v as UiFontSize)}>
+              <SelectTrigger id="ui-font-size" className="min-h-11 w-full min-w-0">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="small">{t("Small")}</SelectItem>
+                <SelectItem value="default">{t("Default")}</SelectItem>
+                <SelectItem value="large">{t("Large")}</SelectItem>
               </SelectContent>
             </Select>
           </div>
