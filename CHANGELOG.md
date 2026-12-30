@@ -4,6 +4,12 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.13.5] - 2026-12-30
+
+### Fixed
+
+- **Notification route registration.** `POST /api/notifications/read` is registered next to the other notification handlers so the mark-read API is always wired at build time.
+
 ## [0.13.4] - 2026-12-30
 
 ### Changed
