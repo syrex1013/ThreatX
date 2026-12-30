@@ -977,8 +977,12 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 	}
 	e.touch(t.ID)
 	autoCtx, autoCancel := context.WithTimeout(ctx, 45*time.Second)
-	e.seedOffenseAutouse(autoCtx, t)
-	autoCancel()
+	// Async: the catalog crawl can hold the calling goroutine for the full 45s
+	// window when scoped hosts are unreachable; Engine.Run must not block on it.
+	go func() {
+		defer autoCancel()
+		e.seedOffenseAutouse(autoCtx, t)
+	}()
 	runTaskRoutine(rt, func(loopCtx context.Context) { e.plannerLoop(loopCtx, t) })
 	runTaskRoutine(rt, func(loopCtx context.Context) { e.claimSweepLoop(loopCtx, t) })
 	for i := 0; i < workers; i++ {

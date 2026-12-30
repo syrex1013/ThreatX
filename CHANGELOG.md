@@ -14,6 +14,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- **Startup no longer blocks on offense catalog crawling.** The autouse seeding run (auth roles + route catalog crawl) is now spawned asynchronously per task and every outbound probe is hard-bounded by an 8s request context; with unreachable scoped hosts this had stalled `server.New` for many minutes before the HTTP listener bound, which looked like a dead backend.
 - **Explicit file modes over umask.** MITM CA certificates are chmod'ed 0644 and staged ask-operator uploads 0640 at creation so restrictive process umasks can no longer break tooling access; tests assert the exact modes.
 - **Planner budget refusal recovery.** When the planner hits `noa request budget exceeded`, the engine now resets the planner session and re-plans once instead of looping deterministically (failures were previously non-retryable by design, deadlocking long sessions).
 - **Compaction window honors profile health.** The compaction context window now only considers chain profiles that can actually serve the run: pool-excluded, non-ready, and breaker-open profiles no longer shrink the budget (a dead 128k profile made long Openscale-1024k sessions refuse every request with `ErrNoaBudget`).

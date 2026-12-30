@@ -118,15 +118,19 @@ func catalogHostPath(ctx context.Context, client *http.Client, pg *db.DB, taskID
 	urls := []string{"https://" + host + path, "http://" + host + path}
 	var lastErr string
 	for _, raw := range urls {
-		req, err := http.NewRequestWithContext(ctx, http.MethodGet, raw, nil)
+		rctx, rcancel := context.WithTimeout(ctx, 8*time.Second)
+		req, err := http.NewRequestWithContext(rctx, http.MethodGet, raw, nil)
 		if err != nil {
+			rcancel()
 			continue
 		}
 		resp, err := client.Do(req)
 		if err != nil {
+			rcancel()
 			lastErr = err.Error()
 			continue
 		}
+		defer rcancel()
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, offenseCatalogBodyLimit))
 		resp.Body.Close()
 		if reason := probe.DeadHostReason(lastErr, resp.StatusCode, string(body)); reason != "" {
