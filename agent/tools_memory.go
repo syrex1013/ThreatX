@@ -30,6 +30,7 @@ func (t *ToolSet) memorySearchTool() actool.CoreTool {
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Query      string   `json:"query"`
+				Q          string   `json:"q"`
 				Limit      int      `json:"limit"`
 				Kinds      []string `json:"kinds"`
 				MemoryOnly bool     `json:"memory_only"`
@@ -37,7 +38,11 @@ func (t *ToolSet) memorySearchTool() actool.CoreTool {
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
 			}
-			if strings.TrimSpace(a.Query) == "" {
+			a.Query = strings.TrimSpace(a.Query)
+			if a.Query == "" {
+				a.Query = strings.TrimSpace(a.Q)
+			}
+			if a.Query == "" {
 				return actool.Errorf("query is required"), nil
 			}
 			mem := memory.New(t.ts.DB()).Scope(t.ts.ID())

@@ -97,3 +97,7 @@ Thumbs.db
 .cursor/
 .playwright-mcp/
 .playwright-cli/
+.commandcode/
+.pi/
+md
+omp-session-*.html

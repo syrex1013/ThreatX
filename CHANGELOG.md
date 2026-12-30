@@ -4,6 +4,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.13.2] - 2026-12-30
+
 ### Changed
 
 - **Chat transcript fixes.** Consecutive thinking deltas share one paragraph and one expanded heading. New thinking activity preserves whitespace and full chunk text; older rows use readable separators. Provider error cards retain the failed fallback profile and model instead of overwriting them with the primary profile.
@@ -24,6 +26,8 @@ All notable changes to this project are documented in this file. The format is b
 ### Fixed
 
 - **Handoff P0–P2 tool and infra bugs.** `http_impersonate` egress CONNECT routing and headers schema; WebFetch scope proxy bypass, OSINT read-only host allowlist, and `.js` bundle fetches; `waf_probe` target-gate context; `waf_differential` blocked-vs-bypass classification; `get_finding_traffic` integer IDs and node-id resolution; discovery `wordlist_run` paths for image wordlists; `report_planning_wait` running-intent prerequisites; OTX passive DNS graceful skip; task LLM chains skip `pool_exclude` profiles; worker budget migration for legacy 40-turn/2400s rows; egress fast-fail for known typo/dead hosts.
+- **`prove_goal` without HTTP capture.** A finding with `verification_status=verified`, POE level ≥3, linked assets, and a substantive written report can close an HTTP goal when traffic binding is impossible or unnecessary; unverified findings still require bound traffic.
+- **Tool schema nudges.** `memory_search` accepts legacy `q` as an alias for `query`. Chromium teardown pipe noise is filtered from browser logs. The notifications page warns when no delivery channels exist.
 - **Thinking-only turns.** A turn with only thinking no longer ends the agent after one nudge. Stop hooks can continue consecutive idle turns up to the empty-response retry cap. Planner, main, chat, and goals runs use the same continuation. A worker that finishes with no reply and nothing written back is marked exhausted (`idle_turn`) instead of done.
 - **Compactor resilience.** Each compaction call times out at 90s by default (`ARTEX_COMPACTION_CALL_SECONDS`). A failed or timed-out call retries on a healthy lower-latency pool profile. A failed block still aborts the digest swap so old coverage stays active.
 

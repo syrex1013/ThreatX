@@ -540,8 +540,13 @@ func (s *ExplorationStore) VerifyFindingProofForNode(
 	var (
 		findingID int64
 		assetRaw  []byte
+		vstatus   string
+		poe       int
+		report    string
 	)
-	err := s.db.QueryRowContext(ctx, `SELECT id, COALESCE(asset_ids,'[]'::jsonb) FROM findings WHERE node_id=$1`, nodeID).Scan(&findingID, &assetRaw)
+	err := s.db.QueryRowContext(ctx, `SELECT id, COALESCE(asset_ids,'[]'::jsonb), COALESCE(verification_status,''),
+COALESCE(poe_level,0), COALESCE(report,'') FROM findings WHERE node_id=$1`, nodeID).
+		Scan(&findingID, &assetRaw, &vstatus, &poe, &report)
 	if errors.Is(err, sql.ErrNoRows) {
 		return &FindingProofCheck{
 			Proven: false,
@@ -580,6 +585,16 @@ ORDER BY b.position, b.id`, findingID)
 		return nil, err
 	}
 	if len(snaps) == 0 {
+		// Command-verified findings without capturable HTTP (or failed bind) may still
+		// close goals when machine verification recorded POE>=3 and a substantive report.
+		if len(assetIDs) > 0 && vstatus == VerificationVerified && poe >= 3 &&
+			len(strings.TrimSpace(report)) >= 80 {
+			return &FindingProofCheck{
+				Proven:    true,
+				FindingID: findingID,
+				Reason:    "verified finding report at POE>=3 without HTTP traffic binding",
+			}, nil
+		}
 		return &FindingProofCheck{
 			Proven:    false,
 			FindingID: findingID,

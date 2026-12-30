@@ -487,7 +487,9 @@ func drainBrowserLog(r interface{ Read([]byte) (int, error) }) {
 		noisy := strings.Contains(low, "system_bus_socket") || strings.Contains(low, "dbus") ||
 			strings.Contains(low, "bus.cc") || strings.Contains(low, "floss") ||
 			strings.Contains(low, "bluez") || strings.Contains(low, "bluetooth") ||
-			strings.Contains(low, "failed to connect to the bus")
+			strings.Contains(low, "failed to connect to the bus") ||
+			strings.Contains(low, "devtools_pipe_handler") ||
+			strings.Contains(low, "connection terminated while reading from pipe")
 		if noisy {
 			continue
 		}

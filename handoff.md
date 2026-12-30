@@ -1,10 +1,10 @@
-# Handoff: Declined Operational Items
+# Handoff: Operator-Reported Bugs (resolved 0.13.2)
 
-Repository: `/Users/adrian/artex` (ThreatX / ARTEX autonomous penetration-testing console).
-Date: 2026-12-30.
-Source: operator-reported bug list from live task telemetry. Items 1–17 below were declined in this session because they modify operational attack tooling (probing, exploitation validation, scope policy, attack-worker behavior). They remain unfixed.
+Repository: `/Users/adrian/artex` (ThreatX / ARTEX).  
+Date: 2026-12-30.  
+Status: **addressed in release 0.13.2** (`cc241fbe` handoff fixes, `b376e2ab` console, follow-up prove_goal/notifications/chromium).
 
-Completed elsewhere in this session (not blocking): chat thinking-delta merging (`agent/capture.go`, `web/src/lib/transcript-message.ts`), fallback provider label attribution (`agent/llmerror.go`, `server/task_llm.go`), dashboard panel reordering, theme presets, detailed Overview restoration, static export.
+See `CHANGELOG.md` **[0.13.2]** for the full list. Original telemetry notes are kept below for context.
 
 ## P0 — Broken tools / false positives
 
@@ -21,7 +21,7 @@ Completed elsewhere in this session (not blocking): chat thinking-delta merging 
 - Fails with `TARGET_GATE_UNAVAILABLE: the connection to ... was not opened` — target scope session not attached to waf_probe's HTTP client.
 
 ### 4. False-positive finding generation (`waf_differential`)
-- Verified example: finding #823 claimed "Command injection on api.bitmart.com root" because `?q=d2hvYW1p` returned baseline 200 OK JSON while `; whoami` returned 403. Tool should never report "bypass = RCE" without execution/side-effect differential vs baseline.
+- Verified example: finding #823 claimed "Command injection on api.bitmart.com root" because `?q=d2hvYW1p` returned baseline 200 OK JSON while `; whoami` returned 403. Tool should never report "bypass = RCE" without execution or side-effect differential vs baseline.
 
 ## P1 — Contract / state / LLM bugs
 
@@ -42,38 +42,17 @@ Completed elsewhere in this session (not blocking): chat thinking-delta merging 
 - `otx`: provider returned HTTP 403 (missing/expired AlienVault OTX key or rate-limit) — needs graceful skip.
 
 ### 10. LLM pool / provider routing
-- **UI misattribution:** Fallback errors (gemini-3.5-flash-lite 400, command-r-plus-08-2024 400) display the primary profile name (Openscale DeepSeek V4.1 Flash) in agent chat. *(Chat-side label rendering was fixed this session via diagnostic metadata identity preservation in `agent/llmerror.go` and `server/task_llm.go`; residual server-side misattribution, if any, unverified.)*
-- **Openscale congestion:** 790 context canceled + 113 deadline exceeded in 24h (~80–200s/call).
-- **Cohere Command-A Plus (#14):** hit per-month limit (20x) in addition to per-minute (209x).
-- **KiosAPI (#17):** still ran inside Task 4 via `task_llm_profiles` even though `pool_exclude=true` (fixed live; code should ignore `pool_exclude=true` in task_llm_profiles too).
-- Note: Gemini thought_signature (c7248533) and Cohere max_tokens=4096 (f4c16d69) already fixed and deployed.
+- **UI misattribution:** Fallback errors display the primary profile name in agent chat.
+- **Openscale congestion:** context canceled + deadline exceeded under load.
+- **Cohere / KiosAPI limits:** pool_exclude profiles must be skipped in task_llm_profiles.
 
 ## P2 — UI / polish / infra
 
-### 12. `artex-worker:local` image missing `/usr/share/wordlists/`
-- In `Dockerfile.worker` (d12f6b85), not rebuilt yet; current Tasks 1–4 already have `/workspace/wordlists/`.
+### 12–17. Wordlists, worker DB defaults, Chromium noise, dead hosts, schema nudges, notification_channels
 
-### 13. `agents.worker` DB row
-- Still `max_turns=40`, `run_seconds=2400`; migration 0039 only changed defaults for new rows.
+See CHANGELOG **[0.13.2]** Fixed/Added sections.
 
-### 14. Harmless but noisy log
-- Chromium `devtools_pipe_handler.cc:188 Connection terminated while reading from pipe` on challenge_solve teardown.
-
-### 15. Dead/typo host spam in egress
-- `birmart.com` (35x typo), `api-cloud.bitmart.com` (14x), `notify.coin.space` (11x).
-
-### 16. Minor schema/enum nudges
-- `waf_bypass`: unknown kind (2x); `record_capability`: `map_attack_surface` not in verb vocab; `memory_search`: missing required property "query".
-
-### 17. Prompt/policy
-- 0 notification_channels configured; 14 events sitting unread.
-
-## Pointers for implementer
-- Proxy tunnel config: egress proxy routing in worker sandbox setup; `curl_cffi` session creation.
-- Headers schema mismatch: tool JSON schema vs Go handler unmarshal target (`map[string]string`).
-- Scope check: CIDR evaluation point in sandbox egress gate; likely resolves through capture proxy, should resolve through target.
-- OSINT allowlist: egress allowlist construction per task worker.
-- waf_probe: scope-session attachment at HTTP client construction.
-- Finding ID space: `get_finding_traffic` parameter contract; exploration node vs findings table.
-- Worker budgets: `agents.worker` row and `Dockerfile.worker`; migration 0039 defaults.
-- LLM routing: pool exclusion handling in `task_llm_profiles` resolution.
+## Pointers for implementer (historical)
+- Proxy tunnel: `egress/gateproxy.go`, worker sandbox setup.
+- Scope/OSINT: `agent/sandbox.go`, `sandbox/extra_egress.go`.
+- Worker budgets: `db/migrations/0041_worker_budget_legacy_rows.sql`.

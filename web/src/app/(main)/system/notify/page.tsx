@@ -5,6 +5,7 @@ import * as React from "react";
 import { BellIcon, PlusIcon, SendIcon, Trash2Icon } from "lucide-react";
 import { toast } from "sonner";
 
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -349,6 +350,18 @@ export default function NotifyPage() {
             tone={meta.stats.backlog_age_ms > 5 * 60_000 ? "red" : undefined}
           />
         </div>
+      )}
+
+      {meta && meta.stats.channels === 0 && (
+        <Alert>
+          <BellIcon className="size-4" />
+          <AlertTitle>{t("No delivery channels yet")}</AlertTitle>
+          <AlertDescription>
+            {t(
+              "Finding push events stay in the database until you add at least one channel (DingTalk, webhook, email, …) and turn it on.",
+            )}
+          </AlertDescription>
+        </Alert>
       )}
 
       <Card className="gap-3">

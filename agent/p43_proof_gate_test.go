@@ -78,6 +78,23 @@ func TestProveGoalFindingProofGatePG(t *testing.T) {
 		t.Fatalf("goalHTTP should stay open and GoalMet=false, got state=%q GoalMet=%v", st, planner.GoalMet)
 	}
 
+	report := strings.Repeat("Verified via independent command reproduction with captured stdout. ", 2)
+	if _, err := d.SetFindingReportByNodeID(rec.NodeID, report); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SetFindingVerification(rec.FindingID, db.VerificationVerified, 3, "independent repro"); err != nil {
+		t.Fatal(err)
+	}
+	planner.SetTrafficProofChecker(func(context.Context, string) (bool, error) { return false, nil })
+	if isErr, msg := prove(goalHTTP, rec.NodeID); isErr || nodeState(t, store, goalHTTP) != "met" {
+		t.Fatalf("verified POE>=3 report without traffic should close goalHTTP: isErr=%v state=%q msg=%q", isErr, nodeState(t, store, goalHTTP), msg)
+	}
+	if st := nodeState(t, store, goalHTTP); st != "met" {
+		t.Fatalf("goalHTTP state=%q, want met after verified report proof", st)
+	}
+	_ = store.SetNodeState(goalHTTP, "open")
+	planner.GoalMet = false
+
 	// 2. Bind traffic from an unrelated host: still refused because host does not match asset.
 	err = d.WithEvidenceTx(context.Background(), func(tx *sql.Tx) error {
 		return db.AddFindingTrafficTx(tx, rec.FindingID, []db.PreparedTrafficEvidence{{
