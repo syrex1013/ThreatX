@@ -713,56 +713,18 @@ func (e *Engine) drainSteer(intentID int64) (string, bool) {
 // before each tool call it drains a queued course-correction (if any) and blocks the
 // call, handing the message back to the model — which re-plans its next step instead
 // of running the tool. No queued message → the guard behaves exactly as before.
-// It also handles rerunning "idle turns"; see Stop.
+// Idle-turn continuation lives on the outer agent.WrapIdleTurnHooks layer.
 type steerHooks struct {
 	inner harness.HookRunner
 	drain func() (string, bool)
-	// nudges counts the idle-turn reruns already injected for this intent, capped by
-	// limit. It is a pointer: the harness holds a copy of steerHooks, and the count must be shared.
-	nudges *atomic.Int64
-	// limit caps the number of idle-turn reruns; Engine.emptyTurnNudgeLimit() parses it
-	// from the "empty response retry count". <=0 = do not intervene (the user explicitly disabled this layer).
-	limit int
-	// label looks like "worker-1 · #42"; used only for logging.
-	label string
 	// budget meters this intent's run (nil = no budget). Once exhausted, every tool
 	// but the write-back ones is refused with the wrap-up instruction.
 	budget *agent.IntentMeter
 }
 
-// Default number of reruns for idle turns (thinking only, neither body text nor tool
-// calls), kept aligned with the SDK's built-in empty-response retry default
-// (emptyResponseRetries in norma/llm/openai.go) — the two layers share one knob, so unconfigured behavior should match too. See Engine.emptyTurnNudgeLimit.
-//
-// Note this number is a per-intent total, not "how many in a row": the harness's own
-// stopHookActive already limits consecutive idling to a single nudge — if the turn after
-// that nudge is still idle, the Stop hook is not called again and the run just ends;
-// only a real tool turn refreshes the quota (norma/harness/query.go:534). So this gate blocks the pathological "tool → idle → nudge → tool → idle" loop from burning the intent budget.
-const defaultEmptyTurnNudges = 2
-
-// emptyTurnNudge is the rerun instruction injected on an idle turn.
-//
-// Such a turn looks like a natural end to the harness (stop_reason=end_turn with no
-// tool_use), and none of the five LLM retry layers applies — it is not an error, the
-// model "finished thinking but never acted". The SDK's empty-response retry cannot
-// reach it either: it judges emptiness by "did any event get yielded", and thinking
-// deltas are themselves events (SEThinkingDelta in norma/llm/openai.go), so
-// thinking-only is not empty. That layer also resends the whole prompt verbatim; for an idle turn dictated by the shape of the context, resending only makes the model think again. Here we append an instruction instead, letting it continue with the thinking it already produced — only a changed input gives reason for different behavior.
-const emptyTurnNudge = "[Idle-turn reminder] Your last turn produced only thinking — no body reply and no tool calls — " +
-	"so this turn yielded nothing. Execute the next step you just planned: either call a tool or write your conclusion. Do not repeat the thinking."
-
-// isThinkingOnlyTurn reports whether the latest assistant turn produced neither
-// text nor a tool call — i.e. the model spent the whole round thinking.
-func isThinkingOnlyTurn(messages []llm.Message) bool {
-	for i := len(messages) - 1; i >= 0; i-- {
-		m := messages[i]
-		if m.Role != llm.RoleAssistant {
-			continue
-		}
-		return strings.TrimSpace(m.Text()) == "" && len(m.ToolUses()) == 0
-	}
-	return false
-}
+// Default number of reruns for idle turns, kept aligned with the SDK empty-response
+// retry default. See Engine.emptyTurnNudgeLimit and agent.DefaultIdleTurnNudges.
+const defaultEmptyTurnNudges = agent.DefaultIdleTurnNudges
 
 func (h steerHooks) PreToolUse(ctx context.Context, name string, input []byte) (bool, string, []byte) {
 	if msg, ok := h.drain(); ok {
@@ -784,39 +746,11 @@ func (h steerHooks) PostToolUse(ctx context.Context, name string, input, result 
 	}
 }
 
-// Stop adds an "idle turn" rerun layer on top of guard's existing semantics: when
-// the model emitted only thinking — neither body text nor tool calls — the harness
-// treats it as a natural end and finishes with an empty summary (ReasonCompleted +
-// asst.Text() in query.go), leaving an unfinished intent stranded mid-way. Inject a rerun instruction here so the model continues with the thinking it already produced.
 func (h steerHooks) Stop(ctx context.Context, messages []llm.Message) (bool, []string, string) {
-	var (
-		prevent  bool
-		blocking []string
-		msg      string
-	)
 	if h.inner != nil {
-		prevent, blocking, msg = h.inner.Stop(ctx, messages)
+		return h.inner.Stop(ctx, messages)
 	}
-	// inner has already decided to hard-stop, or is already injecting its own rerun message → respect it and add nothing.
-	// limit<=0 = the user configured the "empty response retry count" as -1, i.e. explicitly disabled this layer.
-	if prevent || len(blocking) > 0 || h.nudges == nil || h.limit <= 0 || !isThinkingOnlyTurn(messages) {
-		return prevent, blocking, msg
-	}
-	// A refused turn is empty as well, but there the provider declined the request;
-	// the model did not think and forget to act. A rerun resends the same
-	// conversation and is refused again, so let the run end and be reported as a
-	// refusal (terminalText) instead.
-	if stop := agent.LastStopReason(ctx); agent.IsRefusalStop(stop) {
-		log.Printf("[work %s] provider refused the turn (stop_reason=%s), not injecting an idle-turn rerun", h.label, stop)
-		return prevent, blocking, msg
-	}
-	n := h.nudges.Add(1)
-	if n > int64(h.limit) {
-		log.Printf("[work %s] idle turns (thinking only, no body text, no tools) reached the rerun cap %d, letting it finish", h.label, h.limit)
-		return prevent, blocking, msg
-	}
-	log.Printf("[work %s] idle turn (thinking only, no body text, no tools), injecting rerun instruction (%d/%d)", h.label, n, h.limit)
-	return false, []string{emptyTurnNudge}, ""
+	return false, nil, ""
 }
 
 // KillWork cancels the in-flight work running intentID (planner's kill_work tool).
@@ -1115,6 +1049,9 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		}
 		state, err := t.Store.PlanningProgress(ctx)
 		if err != nil || state.NextCheck == nil {
+			if err == nil && state.State == "needs_attention" {
+				e.settleIfPlanningStopped(ctx, t)
+			}
 			return
 		}
 		delay := time.Until(*state.NextCheck)
@@ -1238,6 +1175,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		pctx := e.withTaskSandbox(e.budgetRoundCtx(e.plannerGateContext(ectx, t, targetWaitFor(mode, intercept.DefaultTargetWaitBound)), t, false), t.ID)
 		pctx = db.WithTaskExecutionMode(pctx, &mode)
 		pctx = agent.AttachJEPAFromEnv(pctx)
+		pctx = agent.WithIdleTurnLimit(pctx, e.emptyTurnNudgeLimit())
 		resets := t.planResets.Load()
 		e.BeginLLMCall(t.ID)
 		met, reason, err := planner.Plan(pctx, taskIDInt, e.m.assets, t.Store, t.Goal, triggers, t.TargetGuard.Hooks(), emit)
@@ -1255,6 +1193,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		switch {
 		case err != nil && ectx.Err() == nil:
 			log.Printf("[planner] task %s planning error: %v", t.ID, err)
+			e.settleIfPlanningStopped(ctx, t)
 		case met:
 			log.Printf("[planner] task %s judged all goals met: %q", t.ID, reason)
 			// All goals met → persist the task state as done (the frontend DTO shows this terminal state first).
@@ -1267,6 +1206,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 			e.cancelExec(t.ID, agent.AbortGoalMet)
 		default:
 			log.Printf("[planner] task %s planning finished", t.ID)
+			e.settleIfPlanningStopped(ctx, t)
 		}
 		// Record the post-round open-goal fingerprint for quiet-mode (#79):
 		// goals opened or closed by this round change it, so a later edge can
@@ -1301,6 +1241,29 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// either it or the independent heartbeat indefinitely.
 		armRecovery()
 	}
+}
+
+// settleIfPlanningStopped transitions a task from running -> failed when the
+// planner has entered needs_attention (stopped scheduling retries) and there
+// are no runnable or running intents left. This prevents tasks from staying
+// stuck in "running" forever after all workers fail.
+func (e *Engine) settleIfPlanningStopped(ctx context.Context, t *Task) {
+	if e.IsPaused(t.ID) || e.IsDeleting(t.ID) || isTerminalStatus(e.m.TaskStatus(t.ID)) {
+		return
+	}
+	state, err := t.Store.PlanningProgress(ctx)
+	if err != nil || state.State != "needs_attention" {
+		return
+	}
+	hasWork, err := t.Store.HasRunnableOrRunningIntent()
+	if err != nil || hasWork {
+		return
+	}
+	if err := e.m.SetTaskStatus(t.ID, "failed"); err != nil {
+		log.Printf("[engine] task %s failed to settle into failed state: %v", t.ID, err)
+		return
+	}
+	log.Printf("[engine] task %s transitioned running -> failed: no runnable/running intents and planning needs_attention (%s)", t.ID, state.Reason)
 }
 
 // staleHeartbeat reports whether a heartbeat tick fired before the last real
@@ -1579,25 +1542,24 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 			workCtx = agent.WithSeedBudgetCap(workCtx, capDur)
 		}
 	}
-	// nudges deliberately sits outside the model_error rerun loop: the idle-turn rerun
-	// cap is a per-intent total, and one rerun round must not reset it back to zero.
-	hooks := steerHooks{
+	// The idle-turn counter sits outside the model_error rerun loop: the cap is a
+	// per-intent total, and one rerun round must not reset it back to zero.
+	workCtx = agent.WithIdleTurnLimit(workCtx, e.emptyTurnNudgeLimit())
+	hooks := agent.WrapIdleTurnHooks(steerHooks{
 		inner:  t.Guard.Hooks(),
 		drain:  func() (string, bool) { return e.drainSteer(iid) },
-		nudges: &atomic.Int64{},
-		limit:  e.emptyTurnNudgeLimit(),
-		label:  label,
 		budget: meter,
-	}
+	}, e.emptyTurnNudgeLimit(), label)
 	wTaskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	e.BeginLLMCall(t.ID)
 	var reason harness.TerminalReason
 	var wrote agent.WriteCounts
+	var finalText, stopReason string
 	var err error
 	if hasChatMessage {
-		reason, wrote, err = worker.ExecuteWithMessage(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding, requestID, message)
+		reason, wrote, finalText, stopReason, err = worker.ExecuteWithMessage(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding, requestID, message)
 	} else {
-		reason, wrote, err = worker.Execute(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding)
+		reason, wrote, finalText, stopReason, err = worker.Execute(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding)
 	}
 	e.EndLLMCall(t.ID)
 	// model_error finish → a few extra reruns (retry after backoff). Retry only while
@@ -1617,9 +1579,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		}
 		e.BeginLLMCall(t.ID)
 		if hasChatMessage {
-			reason, wrote, err = worker.ExecuteWithMessage(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding, requestID, message)
+			reason, wrote, finalText, stopReason, err = worker.ExecuteWithMessage(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding, requestID, message)
 		} else {
-			reason, wrote, err = worker.Execute(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding)
+			reason, wrote, finalText, stopReason, err = worker.Execute(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding)
 		}
 		e.EndLLMCall(t.ID)
 	}
@@ -1770,9 +1732,15 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	case reason == harness.ReasonTimeout:
 		state = "exhausted"
 		log.Printf("[worker %s] intent %d ran out of time (exhausted), wrote back %s after settling", name, intent.ID, wrote)
+	case err == nil && agent.IdleIncomplete(reason, finalText, stopReason, wrote):
+		state = "exhausted"
+		log.Printf("[worker %s] intent %d ended on an idle turn with nothing written back (exhausted)", name, intent.ID)
 	}
 	var stateErr error
 	exhaustedReason := agent.ExhaustedReason(reason, err)
+	if state == "exhausted" && exhaustedReason == "" && agent.IdleIncomplete(reason, finalText, stopReason, wrote) {
+		exhaustedReason = agent.ExhaustedIdleTurn
+	}
 	if state == "blocked" && isTaskLLMChainExhausted(err) {
 		stateErr = t.Store.SettleIntentClaimDetailed(intent.ID, token, "blocked", db.IntentBlockedLLMQuota, exhaustedReason)
 	} else {
