@@ -196,7 +196,7 @@ func (t *ToolSet) desyncProbe() actool.CoreTool {
 
 func (t *ToolSet) wafDifferential() actool.CoreTool {
 	return writeTool("waf_differential",
-		"Send one benign baseline request and bounded attack-shaped mutations (SQLi, XSS, traversal, command injection) to a URL and report which responses differed. An echoed payload with an unchanged status is reported as reflection, not as a bypass.",
+		"Send one benign baseline request and bounded attack-shaped mutations (SQLi, XSS, traversal, command injection) to a URL and report baseline vs mutation outcomes. blocked means the mutation was rejected while baseline succeeded — WAF working, not a bypass. differing is a softer signal only when baseline failed and mutation succeeded, or bodies/status diverge; it is never proof of injection or RCE without execution or side-effect evidence.",
 		obj(map[string]any{
 			"url": str("URL in task scope"),
 		}, "url"),
@@ -229,7 +229,11 @@ func (t *ToolSet) wafProbe() actool.CoreTool {
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
 			}
-			resp, err := t.probeHTTPClient(ctx, "waf_probe").Get(a.URL)
+			req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.URL, nil)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			resp, err := t.probeHTTPClient(ctx, "waf_probe").Do(req)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}

@@ -88,6 +88,11 @@ ARTEX_SANDBOX=off
 | `spawn_task` (`CompanyScopeByAgent: true`) | `false` | Agent-spawned subtask company links require operator approval before granting sandbox egress |
 | Archive restore (`restoreTaskScopes`) | preserved (`false` if absent) | Post-0023 archives preserve `approved_by_operator`; legacy pre-0023 archives default to `false` (fail-closed — operators must re-approve scope rows before sandbox egress is granted) |
 
+### Public RPC and third-party egress
+
+- **`public_rpc` tool**: read-only JSON-RPC on fixed public chain providers runs on the panel (not through the worker proxy), same model as `recon_lookup`. Use it when shell `curl` to `eth.llamarpc.com` or similar returns CONNECT 403.
+- **`ARTEX_SANDBOX_EGRESS_EXTRA_DOMAINS`**: comma-separated domain suffixes merged into every task's worker egress allowlist so Bash/curl inside the sandbox may reach those hosts when the operator opts in.
+
 ### Target-Gate Approval vs. Worker Egress (MVP Behavior)
 
 In `ARTEX_SANDBOX=required` mode, **target-gate approval only clears the tool-call approval gate; worker egress (as well as sandbox `WebFetch` and shared-browser navigation) still requires an operator-approved Task Scope entry (`POST /api/tasks/{id}/scope`) or a task allow rule.**

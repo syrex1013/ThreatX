@@ -181,6 +181,12 @@ func loadTaskSandboxScope(pg *db.DB, tid int64) (domains, cidrs []string) {
 			}
 		}
 	}
+	for _, d := range sandbox.ExtraEgressDomains() {
+		addDom(d)
+	}
+	for _, d := range sandbox.ReadOnlyOSINTDomainSuffixes {
+		addDom(d)
+	}
 	return domains, cidrs
 }
 

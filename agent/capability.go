@@ -137,7 +137,7 @@ func (t *ToolSet) recordCapability() actool.CoreTool {
 		obj(map[string]any{
 			"status":       map[string]any{"type": "string", "enum": []string{"held", "required", "closed"}, "description": "held (acquired), required (needed by open goal), or closed (proven unreachable)"},
 			"holder":       str("actor/principal holding or needing the capability (e.g. member_session, edge_peer)"),
-			"verb":         str("action verb (e.g. retire_cert, read_enrolment, impersonate_edge)"),
+			"verb":         str("action verb (e.g. retire_cert, read_enrolment, impersonate_edge, map_attack_surface)"),
 			"object":       str("target object/resource"),
 			"precondition": str("optional precondition"),
 			"evidence":     str("mandatory: observed evidence or goal requirement rationale"),

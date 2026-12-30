@@ -252,6 +252,8 @@ func (s *ExplorationStore) ValidatePlanningWait(ctx context.Context, ids []int64
 		switch {
 		case kind == KindIntent && state == "paused":
 			// A human/work-control pause may not be bypassed by a duplicate.
+		case kind == KindIntent && state == "running":
+			// Work already in flight for this prerequisite.
 		case kind == KindIntent && state == "blocked" && strings.TrimSpace(blocked) != "":
 		case kind == KindIntent && state == "open":
 			due, err := time.Parse(time.RFC3339Nano, p.NotBefore)

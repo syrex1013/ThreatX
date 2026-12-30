@@ -177,7 +177,7 @@ func proxyLikelyErr(err error) bool {
 // staticAssetExts are file extensions WebFetch refuses: linked resources (scripts,
 // styles, source maps, images, fonts, media, wasm) that are not page content.
 var staticAssetExts = map[string]bool{
-	".js": true, ".mjs": true, ".cjs": true, ".css": true, ".map": true,
+	".mjs": true, ".cjs": true, ".css": true, ".map": true,
 	".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".svg": true,
 	".webp": true, ".avif": true, ".ico": true, ".bmp": true,
 	".woff": true, ".woff2": true, ".ttf": true, ".otf": true, ".eot": true,

@@ -258,11 +258,19 @@ func normalizeRaw(raw string) string {
 type Differential struct {
 	Baseline RawExchange   `json:"baseline"`
 	Mutated  []RawExchange `json:"mutated"`
-	// Differing lists the mutation labels whose answer was not byte-identical
-	// to the baseline after normalization. A reflection of the payload with an
-	// unchanged status is listed as "reflected" instead, because echoed input is
-	// not a bypass.
+	// Differing lists mutation labels whose response was less restricted than
+	// the baseline (baseline blocked or failed, mutation got through with a
+	// 2xx/3xx, or same-status body differs). Those are the only cases that can
+	// read as a possible bypass signal — they are not proof: no command was
+	// executed and no side effect was observed.
 	Differing []string `json:"differing"`
+	// Blocked lists mutation labels whose response was more restricted than
+	// the baseline (baseline reached, mutation blocked or rejected). A WAF
+	// answering 403 to an attack payload is the WAF working, not a bypass;
+	// blocked cases are never reported as bypasses.
+	Blocked []string `json:"blocked"`
+	// Reflected lists mutation labels echoed back with an unchanged status:
+	// reflection is not a bypass.
 	Reflected []string `json:"reflected"`
 	Note      string   `json:"note"`
 }
@@ -305,6 +313,7 @@ func WAFDifferential(ctx context.Context, client *http.Client, rawURL string) (D
 		return d, fmt.Errorf("waf differential baseline: %s", d.Baseline.Error)
 	}
 	baseNorm := normalizeRaw(d.Baseline.Raw)
+	baseBlocked := d.Baseline.Status >= 400
 	for _, m := range wafMutations {
 		ex := differentialRequest(ctx, client, u, m.payload)
 		ex.Label = m.label
@@ -314,6 +323,14 @@ func WAFDifferential(ctx context.Context, client *http.Client, rawURL string) (D
 			continue
 		case ex.Status == d.Baseline.Status && strings.Contains(ex.Raw, m.payload):
 			d.Reflected = append(d.Reflected, m.label)
+		case !baseBlocked && ex.Status >= 400:
+			// Baseline reached the target; the mutation was blocked or
+			// rejected. The WAF did its job — this is not a bypass.
+			d.Blocked = append(d.Blocked, m.label)
+		case baseBlocked && ex.Status < 400:
+			// Baseline was turned away; the mutation got through with a
+			// successful status. A possible bypass signal, not proof.
+			d.Differing = append(d.Differing, m.label)
 		case ex.Status != d.Baseline.Status || normalizeRaw(ex.Raw) != baseNorm:
 			d.Differing = append(d.Differing, m.label)
 		}

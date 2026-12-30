@@ -331,6 +331,9 @@ func (r *taskLLMRuntime) spillTaskProfile(ctx context.Context, pt *db.Task, sele
 			return
 		}
 		seen[id] = true
+		if p, err := r.s.m.pg.ProfileByID(id); err == nil && p != nil && p.PoolExclude {
+			return
+		}
 		if r.s.llmHealth.IsOpen(id) {
 			return
 		}
@@ -441,7 +444,10 @@ func (r *taskLLMRuntime) currentFor(ctx context.Context) (taskLLMSelection, erro
 		if pt.ActiveLLMProfileID == nil {
 			return sel, &taskLLMError{taskID: r.taskID, chainExhausted: true, cause: errors.New("all selected profiles are quota exhausted")}
 		}
-		sel.profileID = *pt.ActiveLLMProfileID
+		sel.profileID = r.s.effectiveTaskChainProfileID(pt)
+		if sel.profileID == 0 {
+			return sel, &taskLLMError{taskID: r.taskID, chainExhausted: true, cause: errors.New("no usable profile in task LLM chain (pool_exclude profiles are skipped)")}
+		}
 		if pin, ok := llmProfilePinFrom(ctx); ok && pin != sel.profileID {
 			for _, id := range pt.ReadyLLMProfileIDs {
 				if id == pin {
@@ -1443,20 +1449,32 @@ func (s *Server) emitTaskLLMTransition(t *Task, transition db.TaskLLMTransition,
 }
 
 // llmErrorInfoFor builds the structured llm_error payload for a failover
-// transition activity: the cause is classified, then stamped with the previous
-// profile's identity and the failover target's name.
+// transition activity. It classifies cause, then fills profile identity and the
+// failover target only when the wrapped error did not already carry them.
 func (s *Server) llmErrorInfoFor(cause error, previous, next *llmAuditProfile) *agent.LLMErrorInfo {
 	info := agent.LLMErrorInfoFor(cause)
 	if info == nil {
 		return nil
 	}
-	if previous != nil {
-		info.ProfileID = previous.ID
-		info.ProfileName = previous.Name
-		info.Provider = previous.Format
-		info.Model = previous.Model
+	if previous != nil &&
+		(info.ProfileID == 0 || info.ProfileID == previous.ID) &&
+		(info.Model == "" || info.Model == previous.Model) &&
+		(info.ProfileName == "" || info.ProfileName == previous.Name) &&
+		(info.Provider == "" || info.Provider == previous.Format) {
+		if info.ProfileID == 0 {
+			info.ProfileID = previous.ID
+		}
+		if info.ProfileName == "" {
+			info.ProfileName = previous.Name
+		}
+		if info.Provider == "" {
+			info.Provider = previous.Format
+		}
+		if info.Model == "" {
+			info.Model = previous.Model
+		}
 	}
-	if next != nil {
+	if next != nil && info.FailoverTo == "" {
 		info.FailoverTo = next.Name
 		if info.FailoverTo == "" {
 			info.FailoverTo = next.Model
@@ -1526,6 +1544,40 @@ func (s *Server) emitManualTaskLLMSwitch(t *Task, previousID, nextID *int64) db.
 // reasoningRank orders configured reasoning strength for stall escalation.
 // Non-reasoning profiles rank 0; thinking enabled / higher reasoning effort
 // rank higher. The exact model is never guessed from its name.
+func (s *Server) profileUsableInTaskChain(profileID int64) bool {
+	if s == nil || s.m == nil || s.m.pg == nil || profileID <= 0 {
+		return false
+	}
+	p, err := s.m.pg.ProfileByID(profileID)
+	if err != nil || p == nil || p.PoolExclude {
+		return false
+	}
+	_, _, ok := s.providerForProfile(profileID)
+	return ok
+}
+
+// effectiveTaskChainProfileID returns the active chain head when usable, otherwise
+// the first ready non-pool_exclude profile in the task chain.
+func (s *Server) effectiveTaskChainProfileID(pt *db.Task) int64 {
+	if pt == nil {
+		return 0
+	}
+	if pt.ActiveLLMProfileID != nil && s.profileUsableInTaskChain(*pt.ActiveLLMProfileID) {
+		return *pt.ActiveLLMProfileID
+	}
+	for _, id := range pt.ReadyLLMProfileIDs {
+		if s.profileUsableInTaskChain(id) {
+			return id
+		}
+	}
+	for _, id := range pt.LLMProfileIDs {
+		if s.profileUsableInTaskChain(id) {
+			return id
+		}
+	}
+	return 0
+}
+
 func reasoningRank(p *db.LLMProfile) int {
 	if p == nil {
 		return 0

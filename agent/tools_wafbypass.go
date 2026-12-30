@@ -24,7 +24,7 @@ func (t *ToolSet) wafBypassTool() actool.CoreTool {
 	return writeTool("waf_bypass",
 		"Generate bounded WAF/Cloudflare bypass candidate mutations (kinds: sqli, xss, traversal, cloudflare) and optionally probe them against an in-scope URL with a scope-gated client. Reports baseline vs each variant's status/size/body-hash difference; a difference is not proof of a bypass.",
 		obj(map[string]any{
-			"kind":  str("sqli | xss | traversal | cloudflare"),
+			"kind":  str("sqli | xss | traversal | command_injection | cloudflare"),
 			"url":   str("optional target URL to probe (must be in task scope)"),
 			"param": str("query parameter to inject payload into (default q)"),
 			"max":   intp("max variants to probe (default 8, cap 15)"),

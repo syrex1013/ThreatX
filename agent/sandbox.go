@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 	"strings"
 	"sync/atomic"
 
+	"github.com/Autumn-27/artex/probe"
 	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
 )
@@ -314,12 +316,35 @@ func formatSandboxExecResult(resp sandbox.ExecResponse, tc *actool.ToolContext) 
 // sandboxScopeDialContext wraps baseDial so every TCP connection made by panel
 // WebFetch in ARTEX_SANDBOX=required mode validates and pins the target IP via
 // the task's sandbox.EgressPolicy (blocking non-scope IPs, IMDS, loopback,
-// RFC1918, and IPv6 across all hops and redirects).
-func sandboxScopeDialContext(policy *sandbox.EgressPolicy, baseDial func(ctx context.Context, network, addr string) (net.Conn, error)) func(ctx context.Context, network, addr string) (net.Conn, error) {
+// RFC1918, and IPv6 across all hops and redirects). proxyAddrs (the capture or
+// egress proxy) are dialed straight through: the proxy itself is not a task
+// target, and its loopback address would otherwise be denied by the default
+// policy, which breaks proxied WebFetch runs.
+func sandboxScopeDialContext(policy *sandbox.EgressPolicy, baseDial func(ctx context.Context, network, addr string) (net.Conn, error), proxyAddrs ...string) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	proxy := map[string]bool{}
+	for _, a := range proxyAddrs {
+		if a == "" {
+			continue
+		}
+		proxy[a] = true
+		if u, err := url.Parse(a); err == nil && u.Host != "" {
+			proxy[u.Host] = true
+		}
+	}
 	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		if proxy[addr] {
+			if baseDial != nil {
+				return baseDial(ctx, network, addr)
+			}
+			var d net.Dialer
+			return d.DialContext(ctx, network, addr)
+		}
 		host, portStr, err := net.SplitHostPort(addr)
 		if err != nil {
 			return nil, fmt.Errorf("sandbox WebFetch blocked invalid target %q: %w", addr, err)
+		}
+		if reason, bad := probe.KnownBadProbeHost(host); bad {
+			return nil, fmt.Errorf("sandbox WebFetch blocked %s (%s); use dead_host action=mark to skip", host, reason)
 		}
 		port, err := strconv.Atoi(portStr)
 		if err != nil || port <= 0 || port > 65535 {

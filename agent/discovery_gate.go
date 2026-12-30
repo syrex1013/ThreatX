@@ -34,8 +34,8 @@ type DiscoveryArtifact struct {
 
 func (a DiscoveryArtifact) MissingChecks() []string {
 	var missing []string
-	if strings.TrimSpace(a.WordlistRun.Wordlist) == "" || a.WordlistRun.EntriesTested < MinDiscoveryWordlistEntries {
-		missing = append(missing, fmt.Sprintf("(a) wordlist_run with non-empty wordlist (e.g. skills/api-recon/wordlists/api.txt) and entries_tested >= %d", MinDiscoveryWordlistEntries))
+	if !wordlistRunAcceptable(a.WordlistRun) {
+		missing = append(missing, fmt.Sprintf("(a) wordlist_run with non-empty wordlist (e.g. skills/api-recon/wordlists/api.txt or /usr/share/wordlists/api/api-endpoints.txt) and entries_tested >= %d", MinDiscoveryWordlistEntries))
 	}
 	if len(nonEmptyTrimmed(a.NestedPaths)) == 0 {
 		missing = append(missing, "(b) nested_paths under discovered routes")
@@ -50,6 +50,23 @@ func (a DiscoveryArtifact) MissingChecks() []string {
 		missing = append(missing, "(e) static_docs_js_reviewed (static docs/JS review)")
 	}
 	return missing
+}
+
+func wordlistRunAcceptable(run DiscoveryWordlistRun) bool {
+	if run.EntriesTested < MinDiscoveryWordlistEntries {
+		return false
+	}
+	wl := strings.TrimSpace(run.Wordlist)
+	if wl == "" {
+		return false
+	}
+	if strings.HasPrefix(wl, "/usr/share/wordlists/") || strings.HasPrefix(wl, "/workspace/wordlists/") {
+		return true
+	}
+	if strings.Contains(wl, "api-endpoints.txt") || strings.Contains(wl, "api.txt") {
+		return true
+	}
+	return strings.Contains(wl, "wordlist") || strings.Contains(wl, "SecLists")
 }
 
 func nonEmptyTrimmed(items []string) []string {

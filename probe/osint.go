@@ -96,6 +96,9 @@ func osintGet(ctx context.Context, client *http.Client, rawURL string, accept st
 		return nil, err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusUnauthorized {
+		return nil, fmt.Errorf("provider returned HTTP %d (skipped)", resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("provider returned HTTP %d", resp.StatusCode)
 	}
@@ -265,6 +268,12 @@ func osintPassiveDNS(ctx context.Context, client *http.Client, domain string) (*
 	u := "https://otx.alienvault.com/api/v1/indicators/domain/" + url.PathEscape(domain) + "/passive_dns"
 	body, err := osintGet(ctx, client, u, "application/json")
 	if err != nil {
+		if strings.Contains(err.Error(), "(skipped)") {
+			return &OSINTResult{
+				Provider: "otx", Kind: "passive_dns", Query: domain,
+				Note: "OTX unavailable (auth or rate limit); skipped",
+			}, nil
+		}
 		return nil, fmt.Errorf("otx: %w", err)
 	}
 	var parsed struct {

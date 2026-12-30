@@ -3,6 +3,7 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"sort"
@@ -20,7 +21,7 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 		obj(map[string]any{
 			"url":         str("http:// or https:// URL in task scope"),
 			"method":      str("HTTP method (default GET)"),
-			"headers":     str("optional JSON object of request headers"),
+			"headers":     obj(map[string]any{"header": "value"}),
 			"cookies":     str("optional cookies: raw Cookie header string (\"cf_clearance=...; name=value\") or JSON object {name: value}"),
 			"user_agent":  str("optional User-Agent override (use the browser UA returned by challenge_solve)"),
 			"body":        str("optional request body"),
@@ -50,8 +51,23 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 			}
 			headers := map[string]string{}
 			if len(a.Headers) > 0 && string(a.Headers) != "null" {
-				if err := json.Unmarshal(a.Headers, &headers); err != nil {
+				var raw any
+				if err := json.Unmarshal(a.Headers, &raw); err != nil {
 					return actool.Errorf("headers must be a JSON object of strings: " + err.Error()), nil
+				}
+				switch v := raw.(type) {
+				case string:
+					var m map[string]string
+					if err := json.Unmarshal([]byte(v), &m); err != nil {
+						return actool.Errorf("headers must be a JSON object of strings: " + err.Error()), nil
+					}
+					headers = m
+				case map[string]any:
+					for k, vv := range v {
+						headers[k] = fmt.Sprintf("%v", vv)
+					}
+				default:
+					return actool.Errorf("headers must be a JSON object of strings"), nil
 				}
 			}
 			if cookie := parseCookieInput(a.Cookies); cookie != "" {

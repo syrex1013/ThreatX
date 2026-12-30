@@ -134,7 +134,22 @@ func StartGateProxy(ctx context.Context, gate EgressDialFunc, route *TaskRoutePl
 	gp := &GateProxy{ln: ln, url: "http://" + ln.Addr().String(), gate: gate, route: route}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", gp.serveHTTP)
-	gp.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 15 * time.Second}
+	// Go's ServeMux never dispatches CONNECT requests (request-target
+	// "host:port" parses to an empty path), so a "/" handler never sees them
+	// and curl_cffi's proxy tunnel fails with "CONNECT tunnel failed, response
+	// 404". Intercept CONNECT at the server handler before the mux so the
+	// tunnel reaches serveConnect. Forwarded (non-CONNECT) requests fall
+	// through to the mux.
+	gp.srv = &http.Server{
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodConnect {
+				gp.serveConnect(w, r)
+				return
+			}
+			gp.serveHTTP(w, r)
+		}),
+		ReadHeaderTimeout: 15 * time.Second,
+	}
 	go func() { _ = gp.srv.Serve(ln) }()
 	return gp, nil
 }
@@ -163,10 +178,6 @@ func (g *GateProxy) Close() error {
 }
 
 func (g *GateProxy) serveHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method == http.MethodConnect {
-		g.serveConnect(w, r)
-		return
-	}
 	g.serveForward(w, r)
 }
 

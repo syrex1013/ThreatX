@@ -14,6 +14,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func TestGateProxyDirectAndScopeGate(t *testing.T) {
@@ -272,6 +273,56 @@ func TestRoutePlanStoredRoundTripAndRedaction(t *testing.T) {
 	}
 	if empty, _ := UnmarshalStored(7, []byte("{}")); empty != nil {
 		t.Fatalf("empty plan should decode to nil, got %+v", empty)
+	}
+}
+
+func TestGateProxyConnectTunnel(t *testing.T) {
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "connect-ok")
+	}))
+	defer target.Close()
+
+	gp, err := StartGateProxy(context.Background(), func(ctx context.Context, network, addr string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, network, addr)
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer gp.Close()
+
+	pu, err := url.Parse(gp.URL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	targetHost := strings.TrimPrefix(target.URL, "http://")
+	conn, err := net.Dial("tcp", pu.Host)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, _ = io.WriteString(conn, "CONNECT "+targetHost+" HTTP/1.1\r\nHost: "+targetHost+"\r\n\r\n")
+	br := bufio.NewReader(conn)
+	resp, err := br.ReadString('\n')
+	if err != nil {
+		t.Fatalf("no response to CONNECT: %v", err)
+	}
+	if !strings.Contains(resp, "200") {
+		t.Fatalf("CONNECT failed: %q", resp)
+	}
+	for {
+		line, err := br.ReadString('\n')
+		if err != nil || line == "\r\n" {
+			break
+		}
+	}
+	_, _ = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: "+targetHost+"\r\nConnection: close\r\n\r\n")
+	// tunnel copies upstream->client before waiting for client->upstream EOF,
+	// so read with a deadline instead of waiting for the server to close.
+	conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	body, _ := io.ReadAll(conn)
+	conn.Close() // unblocks tunnel's client->upstream copy and lets it clean up
+	if !strings.Contains(string(body), "connect-ok") {
+		t.Fatalf("tunnel body = %q", body)
 	}
 }
 

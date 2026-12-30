@@ -255,7 +255,7 @@ func TestWAFDifferentialReflectionIsNotABypass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var reflected, differing bool
+	var reflected, differing, blocked bool
 	for _, l := range d.Reflected {
 		if l == "sqli-quote" {
 			reflected = true
@@ -266,8 +266,13 @@ func TestWAFDifferentialReflectionIsNotABypass(t *testing.T) {
 			differing = true
 		}
 	}
-	if !reflected || !differing {
-		t.Fatalf("reflected=%v differing=%v", d.Reflected, d.Differing)
+	for _, l := range d.Blocked {
+		if l == "sqli-union" {
+			blocked = true
+		}
+	}
+	if !reflected || differing || !blocked {
+		t.Fatalf("reflected=%v differing=%v blocked=%v", d.Reflected, d.Differing, d.Blocked)
 	}
 	if strings.Contains(d.Note, "proven bypass") == false {
 		t.Fatalf("note must avoid claiming a bypass: %q", d.Note)

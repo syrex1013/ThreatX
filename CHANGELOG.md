@@ -6,12 +6,16 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Changed
 
+- **Chat transcript fixes.** Consecutive thinking deltas share one paragraph and one expanded heading. New thinking activity preserves whitespace and full chunk text; older rows use readable separators. Provider error cards retain the failed fallback profile and model instead of overwriting them with the primary profile.
+- **Dashboard customization.** Dashboard panels can be dragged, reordered with keyboard-accessible buttons, moved between columns or expanded to full width, and reset. Layouts persist in this browser across dashboard tabs. Settings > Interface restores Brutalist, Neon, Soft Pop, Tangerine, ThreatSoft, and Threat Vector presets alongside light, dark, and system modes.
+- **Console presentation.** The dashboard keeps its detailed task, activity, diagnostics, system-status, and model-usage panels on Overview, with dedicated URL-persisted tabs still available. Technical records show identifiers, full activity summaries, and complete request paths. Console typography and settings layouts are denser without removing existing controls or help text. Mobile settings use a native section selector. Sign-in and setup share a responsive split layout, and Geist font variables are applied at the document root.
 - **Worker run budget.** Default worker `run_seconds` is 4800, `max_turns` is 60, and `wrapup_max_turns` is 4. LLM provider waits no longer consume the worker or planner wall-clock budget. Exhausted intents record `exhausted_reason` as `turn_cap`, `time_cap`, or `llm_error`.
 - **Dispatch and LLM routing.** The planner wakes immediately when no open intent remains and running workers are below concurrency, with a 20s starvation cooldown. Claims yield to a started task that has ready intents and fewer running workers. Failover pools and task chains spill to a less loaded ready profile when in-flight count, recent latency, or `rate_per_minute` saturates the selected profile.
 - **Session transcript restyle.** The task session transcript, composer, and worker sidebar use a darker operations-workbench treatment. Thinking, assistant text, and tool calls stay readable without expanding every row. The worker sidebar groups Active, Open / Queued, Completed, and Exhausted / Stopped.
 
 ### Added
 
+- **Public RPC egress bypass.** Workers hit CONNECT 403 on public chain RPC hosts outside task scope. `public_rpc` runs read-only JSON-RPC on fixed providers from the panel (like `recon_lookup`). Optional `ARTEX_SANDBOX_EGRESS_EXTRA_DOMAINS` merges comma-separated domain suffixes into every task worker egress allowlist for shell curls.
 - **Offense autouse.** Task start catalogs JS/OpenAPI/traffic routes, caches NXDOMAIN and Cloudflare 1016 hosts, seeds auth roles, and synthesizes chain/schema context. Planner, worker, and main-agent prompts require `route_catalog`, `dead_host`, `auth_matrix`, `credential_matrix`, `chain_plan`, and `surface_schema`. Workers and the planner also receive dead-host, route-catalog, and auth-matrix situation blocks. The tab keeps egress secrets and shows catalog, dead-host, auth-matrix, and OOB results.
 - **Finding promotion gate.** Confirming a finding requires bound HTTP evidence and independent verification. OOB callbacks carry intent correlation, and engagement-level endpoint/cookie/token hashes surface reuse on the finding page.
 - **Runner skills and wordlists.** `artex-runner` mounts `/app/skills` and `/usr/share/wordlists` read-only and rebinds them into workers when a host source is resolved.
@@ -19,6 +23,7 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- **Handoff P0–P2 tool and infra bugs.** `http_impersonate` egress CONNECT routing and headers schema; WebFetch scope proxy bypass, OSINT read-only host allowlist, and `.js` bundle fetches; `waf_probe` target-gate context; `waf_differential` blocked-vs-bypass classification; `get_finding_traffic` integer IDs and node-id resolution; discovery `wordlist_run` paths for image wordlists; `report_planning_wait` running-intent prerequisites; OTX passive DNS graceful skip; task LLM chains skip `pool_exclude` profiles; worker budget migration for legacy 40-turn/2400s rows; egress fast-fail for known typo/dead hosts.
 - **Thinking-only turns.** A turn with only thinking no longer ends the agent after one nudge. Stop hooks can continue consecutive idle turns up to the empty-response retry cap. Planner, main, chat, and goals runs use the same continuation. A worker that finishes with no reply and nothing written back is marked exhausted (`idle_turn`) instead of done.
 - **Compactor resilience.** Each compaction call times out at 90s by default (`ARTEX_COMPACTION_CALL_SECONDS`). A failed or timed-out call retries on a healthy lower-latency pool profile. A failed block still aborts the digest swap so old coverage stays active.
 

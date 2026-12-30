@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -365,9 +366,40 @@ func (s *Server) getFindingTrafficBody(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, preview)
 }
 
+func (s *Server) resolveStandaloneFindingID(id int64) (int64, error) {
+	if id <= 0 {
+		return 0, fmt.Errorf("invalid finding id %d", id)
+	}
+	f, err := s.m.pg.GetFinding(id)
+	if err != nil {
+		return 0, err
+	}
+	if f != nil {
+		return f.ID, nil
+	}
+	var fid int64
+	err = s.m.pg.QueryRow(`SELECT id FROM findings WHERE node_id=$1 ORDER BY id DESC LIMIT 1`, id).Scan(&fid)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	return fid, nil
+}
+
 func (s *Server) toolGetFindingTraffic() actool.CoreTool {
-	return roTool("get_finding_traffic", "Read the real traffic evidence already bound to a finding; does not depend on the capture switch. finding_id is the standalone finding record ID returned by report_finding JSON (not the exploration node ID on the first line). First call without binding_id to get the list and its version; an empty list is normal — for non-HTTP findings such as TCP, or when nothing was captured, reports can still be written from text/command evidence and binding is not mandatory. When bindings exist, read the body in segments by binding_id, side (request/response), and offset. When writing the report, pass the version you read as evidence_version to update_finding_report, whose finding_id is still the exploration node ID.",
-		objSchema(map[string]any{"finding_id": strParam("standalone finding record ID"), "binding_id": strParam("binding ID from the list; omit to return the list"), "side": strParam("request or response, default response"), "offset": map[string]any{"type": "integer"}, "length": map[string]any{"type": "integer"}}, "finding_id"),
+	return roTool("get_finding_traffic", "Read the real traffic evidence already bound to a finding; does not depend on the capture switch. finding_id is the standalone finding record ID returned by report_finding JSON (not the exploration node ID on the first line). If you only have the exploration node ID, pass it anyway — the server resolves node_id to the standalone finding_id. First call without binding_id to get the list and its version; an empty list is normal — for non-HTTP findings such as TCP, or when nothing was captured, reports can still be written from text/command evidence and binding is not mandatory. When bindings exist, read the body in segments by binding_id, side (request/response), and offset. When writing the report, pass the version you read as evidence_version to update_finding_report, whose finding_id is still the exploration node ID.",
+		objSchema(map[string]any{
+			"finding_id": map[string]any{
+				"description": "standalone findings.id (preferred) or exploration finding node id — both are accepted",
+				"oneOf":       []any{map[string]any{"type": "integer"}, map[string]any{"type": "string"}},
+			},
+			"binding_id": strParam("binding ID from the list; omit to return the list"),
+			"side":       strParam("request or response, default response"),
+			"offset":     map[string]any{"type": "integer"},
+			"length":     map[string]any{"type": "integer"},
+		}, "finding_id"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				FindingID      json.RawMessage `json:"finding_id"`
@@ -378,7 +410,15 @@ func (s *Server) toolGetFindingTraffic() actool.CoreTool {
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			id, bid := parseProfileID(a.FindingID), parseProfileID(a.BindingID)
+			rawID := parseProfileID(a.FindingID)
+			id, err := s.resolveStandaloneFindingID(rawID)
+			if err != nil {
+				return actool.Errorf(err.Error()), nil
+			}
+			if id == 0 {
+				return actool.Errorf(fmt.Sprintf("%v: finding_id=%d (pass standalone finding_id from report_finding JSON, or the finding node id)", db.ErrFindingNotFound, rawID)), nil
+			}
+			bid := parseProfileID(a.BindingID)
 			if err := s.agentFindingTrafficAccess(ctx, id, false); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -394,7 +434,7 @@ func (s *Server) toolGetFindingTraffic() actool.CoreTool {
 			}
 			store := s.evidenceStore()
 			var result any
-			err := store.WithBinding(ctx, id, bid, func(b db.FindingTrafficBinding) error {
+			err = store.WithBinding(ctx, id, bid, func(b db.FindingTrafficBinding) error {
 				preview, err := readEvidencePreview(store, b.Snapshot, a.Side, a.Offset, a.Length)
 				if err != nil {
 					return err

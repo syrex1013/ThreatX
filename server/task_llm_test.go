@@ -918,3 +918,68 @@ func TestCompleteTaskLLMFailsOverOnProviderBlockNotice(t *testing.T) {
 		t.Fatalf("calls first=%d second=%d transitions=%d", first.calls, second.calls, transitions)
 	}
 }
+
+func TestLLMErrorInfoForNoHybridOnPartialModelContext(t *testing.T) {
+	s := &Server{}
+	primary := &llmAuditProfile{ID: 7, Name: "Sideren", Format: "openai", Model: "gpt-5"}
+	cause := agent.WithLLMErrorContext(
+		errors.New(`gemini: status 429: quota`),
+		agent.LLMErrorContext{Model: "gemini-3.5-flash-lite", Provider: "gemini"},
+	)
+	info := s.llmErrorInfoFor(cause, primary, nil)
+	if info == nil {
+		t.Fatal("expected structured info")
+	}
+	if info.ProfileName != "" || info.ProfileID != 0 {
+		t.Fatalf("reported mismatch: primary name on fallback model: %+v", info)
+	}
+	if info.Model != "gemini-3.5-flash-lite" {
+		t.Fatalf("model = %q", info.Model)
+	}
+}
+
+func TestLLMErrorInfoForNoHybridOnPartialProfileID(t *testing.T) {
+	s := &Server{}
+	primary := &llmAuditProfile{ID: 7, Name: "Sideren", Format: "openai", Model: "gpt-5"}
+	cause := agent.WithLLMErrorContext(
+		errors.New(`gemini: status 429: quota`),
+		agent.LLMErrorContext{ProfileID: 12},
+	)
+	info := s.llmErrorInfoFor(cause, primary, nil)
+	if info.ProfileName != "" || info.Model != "" {
+		t.Fatalf("different profile id must not pull primary model/name: %+v", info)
+	}
+	if info.ProfileID != 12 {
+		t.Fatalf("profile_id = %d", info.ProfileID)
+	}
+}
+
+func TestLLMErrorInfoForPreservesWrappedIdentity(t *testing.T) {
+	s := &Server{}
+	primary := &llmAuditProfile{ID: 7, Name: "Sideren", Format: "openai", Model: "gpt-5"}
+	fallback := &llmAuditProfile{ID: 12, Name: "Openscale", Format: "gemini", Model: "gemini-3.5-flash-lite"}
+	cause := agent.WithLLMErrorContext(
+		errors.New(`gemini: status 429: quota`),
+		agent.LLMErrorContext{ProfileID: 12, ProfileName: "Openscale", Provider: "gemini", Model: "gemini-3.5-flash-lite"},
+	)
+	info := s.llmErrorInfoFor(cause, primary, fallback)
+	if info == nil {
+		t.Fatal("expected structured info")
+	}
+	if info.ProfileName != "Openscale" || info.Model != "gemini-3.5-flash-lite" {
+		t.Fatalf("must keep wrapped failure identity: %+v", info)
+	}
+}
+
+func TestLLMErrorInfoForFillsUnknownIdentityFromPrevious(t *testing.T) {
+	s := &Server{}
+	previous := &llmAuditProfile{ID: 7, Name: "Sideren", Format: "openai", Model: "gpt-5"}
+	next := &llmAuditProfile{ID: 12, Name: "Openscale", Format: "gemini", Model: "gemini-3.5-flash-lite"}
+	info := s.llmErrorInfoFor(errors.New(`openai: status 429: rate limit`), previous, next)
+	if info == nil {
+		t.Fatal("expected structured info")
+	}
+	if info.ProfileName != "Sideren" || info.Model != "gpt-5" || info.FailoverTo != "Openscale" {
+		t.Fatalf("transition fallback: %+v", info)
+	}
+}

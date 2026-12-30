@@ -126,16 +126,21 @@ func objectProperty(parent map[string]any, key string) map[string]any {
 }
 
 func (s *Server) agentFindingTrafficAccess(ctx context.Context, id int64, write bool) error {
-	if id <= 0 {
-		return errors.New("finding_id must be the standalone finding record ID, not an exploration node ID")
+	fid, err := s.resolveStandaloneFindingID(id)
+	if err != nil {
+		return err
 	}
-	f, err := s.m.pg.GetFinding(id)
+	if fid == 0 {
+		return fmt.Errorf("%w: finding_id=%d. Evidence tools use the standalone finding record ID; read it from the finding_id field of list_task_findings / get_task_node_detail (exploration node id is also accepted)", db.ErrFindingNotFound, id)
+	}
+	f, err := s.m.pg.GetFinding(fid)
 	if err != nil {
 		return err
 	}
 	if f == nil {
-		return fmt.Errorf("%w: finding_id=%d. Evidence tools use the standalone finding record ID; read it from the finding_id field of list_task_findings / get_task_node_detail; do not pass id / finding_node_id", db.ErrFindingNotFound, id)
+		return fmt.Errorf("%w: finding_id=%d", db.ErrFindingNotFound, fid)
 	}
+	id = fid
 	if ri := agent.RunInfoFrom(ctx); ri.TaskID > 0 {
 		task := s.m.ResolveTask(strconv.FormatInt(ri.TaskID, 10))
 		if task == nil {
