@@ -43,7 +43,36 @@ func TestPollLoopDetector(t *testing.T) {
 			},
 		},
 		{
-			name: "changing_response_body_resets_streak",
+			name: "identical_bash_calls_back_to_back_without_sleep_trigger_on_fifth",
+			steps: []struct {
+				id, tool, input, output string
+				isError, want           bool
+			}{
+				// Real-world degenerate loop: the model re-issues the same curl once a
+				// second against a failing egress proxy (masked exit 0, identical error
+				// output) with no sleep at all.
+				{id: "1", tool: "Bash", input: `{"command":"curl -sS -m 15 -o /tmp/g1.txt 'https://api.orderly.org/v1/public/info'; echo"}`, output: "STATUS 000\ncurl: (56) CONNECT tunnel failed, response 403\n"},
+				{id: "2", tool: "Bash", input: `{"command":"curl -sS -m 15 -o /tmp/g1.txt 'https://api.orderly.org/v1/public/info'; echo"}`, output: "STATUS 000\ncurl: (56) CONNECT tunnel failed, response 403\n"},
+				{id: "3", tool: "Bash", input: `{"command":"curl -sS -m 15 -o /tmp/g1.txt 'https://api.orderly.org/v1/public/info'; echo"}`, output: "STATUS 000\ncurl: (56) CONNECT tunnel failed, response 403\n"},
+				{id: "4", tool: "Bash", input: `{"command":"curl -sS -m 15 -o /tmp/g1.txt 'https://api.orderly.org/v1/public/info'; echo"}`, output: "STATUS 000\ncurl: (56) CONNECT tunnel failed, response 403\n"},
+				{id: "5", tool: "Bash", input: `{"command":"curl -sS -m 15 -o /tmp/g1.txt 'https://api.orderly.org/v1/public/info'; echo"}`, output: "STATUS 000\ncurl: (56) CONNECT tunnel failed, response 403\n", want: true},
+			},
+		},
+		{
+			name: "identical_calls_under_threshold_without_sleep_do_not_trigger",
+			steps: []struct {
+				id, tool, input, output string
+				isError, want           bool
+			}{
+				// A legitimate short repeat (e.g. re-running a command after an edit)
+				// must stay well under the no-sleep threshold.
+				{id: "1", tool: "Bash", input: `{"command":"cat /app/src/x.txt"}`, output: "content"},
+				{id: "2", tool: "Bash", input: `{"command":"cat /app/src/x.txt"}`, output: "content"},
+				{id: "3", tool: "Bash", input: `{"command":"cat /app/src/x.txt"}`, output: "content", want: false},
+			},
+		},
+		{
+			name: "changed_response_body_resets_streak",
 			steps: []struct {
 				id, tool, input, output string
 				isError, want           bool

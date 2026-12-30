@@ -10,10 +10,20 @@ import (
 )
 
 // ErrPollLoopDetected is returned when a worker repeats identical read-only
-// polls interleaved with sleep/Sleep instead of escalating via ask_operator.
-var ErrPollLoopDetected = errors.New("polling loop detected: repeated identical read-only polls with sleep; stop polling and use ask_operator to request a fresh instance")
+// polls — either interleaved with sleep/Sleep, or issued back-to-back with no
+// pause at all. Both shapes mean the model is not acting on the (identical)
+// response and is degenerately re-issuing the same call, which floods the
+// transcript; stop and escalate via ask_operator instead.
+var ErrPollLoopDetected = errors.New("polling loop detected: repeated identical read-only calls with identical output; stop and use ask_operator to request a fresh instance or change approach")
 
 const pollLoopRepeatThreshold = 3
+
+// pollLoopRepeatThresholdNoSleep covers the fast degenerate loop: identical
+// calls issued back-to-back with no sleep between them (observed at roughly
+// one call per second against a failing egress endpoint). Higher than the
+// sleep-gated threshold so that a legitimate short repeat (e.g. re-running a
+// command once after a failed edit) is not misread as a loop.
+const pollLoopRepeatThresholdNoSleep = 5
 
 var (
 	bashSleepRe      = regexp.MustCompile(`(?i)(?:^|[;&|\s])sleep\s+[0-9]+`)
@@ -79,6 +89,10 @@ func (d *pollLoopDetector) onToolUse(toolUseID, toolName, inputJSON string) {
 	d.reset()
 }
 
+// onToolResult returns true when the finished call is the last of a degenerate
+// streak: identical call signatures returning identical output. The streak
+// count covers both the sleep-gated pattern (call, sleep, call, ...) and the
+// fast back-to-back pattern with no sleeps at all.
 func (d *pollLoopDetector) onToolResult(toolUseID, output string, isError bool) bool {
 	if d == nil {
 		return false
@@ -92,14 +106,13 @@ func (d *pollLoopDetector) onToolResult(toolUseID, output string, isError bool) 
 	h := sha256.Sum256([]byte(normOut))
 	respHash := hex.EncodeToString(h[:])
 	if sig == d.lastSig && respHash == d.lastRespHash {
+		d.repeats++
+		threshold := pollLoopRepeatThresholdNoSleep
 		if d.sawSleep {
-			d.repeats++
+			threshold = pollLoopRepeatThreshold
 			d.sawSleep = false
-			if d.repeats >= pollLoopRepeatThreshold {
-				return true
-			}
 		}
-		return false
+		return d.repeats >= threshold
 	}
 	d.lastSig = sig
 	d.lastRespHash = respHash
