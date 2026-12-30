@@ -7,6 +7,11 @@ import (
 	"strconv"
 )
 
+func (s *Server) registerNotificationRoutes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/notifications", s.listNotifications)
+	mux.HandleFunc("POST /api/notifications/read", s.markNotificationsRead)
+}
+
 type notificationDTO struct {
 	ID        string `json:"id"`
 	Kind      string `json:"kind"`
