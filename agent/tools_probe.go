@@ -9,11 +9,11 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/probe"
-	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/egress"
+	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/probe"
+	"github.com/syrex1013/ThreatX/sandbox"
 )
 
 // probeHTTPClient builds the scope-gated HTTP client every probe tool uses.
@@ -218,7 +218,7 @@ func (t *ToolSet) wafDifferential() actool.CoreTool {
 
 func (t *ToolSet) wafProbe() actool.CoreTool {
 	return writeTool("waf_probe",
-		"Send one bounded benign request to a URL and fingerprint the WAF/deception product from its response headers, body and status (Cloudflare, AWS WAF, Akamai, Imperva, ModSecurity/CRS, SafeLine, Alibaba Cloud WAF; Cowrie/ArtexPot honeypot markers).",
+		"Send one bounded benign request to a URL and fingerprint the WAF/deception product from its response headers, body and status (Cloudflare, AWS WAF, Akamai, Imperva, ModSecurity/CRS, SafeLine, Alibaba Cloud WAF; Cowrie/ThreatXPot honeypot markers).",
 		obj(map[string]any{
 			"url": str("URL in task scope"),
 		}, "url"),

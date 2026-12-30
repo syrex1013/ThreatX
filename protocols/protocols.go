@@ -126,16 +126,16 @@ func sanitizeBanner(b []byte) string {
 }
 
 func mqttConnect() []byte {
-	// MQTT 3.1.1 CONNECT with clean session, 10s keepalive, client id "artex".
-	clientID := []byte("artex")
+	// MQTT 3.1.1 CONNECT with clean session, 10s keepalive, client id "threatx".
+	clientID := []byte("threatx")
 	payload := []byte{0, 4, 'M', 'Q', 'T', 'T', 4, 2, 0, 10, 0, byte(len(clientID))}
 	payload = append(payload, clientID...)
 	return append([]byte{0x10, byte(len(payload))}, payload...)
 }
 
 func kafkaMetadata() []byte {
-	// ApiVersions request v0 with client id "artex".
-	client := []byte("artex")
+	// ApiVersions request v0 with client id "threatx".
+	client := []byte("threatx")
 	var b []byte
 	b = append(b, 0, 0, 0, 0) // size placeholder
 	b = binary.BigEndian.AppendUint16(b, 18)

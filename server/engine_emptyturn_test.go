@@ -5,10 +5,10 @@ import (
 	"iter"
 	"testing"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/llmrec"
 )
 
 // stopReasonProvider ends a streamed call with the given stop reason and no

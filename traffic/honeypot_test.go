@@ -28,9 +28,9 @@ func TestClassifyHoneypotBannersAndMarkers(t *testing.T) {
 			minConf: "medium",
 		},
 		{
-			name:    "artexpot marker",
-			obs:     HoneypotObservation{Headers: map[string]string{"Server": "ArtexPot"}, Body: "welcome"},
-			vendor:  "artexpot",
+			name:    "threatxpot marker",
+			obs:     HoneypotObservation{Headers: map[string]string{"Server": "ThreatXPot"}, Body: "welcome"},
+			vendor:  "threatxpot",
 			minConf: "high",
 		},
 		{

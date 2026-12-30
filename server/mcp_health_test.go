@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // The health columns must reflect the outcome of every connect attempt and

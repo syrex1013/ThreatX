@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/report"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/report"
 )
 
 const (

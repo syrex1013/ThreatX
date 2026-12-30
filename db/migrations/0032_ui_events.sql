@@ -1,6 +1,6 @@
 CREATE OR REPLACE FUNCTION notify_ui_changes() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM pg_notify('artex_ui_changes', TG_ARGV[0]);
+    PERFORM pg_notify('threatx_ui_changes', TG_ARGV[0]);
     RETURN NULL;
 END;
 $$;

@@ -17,12 +17,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/guard"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/probe"
-	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/guard"
+	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/probe"
+	"github.com/syrex1013/ThreatX/sandbox"
 )
 
 // Credential-reuse matrix: tries the task's recorded test accounts against

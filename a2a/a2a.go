@@ -174,7 +174,7 @@ type Task struct {
 // TaskView is the server-side render input: a task plus display text.
 type TaskView struct {
 	ID        string
-	ArtexID   string // underlying artex task id (metadata only)
+	ThreatXID string // underlying threatx task id (metadata only)
 	ContextID string
 	Prompt    string // original user text (history)
 	State     string // canonical kebab state
@@ -272,7 +272,7 @@ func RenderTask(v TaskView, version string) map[string]any {
 		"id":        v.ID,
 		"contextId": v.ContextID,
 		"status":    status,
-		"metadata":  map[string]any{"artex_task": v.ArtexID},
+		"metadata":  map[string]any{"threatx_task": v.ThreatXID},
 	}
 	if v.Prompt != "" {
 		task["history"] = []any{RenderMessage(Message{

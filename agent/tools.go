@@ -13,11 +13,11 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/intercept"
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/egress"
+	"github.com/syrex1013/ThreatX/intercept"
 )
 
 // compactIntents distills intents to {id, summary, state, asset_ids, parents,
@@ -2064,6 +2064,18 @@ func (t *ToolSet) goalMet() actool.CoreTool {
 		})
 }
 
+// speculativeFindingMarker returns the speculation phrase found in a finding
+// summary, or "" when the wording claims an observed result.
+func speculativeFindingMarker(summary string) string {
+	s := strings.ToLower(summary)
+	for _, marker := range []string{"likely", "probably", "possibly", "presumed", "assumed", "suspected", "based on pattern", "pattern analysis"} {
+		if strings.Contains(s, marker) {
+			return marker
+		}
+	}
+	return ""
+}
+
 // --- worker write tools ---
 
 func (t *ToolSet) addFinding() actool.CoreTool {
@@ -2123,6 +2135,15 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				refs = degraded
 			} else {
 				return actool.Errorf(err.Error()), nil
+			}
+		}
+		// A finding whose summary only guesses ("likely present ... based on the
+		// subdomain pattern") with no bound traffic is an inference, not a
+		// confirmed finding. Refuse it so the model either confirms it with
+		// observed output/traffic or records a fact instead.
+		if len(refs) == 0 {
+			if marker := speculativeFindingMarker(a.Summary); marker != "" {
+				return actool.Errorf(fmt.Sprintf("report_finding refused: the summary frames this as speculation (%q) and no traffic_ref is bound. Confirm it with observed output (command/log/response) and bind the supporting traffic_ref, or drop the speculative wording; if it stays an inference, record it with record_fact.", marker)), nil
 			}
 		}
 		input := db.RecordFindingInput{TaskID: t.taskID, ExplorationID: t.ts.ID(), IntentID: pid(a.IntentID), VulnClass: a.VulnClass, Name: a.Name, Severity: a.Severity, Summary: a.Summary, Evidence: a.Evidence, Worker: t.worker, AssetIDs: pidList(a.AssetIDs), Counterevidence: a.Counterevidence, ConfidenceRationale: a.ConfidenceRationale}
@@ -3191,7 +3212,7 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 
 // leaseStatus reports the live per-host mutation leases held within this task
 // (holder intent, acquired time, age, last heartbeat, and staleness against
-// ARTEX_STATEFUL_LEASE_TTL_S). Read-only; shared by planner and workers.
+// THREATX_STATEFUL_LEASE_TTL_S). Read-only; shared by planner and workers.
 func (t *ToolSet) leaseStatus() actool.CoreTool {
 	return readTool("lease_status",
 		"Inspect live per-host mutation leases for stateful targets in this task. Shows, per host, the holder intent id, acquired_at, age_seconds, last_heartbeat, last_heartbeat_age_seconds, ttl_seconds, and stale status. Read-only: if another intent holds the lease on a host you need to mutate, do read-only work, wait for it to finish, or ask the planner to kill_work the holder if stale.",
@@ -3238,7 +3259,7 @@ func (t *ToolSet) leaseStatus() actool.CoreTool {
 // instead of burning turns or sleeping in Bash.
 func (t *ToolSet) waitForLease() actool.CoreTool {
 	return readTool("wait_for_lease",
-		"Wait server-side (without Bash sleep) for a host's per-task mutation lease to become free, be released, or become stale per ARTEX_STATEFUL_LEASE_TTL_S. Default max_wait_s=120, cap 300. When a worker calls this, it acquires the lease immediately upon availability.",
+		"Wait server-side (without Bash sleep) for a host's per-task mutation lease to become free, be released, or become stale per THREATX_STATEFUL_LEASE_TTL_S. Default max_wait_s=120, cap 300. When a worker calls this, it acquires the lease immediately upon availability.",
 		obj(map[string]any{
 			"host":       str("target hostname whose mutation lease to wait for"),
 			"max_wait_s": intp("maximum seconds to wait (default 120, max 300)"),

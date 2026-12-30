@@ -9,8 +9,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // Scheduler drives P3 triggers: on each tick it fires due interval triggers and

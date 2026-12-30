@@ -11,18 +11,18 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/audit"
-	"github.com/Autumn-27/artex/c2"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/ingest"
-	"github.com/Autumn-27/artex/mobile/apk"
-	"github.com/Autumn-27/artex/mobile/wechat"
-	"github.com/Autumn-27/artex/protocols"
-	"github.com/Autumn-27/artex/recording"
-	"github.com/Autumn-27/artex/surfaces"
-	"github.com/Autumn-27/artex/vulndb"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/audit"
+	"github.com/syrex1013/ThreatX/c2"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/egress"
+	"github.com/syrex1013/ThreatX/ingest"
+	"github.com/syrex1013/ThreatX/mobile/apk"
+	"github.com/syrex1013/ThreatX/mobile/wechat"
+	"github.com/syrex1013/ThreatX/protocols"
+	"github.com/syrex1013/ThreatX/recording"
+	"github.com/syrex1013/ThreatX/surfaces"
+	"github.com/syrex1013/ThreatX/vulndb"
 )
 
 var (
@@ -188,7 +188,7 @@ func (t *ToolSet) postexTool() actool.CoreTool {
 			defer cancel()
 			cmd := exec.CommandContext(cctx, argv[0], argv[1:]...)
 			if a.Password != "" {
-				cmd.Env = append(os.Environ(), "ARTEX_POSTEX_PASSWORD="+a.Password)
+				cmd.Env = append(os.Environ(), "THREATX_POSTEX_PASSWORD="+a.Password)
 			}
 			out, err := cmd.CombinedOutput()
 			text := string(out)
@@ -553,7 +553,7 @@ func (t *ToolSet) sastAuditTool() actool.CoreTool {
 				}
 				return jsonResult(findings)
 			case "scan_repo":
-				dest := filepath.Join(os.TempDir(), "artex-audit-"+strconvNow())
+				dest := filepath.Join(os.TempDir(), "threatx-audit-"+strconvNow())
 				sha, err := audit.PullRepo(ctx, a.RepoURL, dest)
 				if err != nil {
 					return actool.Errorf(err.Error()), nil
@@ -603,7 +603,7 @@ func (t *ToolSet) retestRecordTool() actool.CoreTool {
 			if err := json.Unmarshal(a.Commands, &cmds); err != nil {
 				return actool.Errorf("commands: " + err.Error()), nil
 			}
-			outDir := filepath.Join(os.TempDir(), "artex-recordings")
+			outDir := filepath.Join(os.TempDir(), "threatx-recordings")
 			if strings.TrimSpace(t.workBase) != "" {
 				outDir = filepath.Join(t.workBase, "recordings")
 			}
@@ -615,7 +615,7 @@ func (t *ToolSet) retestRecordTool() actool.CoreTool {
 				// fall back to temp dir when workBase is unwritable
 				res, err = recording.Run(ctx, recording.Job{
 					FindingID: a.FindingID, RetestID: a.RetestID, Commands: cmds, Encode: a.Encode,
-					OutDir: filepath.Join(os.TempDir(), "artex-recordings"),
+					OutDir: filepath.Join(os.TempDir(), "threatx-recordings"),
 				})
 				if err != nil {
 					return actool.Errorf(err.Error()), nil

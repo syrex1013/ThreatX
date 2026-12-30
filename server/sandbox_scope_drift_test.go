@@ -14,10 +14,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/sandbox"
 )
 
 // TestSandboxScopeDriftBlockedAcrossProxyWebFetchAndBrowser verifies that
@@ -28,9 +28,9 @@ import (
 // companies (TaskCreateOptions.CompanyIDs) grant egress, with strict domain
 // suffix matching and deny-by-default when no approved scope exists.
 func TestSandboxScopeDriftBlockedAcrossProxyWebFetchAndBrowser(t *testing.T) {
-	dsn := strings.TrimSpace(os.Getenv("ARTEX_PG_DSN"))
+	dsn := strings.TrimSpace(os.Getenv("THREATX_PG_DSN"))
 	if dsn == "" {
-		t.Skip("ARTEX_PG_DSN not set")
+		t.Skip("THREATX_PG_DSN not set")
 	}
 	pg, err := db.Open(dsn)
 	if err != nil {

@@ -22,7 +22,7 @@ test("HTTPS marks the session cookie Secure while local HTTP remains usable", ()
       localStorage: { setItem: (k, v) => storage.set(k, v) },
     });
     exports.auth.setToken("synthetic-session");
-    assert.equal(storage.get("artex_token"), "synthetic-session");
+    assert.equal(storage.get("threatx_token"), "synthetic-session");
     assert.equal(document.cookie.includes("; Secure"), protocol === "https:");
     assert.ok(document.cookie.includes("SameSite=Lax"));
   }
@@ -40,8 +40,8 @@ test("the route-guard cookie is a marker and never carries the session token", (
     localStorage: { setItem: (k, v) => storage.set(k, v) },
   });
   exports.auth.setToken("synthetic.session.token");
-  assert.equal(storage.get("artex_token"), "synthetic.session.token");
-  assert.ok(document.cookie.startsWith("artex_token=1;"), document.cookie);
+  assert.equal(storage.get("threatx_token"), "synthetic.session.token");
+  assert.ok(document.cookie.startsWith("threatx_token=1;"), document.cookie);
   assert.ok(!document.cookie.includes("synthetic"), document.cookie);
 });
 
@@ -52,7 +52,7 @@ function jwtPayload(obj) {
 }
 
 test("expired JWT is cleared and getToken returns null", () => {
-  const storage = new Map([["artex_token", jwtPayload({ sub: "administrator", exp: 1 })]]);
+  const storage = new Map([["threatx_token", jwtPayload({ sub: "administrator", exp: 1 })]]);
   const exports = {};
   vm.runInNewContext(output, {
     exports,
@@ -66,5 +66,5 @@ test("expired JWT is cleared and getToken returns null", () => {
     },
   });
   assert.equal(exports.auth.getToken(), null);
-  assert.equal(storage.has("artex_token"), false);
+  assert.equal(storage.has("threatx_token"), false);
 });

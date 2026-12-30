@@ -281,13 +281,13 @@ func AuditIOSPlist(plistXML []byte) IOSAuditResult {
 		}
 	}
 	if res.ArbitraryLoads {
-		res.Findings = append(res.Findings, "NSAllowsArbitraryLoads=true (ATS disabled globally; cleartext HTTP allowed)")
+		res.Findings = append(res.Findings, "NSAllowsArbitraryLoads=true (ATS disabled globally; clethreatxt HTTP allowed)")
 	}
 	for _, s := range res.URLSchemes {
 		res.Findings = append(res.Findings, "custom URL scheme registered: "+s+" — test deep-link parameter injection and auth state reuse")
 	}
 	if res.LocalNetworking {
-		res.Findings = append(res.Findings, "NSAllowsLocalNetworking=true (local-network cleartext permitted)")
+		res.Findings = append(res.Findings, "NSAllowsLocalNetworking=true (local-network clethreatxt permitted)")
 	}
 	return res
 }

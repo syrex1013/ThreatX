@@ -10,9 +10,9 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Autumn-27/artex/a2a"
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/a2a"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // fakeA2ABackend is an in-memory a2aBackend: tasks start working and flip to
@@ -41,9 +41,9 @@ func (f *fakeA2ABackend) create(ctx context.Context, prompt, contextID string) (
 	if contextID == "" {
 		contextID = id
 	}
-	rec := &db.A2ATaskRecord{A2AID: id, ArtexTaskID: fmt.Sprintf("%d", 100+f.seq), ContextID: contextID, Prompt: prompt}
+	rec := &db.A2ATaskRecord{A2AID: id, ThreatXTaskID: fmt.Sprintf("%d", 100+f.seq), ContextID: contextID, Prompt: prompt}
 	f.recs[id] = rec
-	f.views[id] = a2a.TaskView{ID: id, ArtexID: rec.ArtexTaskID, ContextID: contextID, Prompt: prompt, State: a2a.StateWorking}
+	f.views[id] = a2a.TaskView{ID: id, ThreatXID: rec.ThreatXTaskID, ContextID: contextID, Prompt: prompt, State: a2a.StateWorking}
 	return rec, nil
 }
 
@@ -212,8 +212,8 @@ func TestA2AClientServerRoundTrip(t *testing.T) {
 	if res.State != a2a.StateCompleted || !strings.Contains(res.Summary, "delegated work") {
 		t.Fatalf("hook result = %+v", res)
 	}
-	if res.ArtexTaskID == "" {
-		t.Fatalf("hook result missing artex id: %+v", res)
+	if res.ThreatXTaskID == "" {
+		t.Fatalf("hook result missing threatx id: %+v", res)
 	}
 }
 
@@ -221,7 +221,7 @@ func TestA2AClientServerRoundTrip(t *testing.T) {
 // metadata endpoint is refused before a connection is attempted, so a
 // prompt-injected a2a_send cannot exfiltrate instance credentials.
 func TestA2ASendHookRefusesMetadataAddress(t *testing.T) {
-	t.Setenv("ARTEX_A2A_ALLOW_LOCAL", "")
+	t.Setenv("THREATX_A2A_ALLOW_LOCAL", "")
 	s := &Server{}
 	_, err := s.a2aSendHook(context.Background(), agent.A2ASendInput{
 		URL:     "http://169.254.169.254/latest/meta-data/",

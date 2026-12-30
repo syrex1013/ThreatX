@@ -1,4 +1,4 @@
-# ARTEX sandbox compatibility overlay.
+# THREATX sandbox compatibility overlay.
 #
 # Since 0.7.1 the runner, worker and egress proxy are part of
 # docker-compose.yml and docker-compose.ghcr.yml, so a plain
@@ -7,31 +7,31 @@
 # it is no longer required.
 #
 # Security boundary:
-# - artex (panel): holds DB credentials, keys, LLM keys; never mounts docker.sock;
-#   routes every agent execution to artex-runner over internal runner-net.
-# - artex-runner: ONLY service mounting /var/run/docker.sock; listens on :8789 on
-#   runner-net only; requires Authorization: Bearer $ARTEX_RUNNER_TOKEN.
-# - artex-worker / artex-egress-proxy: built via compose, instantiated per task by
-#   artex-runner on an isolated internal: true network artex-task-<id>.
+# - threatx (panel): holds DB credentials, keys, LLM keys; never mounts docker.sock;
+#   routes every agent execution to threatx-runner over internal runner-net.
+# - threatx-runner: ONLY service mounting /var/run/docker.sock; listens on :8789 on
+#   runner-net only; requires Authorization: Bearer $THREATX_RUNNER_TOKEN.
+# - threatx-worker / threatx-egress-proxy: built via compose, instantiated per task by
+#   threatx-runner on an isolated internal: true network threatx-task-<id>.
 services:
-  artex:
+  threatx:
     networks:
       - default
       - runner-net
     depends_on:
-      artex-runner:
+      threatx-runner:
         condition: service_healthy
     environment:
-      ARTEX_SANDBOX: ${ARTEX_SANDBOX:-required}
-      ARTEX_RUNNER_URL: ${ARTEX_RUNNER_URL:-http://artex-runner:8789}
-      ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
-      ARTEX_AGENT_SCOPE_AUTO_APPROVE: ${ARTEX_AGENT_SCOPE_AUTO_APPROVE:-}
+      THREATX_SANDBOX: ${THREATX_SANDBOX:-required}
+      THREATX_RUNNER_URL: ${THREATX_RUNNER_URL:-http://threatx-runner:8789}
+      THREATX_RUNNER_TOKEN: ${THREATX_RUNNER_TOKEN:?Please set THREATX_RUNNER_TOKEN in .env}
+      THREATX_AGENT_SCOPE_AUTO_APPROVE: ${THREATX_AGENT_SCOPE_AUTO_APPROVE:-}
 
-  artex-runner:
+  threatx-runner:
     build:
       context: .
       dockerfile: Dockerfile.runner
-    image: artex-runner:local
+    image: threatx-runner:local
     networks:
       - runner-net
     volumes:
@@ -39,39 +39,39 @@ services:
       - ./data/tasks:/app/data/tasks
       - ./data/egress-audit:/app/data/egress-audit
     environment:
-      ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
-      ARTEX_WORKER_IMAGE: ${ARTEX_WORKER_IMAGE:-artex-worker:local}
-      ARTEX_EGRESS_PROXY_IMAGE: ${ARTEX_EGRESS_PROXY_IMAGE:-artex-egress-proxy:local}
-      ARTEX_WORKSPACE_ROOT: /app/data/tasks
-      ARTEX_HOST_WORKSPACE_ROOT: ${ARTEX_HOST_WORKSPACE_ROOT:-./data/tasks}
-      ARTEX_AUDIT_ROOT: /app/data/egress-audit
-      ARTEX_HOST_AUDIT_ROOT: ${ARTEX_HOST_AUDIT_ROOT:-./data/egress-audit}
-      ARTEX_TASK_NET_PREFIX: ${ARTEX_TASK_NET_PREFIX:-artex-task-}
-      ARTEX_EGRESS_NET: ${ARTEX_EGRESS_NET:-egress-net}
+      THREATX_RUNNER_TOKEN: ${THREATX_RUNNER_TOKEN:?Please set THREATX_RUNNER_TOKEN in .env}
+      THREATX_WORKER_IMAGE: ${THREATX_WORKER_IMAGE:-threatx-worker:local}
+      THREATX_EGRESS_PROXY_IMAGE: ${THREATX_EGRESS_PROXY_IMAGE:-threatx-egress-proxy:local}
+      THREATX_WORKSPACE_ROOT: /app/data/tasks
+      THREATX_HOST_WORKSPACE_ROOT: ${THREATX_HOST_WORKSPACE_ROOT:-./data/tasks}
+      THREATX_AUDIT_ROOT: /app/data/egress-audit
+      THREATX_HOST_AUDIT_ROOT: ${THREATX_HOST_AUDIT_ROOT:-./data/egress-audit}
+      THREATX_TASK_NET_PREFIX: ${THREATX_TASK_NET_PREFIX:-threatx-task-}
+      THREATX_EGRESS_NET: ${THREATX_EGRESS_NET:-egress-net}
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$ARTEX_RUNNER_TOKEN\" http://127.0.0.1:8789/v1/health"]
+      test: ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$THREATX_RUNNER_TOKEN\" http://127.0.0.1:8789/v1/health"]
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
 
-  artex-worker:
+  threatx-worker:
     build:
       context: .
       dockerfile: Dockerfile.worker
-    image: artex-worker:local
+    image: threatx-worker:local
     profiles: ["build-only"]
 
-  artex-egress-proxy:
+  threatx-egress-proxy:
     build:
       context: .
       dockerfile: Dockerfile.egress-proxy
-    image: artex-egress-proxy:local
+    image: threatx-egress-proxy:local
     profiles: ["build-only"]
 
 networks:
   runner-net:
     internal: true
   egress-net:
-    name: ${ARTEX_EGRESS_NET:-egress-net}
+    name: ${THREATX_EGRESS_NET:-egress-net}
     driver: bridge

@@ -1,4 +1,4 @@
-export const DASHBOARD_LAYOUT_STORAGE_KEY = "artex_dashboard_panel_layout";
+export const DASHBOARD_LAYOUT_STORAGE_KEY = "threatx_dashboard_panel_layout";
 export const DASHBOARD_PANEL_IDS = [
   "operational-metrics",
   "tasks",

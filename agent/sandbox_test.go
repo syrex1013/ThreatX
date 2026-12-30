@@ -12,11 +12,11 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/sandbox"
 )
 
-// TestSandboxWebFetchBlocksNonScopeIP verifies that in ARTEX_SANDBOX=required
+// TestSandboxWebFetchBlocksNonScopeIP verifies that in THREATX_SANDBOX=required
 // mode WebFetch blocks requests to non-scope IPs (IMDS, arbitrary public IP,
 // and un-scoped loopback servers) while allowing explicitly scoped targets.
 func TestSandboxWebFetchBlocksNonScopeIP(t *testing.T) {
@@ -116,7 +116,7 @@ func TestRewriteSandboxCAEnv(t *testing.T) {
 			t.Errorf("%s = %q, want %q (all: %v)", k, got[k], v, got)
 		}
 	}
-	copied, err := os.ReadFile(filepath.Join(taskDir, ".artex", "ca-bundle.pem"))
+	copied, err := os.ReadFile(filepath.Join(taskDir, ".threatx", "ca-bundle.pem"))
 	wantBundle := append(append(bytes.Clone(sysBundle), '\n'), pem...)
 	if err != nil || !bytes.Equal(copied, wantBundle) {
 		t.Fatalf("copied CA bundle = %q err=%v, want system roots + MITM cert %q", copied, err, wantBundle)

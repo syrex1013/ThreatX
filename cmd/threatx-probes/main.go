@@ -1,4 +1,4 @@
-// Command artex-probes exposes the raw-wire desync, WAF differential and
+// Command threatx-probes exposes the raw-wire desync, WAF differential and
 // synchronized race primitives as a standalone compiled tool.
 package main
 
@@ -12,12 +12,12 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/probe"
+	"github.com/syrex1013/ThreatX/probe"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: artex-probes <desync_probe|waf_differential|race> -url URL [flags]")
+		fmt.Fprintln(os.Stderr, "usage: threatx-probes <desync_probe|waf_differential|race> -url URL [flags]")
 		os.Exit(2)
 	}
 	cmd := os.Args[1]
@@ -61,6 +61,6 @@ func main() {
 }
 
 func fail(err error) {
-	fmt.Fprintln(os.Stderr, "artex-probes:", err)
+	fmt.Fprintln(os.Stderr, "threatx-probes:", err)
 	os.Exit(1)
 }

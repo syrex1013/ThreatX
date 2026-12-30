@@ -289,8 +289,8 @@ function batchFailureMessage(action: TaskControlAction, error: string): string {
 type TaskSortField = "id" | "created" | "duration" | "status";
 
 const TASK_SORT_FIELDS: readonly TaskSortField[] = ["id", "created", "duration", "status"];
-const TASK_SORT_PREFERENCE_KEY = "artex_task_list_sort";
-const TASK_FILTER_PREFERENCE_KEY = "artex_task_list_filters";
+const TASK_SORT_PREFERENCE_KEY = "threatx_task_list_sort";
+const TASK_FILTER_PREFERENCE_KEY = "threatx_task_list_filters";
 
 const TASK_STATUS_RANK = new Map(STATUS_OPTIONS.map((option, index) => [option.value, index]));
 

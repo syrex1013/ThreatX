@@ -41,20 +41,20 @@ COPY --parents build.sh **/*.go agent/cl100k_base.tiktoken audit/rules/*.yaml db
     knowledge/data/*.json vulndb/data/*.json ./
 # Reuse the frontend built above; build.sh skips its own frontend step.
 COPY --from=web /src/web/out ./server/webui/dist
-ARG ARTEX_VERSION=dev
-ARG ARTEX_REVISION=
+ARG THREATX_VERSION=dev
+ARG THREATX_REVISION=
 ARG TARGETOS
 ARG TARGETARCH
-# Same flags as the release binaries job (ARTEX_COMPRESS=0, -trimpath,
+# Same flags as the release binaries job (THREATX_COMPRESS=0, -trimpath,
 # -X main.version), driven through build.sh so there is one build path.
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
-    ARTEX_SKIP_FRONTEND=1 \
-    ARTEX_SKIP_NPM_CI=1 \
-    ARTEX_COMPRESS=0 \
-    ARTEX_OUTPUT=/out/artex \
-    ARTEX_BUILD_VERSION="${ARTEX_VERSION}" \
-    ARTEX_REVISION="${ARTEX_REVISION}" \
+    THREATX_SKIP_FRONTEND=1 \
+    THREATX_SKIP_NPM_CI=1 \
+    THREATX_COMPRESS=0 \
+    THREATX_OUTPUT=/out/threatx \
+    THREATX_BUILD_VERSION="${THREATX_VERSION}" \
+    THREATX_REVISION="${THREATX_REVISION}" \
     bash ./build.sh --target "${TARGETOS:-linux}/${TARGETARCH:-amd64}"
 
 # ------------------------------------------------------- third-party tools ---
@@ -182,7 +182,7 @@ RUN set -eux; \
 # uv provides an isolated tool env and a managed CPython (the package needs
 # >=3.12; bookworm ships 3.11). The browser binary and GeoIP database are fetched
 # here in parallel with the runtime installs below and copied in as a shared
-# cache the executor uid can read via ARTEX_CAMOUFOX_CACHE.
+# cache the executor uid can read via THREATX_CAMOUFOX_CACHE.
 FROM debian:bookworm-slim@sha256:734a72b3d6142a71993b4bc580ca01d8ca687f77a2c422d96a961d3376b179bc AS camoufox
 ARG UV_VERSION=0.14.0
 ARG CAMOUFOX_MCP_VERSION=0.1.6
@@ -345,16 +345,16 @@ RUN set -eux; \
 COPY --from=camoufox /root/.local /root/.local
 COPY --from=camoufox --chmod=0755 /usr/local/bin/camoufox-playwright-mcp /usr/local/bin/camoufox-playwright-mcp
 COPY --from=camoufox /opt/camoufox-cache /opt/camoufox-cache
-ENV ARTEX_CAMOUFOX_CACHE=/opt/camoufox-cache
+ENV THREATX_CAMOUFOX_CACHE=/opt/camoufox-cache
 WORKDIR /app
 # A passwd and group entry for the agent executor (the default -exec-uid and
 # -exec-gid, 10001). Agent processes and stdio MCP servers run as that uid, and
 # programs that look their own user up refuse to start without an entry: ssh
 # exits with "No user exists for uid 10001". The home is the executor home the
 # server prepares under the data directory. A custom -exec-uid needs its own entry.
-RUN groupadd --gid 10001 artex-exec \
+RUN groupadd --gid 10001 threatx-exec \
     && useradd --uid 10001 --gid 10001 --no-create-home --home-dir /app/data/exec-home \
-       --shell /usr/sbin/nologin artex-exec \
+       --shell /usr/sbin/nologin threatx-exec \
     && mkdir -p -m 0700 /app/keys \
     && chmod 0711 /root
 # No setuid or setgid programs (su, passwd, mount, bbot's chrome_sandbox, ...): an
@@ -362,16 +362,16 @@ RUN groupadd --gid 10001 artex-exec \
 # when the container runs without docker-compose.yml's no-new-privileges.
 RUN find / -xdev -perm /6000 -type f -exec chmod a-s {} +
 COPY skills/ /app/skills/
-# PID 1 forwards SIGTERM to artex for graceful shutdown.
+# PID 1 forwards SIGTERM to threatx for graceful shutdown.
 COPY --chmod=0755 start.sh /app/start.sh
-COPY --from=build --chmod=0755 /out/artex /app/artex
+COPY --from=build --chmod=0755 /out/threatx /app/threatx
 # Release metadata must not invalidate package installs or filesystem hardening.
-ARG ARTEX_VERSION=dev
-ARG ARTEX_REVISION=
+ARG THREATX_VERSION=dev
+ARG THREATX_REVISION=
 LABEL org.opencontainers.image.title="ThreatX" \
-      org.opencontainers.image.version="${ARTEX_VERSION}" \
-      org.opencontainers.image.revision="${ARTEX_REVISION}"
-# persistence points: data/ (traffic index, task files, transcripts) and keys/ (jwt.key, secret.key, via ARTEX_JWT_KEY_DIR)
+      org.opencontainers.image.version="${THREATX_VERSION}" \
+      org.opencontainers.image.revision="${THREATX_REVISION}"
+# persistence points: data/ (traffic index, task files, transcripts) and keys/ (jwt.key, secret.key, via THREATX_JWT_KEY_DIR)
 VOLUME ["/app/data", "/app/keys"]
 EXPOSE 8787 8788
 ENTRYPOINT ["/app/start.sh"]

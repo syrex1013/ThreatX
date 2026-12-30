@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 
-	"github.com/Autumn-27/artex/probe"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/probe"
 )
 
 // publicRpcTool calls fixed read-only public chain RPC endpoints from the panel,
@@ -16,7 +16,7 @@ func (t *ToolSet) publicRpcTool() actool.CoreTool {
 		ids = append(ids, p.ID)
 	}
 	return readTool("public_rpc",
-		"Read-only JSON-RPC on fixed public chain endpoints (bypasses worker egress CONNECT 403 — not task target traffic). action=list shows providers; action=call runs one read-only method (eth_*/net_*/web3_* only). Use to cross-verify on-chain balances or chain id against an exposed node without widening task scope. For shell curls to extra RPC hosts, operator may set ARTEX_SANDBOX_EGRESS_EXTRA_DOMAINS on the panel.",
+		"Read-only JSON-RPC on fixed public chain endpoints (bypasses worker egress CONNECT 403 — not task target traffic). action=list shows providers; action=call runs one read-only method (eth_*/net_*/web3_* only). Use to cross-verify on-chain balances or chain id against an exposed node without widening task scope. For shell curls to extra RPC hosts, operator may set THREATX_SANDBOX_EGRESS_EXTRA_DOMAINS on the panel.",
 		obj(map[string]any{
 			"action":   map[string]any{"type": "string", "enum": []string{"list", "call"}, "description": "list providers or call one method"},
 			"provider": map[string]any{"type": "string", "enum": ids, "description": "provider id from action=list"},

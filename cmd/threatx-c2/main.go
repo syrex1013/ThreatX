@@ -1,4 +1,4 @@
-// Command artex-c2 runs a loopback C2 listener for the native payload lab.
+// Command threatx-c2 runs a loopback C2 listener for the native payload lab.
 package main
 
 import (
@@ -11,7 +11,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/Autumn-27/artex/c2"
+	"github.com/syrex1013/ThreatX/c2"
 )
 
 func main() {
@@ -47,7 +47,7 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	log.Printf("artex-c2 listening on %s (mode=%s)", addr, *mode)
+	log.Printf("threatx-c2 listening on %s (mode=%s)", addr, *mode)
 	sig := make(chan os.Signal, 1)
 	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 	<-sig

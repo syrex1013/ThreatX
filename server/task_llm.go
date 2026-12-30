@@ -16,12 +16,12 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/llmpool"
-	"github.com/Autumn-27/artex/llmrec"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/llmpool"
+	"github.com/syrex1013/ThreatX/llmrec"
 )
 
 type taskAgentBundle struct {
@@ -1017,8 +1017,8 @@ const sameProviderStreamRetries = 2
 // slot forever: the attempt is cancelled and surfaces as a retryable error so
 // same-provider retry, profile failover or an agent rerun continues.
 var (
-	llmStreamIdleTimeout = envSecondsDuration("ARTEX_LLM_STREAM_IDLE_SECONDS", 120*time.Second)
-	llmRequestTimeout    = envSecondsDuration("ARTEX_LLM_REQUEST_TIMEOUT_SECONDS", 300*time.Second)
+	llmStreamIdleTimeout = envSecondsDuration("THREATX_LLM_STREAM_IDLE_SECONDS", 120*time.Second)
+	llmRequestTimeout    = envSecondsDuration("THREATX_LLM_REQUEST_TIMEOUT_SECONDS", 300*time.Second)
 )
 
 var errLLMStreamStalled = errors.New("llm stream idle timeout")
@@ -1149,22 +1149,40 @@ func (r *taskLLMRuntime) CompactionWindow() int {
 		}
 		return (agent.Config{}).CompactionWindow()
 	}
-	minimum := 0
+	minimum, healthy := 0, 0
 	for _, entry := range chain {
 		if p, err := r.s.m.pg.ProfileByID(entry.ProfileID); err == nil && p != nil && p.PoolExclude {
 			continue
 		}
-		if cfg, ok := r.s.loadProfileConfig(entry.ProfileID); ok {
-			window := cfg.CompactionWindow()
-			if minimum == 0 || window < minimum {
-				minimum = window
-			}
+		cfg, ok := r.s.loadProfileConfig(entry.ProfileID)
+		if !ok {
+			continue
+		}
+		window := cfg.CompactionWindow()
+		if minimum == 0 || window < minimum {
+			minimum = window
+		}
+		// The window only bounds failover to a profile that can actually serve
+		// the run: quota-exhausted entries and profiles whose breaker is open are
+		// skipped by the router, so a dead low-window profile must not shrink the
+		// budget (it made long sessions refuse every request with ErrNoaBudget).
+		if entry.Status != "" && entry.Status != "ready" {
+			continue
+		}
+		if r.s.llmHealth != nil && r.s.llmHealth.IsOpen(entry.ProfileID) {
+			continue
+		}
+		if healthy == 0 || window < healthy {
+			healthy = window
 		}
 	}
-	if minimum == 0 {
-		return (agent.Config{}).CompactionWindow()
+	if healthy > 0 {
+		return healthy
 	}
-	return minimum
+	if minimum > 0 {
+		return minimum
+	}
+	return (agent.Config{}).CompactionWindow()
 }
 
 // agentBindingProvider resolves the profile a role is explicitly bound to
@@ -1367,7 +1385,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	// resolver, so the Compactor must hook in here. The planner provider goes through task routing (§4: same model as the agent, resolved with the task's LLM chain); compaction uses Complete to generate the body in one shot.
 	compactorProv := llm.Provider(plannerRuntime)
 	compactor := agent.NewCompactor(compactorProv, "task-router")
-	if raw := strings.TrimSpace(os.Getenv("ARTEX_COMPACTION_PROFILE_ID")); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv("THREATX_COMPACTION_PROFILE_ID")); raw != "" {
 		if id, err := strconv.ParseInt(raw, 10, 64); err == nil && id > 0 {
 			if prov, _, ok := s.providerForProfile(id); ok {
 				compactorProv = prov

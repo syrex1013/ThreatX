@@ -21,11 +21,11 @@ import (
 	"time"
 )
 
-// DockerConfig configures the DockerBackend for artex-runner.
+// DockerConfig configures the DockerBackend for threatx-runner.
 type DockerConfig struct {
 	SocketPath        string // default /var/run/docker.sock
-	WorkerImage       string // default artex-worker:local
-	ProxyImage        string // default artex-egress-proxy:local
+	WorkerImage       string // default threatx-worker:local
+	ProxyImage        string // default threatx-egress-proxy:local
 	WorkspaceRoot     string // panel/runner path, default /app/data/tasks
 	HostWorkspaceRoot string // host path used in Docker bind mounts (defaults to WorkspaceRoot)
 	AuditRoot         string // proxy-only egress audit log dir (never mounted into worker)
@@ -34,7 +34,7 @@ type DockerConfig struct {
 	HostSkillsRoot    string // host path/volume source for the skills bind (defaults to SkillsRoot)
 	WordlistsRoot     string // runner-local wordlists dir mounted into workers, default /usr/share/wordlists
 	HostWordlistsRoot string // host path/volume source for the wordlists bind (defaults to WordlistsRoot)
-	TaskNetPrefix     string // default artex-task-
+	TaskNetPrefix     string // default threatx-task-
 	EgressNet         string // default egress-net
 }
 
@@ -189,7 +189,7 @@ func (b *DockerBackend) WorkerCount() int {
 }
 
 // Recover discovers existing runner-created containers by label on startup.
-// It strictly filters by artex.managed_by=artex-runner so it never adopts foreign containers.
+// It strictly filters by threatx.managed_by=threatx-runner so it never adopts foreign containers.
 func (b *DockerBackend) Recover(ctx context.Context) (int, error) {
 	filters, _ := json.Marshal(map[string][]string{
 		"label": {LabelManagedBy + "=" + ManagedByRunner},
@@ -305,7 +305,7 @@ func (b *DockerBackend) ensureNetwork(ctx context.Context, name string, internal
 }
 
 // sweepEmptyTaskNetworks deletes runner-owned per-task networks (prefix
-// b.cfg.TaskNetPrefix, labels managed-by=artex-runner) that have no attached
+// b.cfg.TaskNetPrefix, labels managed-by=threatx-runner) that have no attached
 // containers, except keep. It returns how many networks were removed.
 // Best-effort: individual failures are logged by removeNetwork callers'
 // errors only via the count; the caller's create retry decides success.
@@ -451,7 +451,7 @@ func (b *DockerBackend) createContainer(ctx context.Context, name string, spec m
 		if !conflict || attempt > 0 {
 			return "", lastErr
 		}
-		// A stale Created/Stopped container can hold the name (e.g. artex-egress-2
+		// A stale Created/Stopped container can hold the name (e.g. threatx-egress-2
 		// after an interrupted cleanup). Force-remove it and retry once.
 		if rerr := b.removeContainer(ctx, name); rerr != nil {
 			return "", fmt.Errorf("%w (stale container cleanup failed: %v)", lastErr, rerr)
@@ -464,7 +464,7 @@ func (b *DockerBackend) resolveHostWorkspaceRoot(ctx context.Context) string {
 	if filepath.IsAbs(b.cfg.HostWorkspaceRoot) && b.cfg.HostWorkspaceRoot != b.cfg.WorkspaceRoot {
 		return b.cfg.HostWorkspaceRoot
 	}
-	// When running inside Docker (artex-runner container), inspect our own container
+	// When running inside Docker (threatx-runner container), inspect our own container
 	// mounts via the Docker API to discover the exact host path backing WorkspaceRoot.
 	hostname, err := os.Hostname()
 	if err == nil && hostname != "" {
@@ -680,8 +680,8 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 	b.mu.Unlock()
 
 	netName := b.cfg.TaskNetPrefix + taskID
-	proxyName := "artex-egress-" + taskID
-	workerName := "artex-worker-" + taskID
+	proxyName := "threatx-egress-" + taskID
+	workerName := "threatx-worker-" + taskID
 	sh := scopeFingerprint(scopeDomains, scopeCIDRs)
 
 	if tc != nil && tc.scopeHash == sh {
@@ -746,13 +746,13 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 			"Image": b.cfg.ProxyImage,
 			"User":  fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
 			"Env": []string{
-				"ARTEX_TASK_ID=" + taskID,
-				"ARTEX_SCOPE_DOMAINS=" + strings.Join(scopeDomains, ","),
-				"ARTEX_SCOPE_CIDRS=" + strings.Join(scopeCIDRs, ","),
-				fmt.Sprintf("ARTEX_PROXY_PORT=%d", DefaultProxyPort),
-				fmt.Sprintf("ARTEX_SOCKS_PORT=%d", DefaultSocksPort),
-				"ARTEX_EGRESS_LOG_PATH=/audit/egress.jsonl",
-				"ARTEX_UPSTREAM_PROXY=" + strings.TrimSpace(os.Getenv("ARTEX_UPSTREAM_PROXY")),
+				"THREATX_TASK_ID=" + taskID,
+				"THREATX_SCOPE_DOMAINS=" + strings.Join(scopeDomains, ","),
+				"THREATX_SCOPE_CIDRS=" + strings.Join(scopeCIDRs, ","),
+				fmt.Sprintf("THREATX_PROXY_PORT=%d", DefaultProxyPort),
+				fmt.Sprintf("THREATX_SOCKS_PORT=%d", DefaultSocksPort),
+				"THREATX_EGRESS_LOG_PATH=/audit/egress.jsonl",
+				"THREATX_UPSTREAM_PROXY=" + strings.TrimSpace(os.Getenv("THREATX_UPSTREAM_PROXY")),
 			},
 			"Labels": map[string]string{
 				LabelTask:      taskID,
@@ -798,7 +798,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyName, DefaultSocksPort)
 		workerSpec := map[string]any{
 			"Image":      b.cfg.WorkerImage,
-			"Cmd":        []string{"/usr/local/bin/artex-exec-wrap", "--init"},
+			"Cmd":        []string{"/usr/local/bin/threatx-exec-wrap", "--init"},
 			"User":       fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
 			"WorkingDir": "/workspace",
 			"Env": []string{
@@ -859,7 +859,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 	return tc, nil
 }
 
-// Exec runs req.Argv directly inside the task's worker container via /usr/local/bin/artex-exec-wrap
+// Exec runs req.Argv directly inside the task's worker container via /usr/local/bin/threatx-exec-wrap
 // (zero shell interpolation, isolated process group, SIGTERM -> 5s -> SIGKILL on timeout).
 func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest) (ExecResponse, error) {
 	start := time.Now()
@@ -868,12 +868,12 @@ func (b *DockerBackend) Exec(ctx context.Context, taskID string, req ExecRequest
 		return ExecResponse{}, err
 	}
 
-	// Wrap argv with artex-exec-wrap so every exec gets its own process group,
+	// Wrap argv with threatx-exec-wrap so every exec gets its own process group,
 	// enforces timeout_ms (SIGTERM group -> 5s -> SIGKILL -> exit 124) without
 	// relying on any agent-writable state.
 	wrappedArgv := make([]string, 0, len(req.Argv)+4)
 	wrappedArgv = append(wrappedArgv,
-		"/usr/local/bin/artex-exec-wrap",
+		"/usr/local/bin/threatx-exec-wrap",
 		strconv.Itoa(req.TimeoutMS),
 		"--",
 	)
@@ -1024,7 +1024,7 @@ func (b *DockerBackend) killWorkerByProcScan(ctx context.Context, workerID strin
 		"AttachStderr": true,
 		"Tty":          false,
 		"User":         fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
-		"Cmd":          []string{"/usr/local/bin/artex-exec-wrap", "--kill-uid", strconv.Itoa(WorkerUID)},
+		"Cmd":          []string{"/usr/local/bin/threatx-exec-wrap", "--kill-uid", strconv.Itoa(WorkerUID)},
 	})
 	if err != nil {
 		return err

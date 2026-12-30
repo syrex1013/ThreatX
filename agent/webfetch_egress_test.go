@@ -6,12 +6,12 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/intercept"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/egress"
+	"github.com/syrex1013/ThreatX/intercept"
 )
 
-// pinNoiseOff runs t with the off noise profile, whatever ARTEX_NOISE_PROFILE says.
+// pinNoiseOff runs t with the off noise profile, whatever THREATX_NOISE_PROFILE says.
 func pinNoiseOff(t *testing.T) {
 	old := egressGovernor
 	egressGovernor = func() *egress.Governor { return egress.New(egress.Profile{Name: "off"}) }

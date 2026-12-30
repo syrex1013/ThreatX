@@ -73,7 +73,7 @@ test("pointer dragging moves columns and reorders panels", async ({ page }, test
   await expect
     .poll(() =>
       page.evaluate(() => {
-        const saved = JSON.parse(localStorage.getItem("artex_dashboard_panel_layout")!);
+        const saved = JSON.parse(localStorage.getItem("threatx_dashboard_panel_layout")!);
         const ids = saved.panels.map((item: { id: string }) => item.id);
         return ids.indexOf("tasks") > ids.indexOf("findings");
       }),
@@ -86,7 +86,7 @@ test("pointer dragging moves columns and reorders panels", async ({ page }, test
 test("invalid saved panels cannot hide or duplicate dashboard content", async ({ page }) => {
   await page.evaluate(() =>
     localStorage.setItem(
-      "artex_dashboard_panel_layout",
+      "threatx_dashboard_panel_layout",
       JSON.stringify({
         panels: [
           { id: "timeline", column: "left" },

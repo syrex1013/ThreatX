@@ -65,7 +65,7 @@ body:
   - type: textarea
     id: logs
     attributes:
-      label: docker compose logs --tail=120 artex
+      label: docker compose logs --tail=120 threatx
       description: Remove the setup token, passwords, API keys and target data before pasting.
       render: shell
     validations:

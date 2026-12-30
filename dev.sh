@@ -15,7 +15,7 @@ trap cleanup EXIT INT TERM
 # banner and shows in the web UI (agents run as you and can read the keys, config and database credentials).
 # Agent isolation needs Linux and a root server; use the Docker image for it. As root, a failed isolation
 # self-test stops the start (server/isolation.go).
-go run ./cmd/artex -addr :8787 -proxy 127.0.0.1:8788 &
+go run ./cmd/threatx -addr :8787 -proxy 127.0.0.1:8788 &
 
 # Frontend hot reload (Bun; the /api reverse proxy targets :8787 in next.config).
 ( cd web && bun install --frozen-lockfile && bun --bun run dev ) &

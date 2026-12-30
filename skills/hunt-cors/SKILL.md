@@ -136,7 +136,7 @@ A bypass is real only if the server reflects **your registerable origin** into
 you can actually control a `*.target.com` host (then see Phase 6 / hunt-subdomain).
 
 ### Phase 3b — Trusted insecure (HTTP) origin
-If ACAO reflects/allows any `http://` origin (even a correctly-anchored in-scope one) with ACAC:true, a network attacker on that cleartext host injects a page that reads the authed cross-origin body — no regex flaw needed, the plaintext scheme IS the flaw.
+If ACAO reflects/allows any `http://` origin (even a correctly-anchored in-scope one) with ACAC:true, a network attacker on that clethreatxt host injects a page that reads the authed cross-origin body — no regex flaw needed, the plaintext scheme IS the flaw.
 ```bash
 curl -s -D- -o/dev/null "https://$TARGET/api/me" -H "Origin: http://sub.$TARGET" -H "Cookie: $SESSION" | grep -i access-control
 ```

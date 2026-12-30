@@ -3,7 +3,7 @@ package agent
 import (
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // DomainMatch is one classified domain with the keyword evidence that matched.

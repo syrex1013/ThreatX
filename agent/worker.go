@@ -13,15 +13,15 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/agentcore"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/egress"
+	"github.com/syrex1013/ThreatX/intercept"
 )
 
 // Worker is an LLM work agent (docs §4.4): it claims ONE intent, completes it
@@ -118,7 +118,7 @@ func WorkerSessionID(explorationID, intentID int64) string {
 	return fmt.Sprintf("exp%d-worker-i%d", explorationID, intentID)
 }
 
-const workerChatMarkerPrefix = "<!-- ARTEX_WORKER_CHAT:"
+const workerChatMarkerPrefix = "<!-- THREATX_WORKER_CHAT:"
 
 func workerChatMarker(requestID string) string {
 	return workerChatMarkerPrefix + requestID + " -->"
@@ -416,7 +416,7 @@ func artifactSpec(dir string) string {
 func workerArtifactSpec(runDir string) string {
 	s := "\n\n**Intermediate artifact output rules**: all intermediate artifacts — scripts, payloads, captured response bodies, temporary data — **must be written to this intent's dedicated work directory " + runDir + "** (already created automatically; just write with relative paths there — no manual mkdir needed) — **do NOT write to /tmp, do NOT use other absolute paths**."
 	if SandboxRequired() {
-		s += " Your shell runs in a sandbox where this same directory is mounted at /workspace/" + filepath.Base(runDir) + "; file tools (Read/Write/Edit/LS/Glob/Grep) take paths under " + runDir + " or relative paths — prefer relative paths in both. Direct DNS (dig/getent/nslookup) does not resolve in the sandbox — use the proxy environment (curl and python requests/urllib honor HTTP(S)_PROXY) or the dns_lookup MCP tool. Sandbox egress allows only this task's approved scope domains; a CONNECT 403 means the host is out of scope — do not probe third-party services (crt.sh, Shodan, search engines, public chain RPCs) from the shell; use recon_lookup or public_rpc instead, or ask the operator to add hosts via ARTEX_SANDBOX_EGRESS_EXTRA_DOMAINS."
+		s += " Your shell runs in a sandbox where this same directory is mounted at /workspace/" + filepath.Base(runDir) + "; file tools (Read/Write/Edit/LS/Glob/Grep) take paths under " + runDir + " or relative paths — prefer relative paths in both. Direct DNS (dig/getent/nslookup) does not resolve in the sandbox — use the proxy environment (curl and python requests/urllib honor HTTP(S)_PROXY) or the dns_lookup MCP tool. Sandbox egress allows only this task's approved scope domains; a CONNECT 403 means the host is out of scope — do not probe third-party services (crt.sh, Shodan, search engines, public chain RPCs) from the shell; use recon_lookup or public_rpc instead, or ask the operator to add hosts via THREATX_SANDBOX_EGRESS_EXTRA_DOMAINS."
 	}
 	return s
 }
@@ -497,7 +497,7 @@ func IsRunDirName(name string) bool {
 // prompt cache-prefix split (P3.5 phase C). Off by default: when unset/false,
 // worker system segments and DynamicBoundary are byte-identical to the legacy
 // layout. Planner, mainagent, chat, and goals are unaffected.
-const CachePrefixEnv = "ARTEX_CACHE_PREFIX"
+const CachePrefixEnv = "THREATX_CACHE_PREFIX"
 
 func cachePrefixEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(CachePrefixEnv))) {
@@ -531,7 +531,7 @@ func workerSystem(proxyAddr, caCert, dataDir, runDir string) string {
 // assembleWorkerSystem builds the worker's SystemPrompt segments and
 // DynamicBoundary. When split is false (default), it delegates directly to
 // deferredSystem(staticPart+dynamicTail, def). When split is true
-// (ARTEX_CACHE_PREFIX=1), it emits two segments [staticPart, dynamic] with
+// (THREATX_CACHE_PREFIX=1), it emits two segments [staticPart, dynamic] with
 // DynamicBoundary=1 so sibling workers in the same task share the cached static
 // prefix, absorbing the leading "\n\n" separator from workerArtifactSpec so
 // strings.Join(system, "\n\n") is byte-identical to the unsplit prompt.
@@ -860,7 +860,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 		NonStreaming:       w.nonStreaming(),                       // when this profile selects non-streaming, use Provider.Complete
 		MaxTokens:          w.maxTokens(),                          // 0 = send no cap; the server default decides
 
-		// On by default; ARTEX_UNTRUSTED_BOUNDARY=0 opts out: nonce-frame tool output as untrusted data.
+		// On by default; THREATX_UNTRUSTED_BOUNDARY=0 opts out: nonce-frame tool output as untrusted data.
 		UntrustedOutputBoundary: untrustedBoundaryEnabled(),
 	}
 	if hooks != nil { // typed-nil guard: only set when concrete (avoids harness panic)

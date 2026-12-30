@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/llmpool"
+	"github.com/syrex1013/ThreatX/llmpool"
 )
 
 func TestHealthReportsProviderDegradation(t *testing.T) {

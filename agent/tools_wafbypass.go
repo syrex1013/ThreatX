@@ -12,8 +12,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/probe"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/probe"
 )
 
 // wafBypassTool returns bounded WAF/Cloudflare evasion candidate payloads and

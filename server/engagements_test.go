@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 func TestEngagementHTTPCreateGetAssignDelete(t *testing.T) {
@@ -127,7 +127,7 @@ func TestEngagementHTTPCreateGetAssignDelete(t *testing.T) {
 }
 
 func TestEngagementHTTPBugBountyValidationAndCredentialFanout(t *testing.T) {
-	t.Setenv("ARTEX_DISABLE_PROGRAM_FETCH", "1")
+	t.Setenv("THREATX_DISABLE_PROGRAM_FETCH", "1")
 	m, err := NewManager(t.TempDir(), "")
 	if err != nil {
 		db.SkipPGUnavailable(t, err)

@@ -14,8 +14,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/notify"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/notify"
 
 	"golang.org/x/net/html"
 )
@@ -26,14 +26,14 @@ import (
 const defaultBugBountyPassword = "P1WSSw@rd"
 
 func bugBountyPassword() string {
-	if v := os.Getenv("ARTEX_BUGBOUNTY_PASSWORD"); v != "" {
+	if v := os.Getenv("THREATX_BUGBOUNTY_PASSWORD"); v != "" {
 		return v
 	}
 	return defaultBugBountyPassword
 }
 
 func disableProgramFetch() bool {
-	return os.Getenv("ARTEX_DISABLE_PROGRAM_FETCH") == "1"
+	return os.Getenv("THREATX_DISABLE_PROGRAM_FETCH") == "1"
 }
 
 func (s *Server) fetchProgramIntoEngagement(ctx context.Context, id int64) {
@@ -47,7 +47,7 @@ func (s *Server) fetchProgramIntoEngagement(ctx context.Context, id int64) {
 	}
 	now := time.Now().UTC().Format(time.RFC3339)
 	if disableProgramFetch() {
-		if err := es.SetEngagementProgramFetch(id, "", nil, now, "program fetch disabled by ARTEX_DISABLE_PROGRAM_FETCH"); err != nil {
+		if err := es.SetEngagementProgramFetch(id, "", nil, now, "program fetch disabled by THREATX_DISABLE_PROGRAM_FETCH"); err != nil {
 			log.Printf("[program-fetch] engagement %d disabled-record: %v", id, err)
 		}
 		return
@@ -74,7 +74,7 @@ func fetchProgramPage(ctx context.Context, rawURL string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	req.Header.Set("User-Agent", "ARTEX-program-fetch/1.0")
+	req.Header.Set("User-Agent", "THREATX-program-fetch/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

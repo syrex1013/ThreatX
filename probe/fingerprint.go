@@ -70,8 +70,8 @@ var signatures = []signature{
 	{kind: "honeypot", vendor: "cowrie", markers: []string{
 		"cowrie", "ssh-2.0-openssh_6.0p1 debian-4+deb7u2",
 	}},
-	{kind: "honeypot", vendor: "artexpot", markers: []string{
-		"artexpot",
+	{kind: "honeypot", vendor: "threatxpot", markers: []string{
+		"threatxpot",
 	}},
 	{kind: "honeypot", vendor: "emulated-ssh", markers: []string{
 		"ssh-2.0-libssh_0.7.0",

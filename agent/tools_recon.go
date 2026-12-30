@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/Autumn-27/artex/probe"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/probe"
 )
 
 // reconLookupTool queries a fixed allowlist of public, read-only recon

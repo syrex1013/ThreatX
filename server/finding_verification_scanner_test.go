@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 const scannerFactSummary = "trivy: config/kubernetes 18 issue(s) on k8s/deploy.yaml; unverified scanner result"

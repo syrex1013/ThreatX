@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/agent"
-	pgdb "github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/traffic"
+	"github.com/syrex1013/ThreatX/agent"
+	pgdb "github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 func TestSeedAssociatesTargetAssetWithTask(t *testing.T) {

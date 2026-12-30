@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Loopback-only, answer-only JEPA world-model sidecar for ARTEX.
+"""Loopback-only, answer-only JEPA world-model sidecar for THREATX.
 
 Endpoint:
   POST /predict  {"snapshot": {...}} -> {"model_version": "...", "hints": [...]}
@@ -75,7 +75,7 @@ MODEL = HeuristicModel()
 
 
 class Handler(BaseHTTPRequestHandler):
-    server_version = "artex-jepa/1"
+    server_version = "threatx-jepa/1"
 
     def _send(self, code: int, payload: dict):
         data = json.dumps(payload).encode("utf-8")
@@ -110,7 +110,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send(400, {"error": str(exc)[:300]})
 
     def log_message(self, fmt, *args):
-        sys.stderr.write("[artex-jepa] " + (fmt % args) + "\n")
+        sys.stderr.write("[threatx-jepa] " + (fmt % args) + "\n")
 
 
 class LoopbackTCPServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
@@ -131,7 +131,7 @@ def main():
     global MODEL
     MODEL = HeuristicModel(args.model)
     with LoopbackTCPServer((host, int(port)), Handler) as srv:
-        sys.stderr.write(f"[artex-jepa] listening on http://{host}:{port} model={MODEL.version}\n")
+        sys.stderr.write(f"[threatx-jepa] listening on http://{host}:{port} model={MODEL.version}\n")
         try:
             srv.serve_forever()
         except KeyboardInterrupt:

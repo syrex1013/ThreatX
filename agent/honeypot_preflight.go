@@ -5,8 +5,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/traffic"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 // honeypotPreflightBlock renders a pre-worker deception warning from the

@@ -12,12 +12,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/guard"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/llmrec"
-	"github.com/Autumn-27/artex/sandbox"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/guard"
+	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/llmrec"
+	"github.com/syrex1013/ThreatX/sandbox"
 )
 
 // judgeWorkerLane is the usage-ledger "worker" label for intercept fallback-judge
@@ -434,7 +434,7 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 
 // maxBatchDecide bounds one batch decision request.
 
-const sandboxGateApprovalNote = "Target-gate approval clears the tool approval gate only; in ARTEX_SANDBOX=required mode, worker egress still requires an operator-approved Task Scope entry (POST /api/tasks/{id}/scope) or task allow rule."
+const sandboxGateApprovalNote = "Target-gate approval clears the tool approval gate only; in THREATX_SANDBOX=required mode, worker egress still requires an operator-approved Task Scope entry (POST /api/tasks/{id}/scope) or task allow rule."
 
 const maxBatchDecide = 100
 

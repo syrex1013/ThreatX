@@ -24,7 +24,7 @@ func (e *uiEvents) listen(ctx context.Context, database *sql.DB) {
 		if err == nil {
 			_ = conn.Raw(func(raw any) error {
 				pg := raw.(*stdlib.Conn).Conn()
-				if _, err := pg.Exec(ctx, "LISTEN artex_ui_changes"); err != nil {
+				if _, err := pg.Exec(ctx, "LISTEN threatx_ui_changes"); err != nil {
 					return driver.ErrBadConn
 				}
 				e.mu.Lock()

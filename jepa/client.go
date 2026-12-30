@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	// DefaultEndpoint is the loopback default for cmd/artex-jepa.
+	// DefaultEndpoint is the loopback default for cmd/threatx-jepa.
 	DefaultEndpoint = "http://127.0.0.1:8765"
 	// DefaultTimeout bounds every JEPA request; advisory only, never blocking.
 	DefaultTimeout = 2 * time.Second
@@ -137,19 +137,19 @@ func NewClient(endpoint string, timeout time.Duration) (*Client, error) {
 	return c, nil
 }
 
-// FromEnv builds an opt-in client. JEPA is disabled unless ARTEX_JEPA_ENABLED
-// is explicitly truthy (or ARTEX_JEPA=1). ARTEX_JEPA_URL selects the endpoint;
+// FromEnv builds an opt-in client. JEPA is disabled unless THREATX_JEPA_ENABLED
+// is explicitly truthy (or THREATX_JEPA=1). THREATX_JEPA_URL selects the endpoint;
 // empty uses DefaultEndpoint.
 func FromEnv() (*Client, bool) {
 	if !envEnabled() {
 		return nil, false
 	}
-	endpoint := strings.TrimSpace(os.Getenv("ARTEX_JEPA_URL"))
+	endpoint := strings.TrimSpace(os.Getenv("THREATX_JEPA_URL"))
 	if endpoint == "" {
 		endpoint = DefaultEndpoint
 	}
 	timeout := DefaultTimeout
-	if raw := strings.TrimSpace(os.Getenv("ARTEX_JEPA_TIMEOUT_MS")); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv("THREATX_JEPA_TIMEOUT_MS")); raw != "" {
 		if ms, err := strconv.Atoi(raw); err == nil && ms > 0 && ms <= 30000 {
 			timeout = time.Duration(ms) * time.Millisecond
 		}
@@ -179,7 +179,7 @@ func (c *Client) Predict(ctx context.Context, snap Snapshot) (*Prediction, error
 		ctx = context.Background()
 	}
 	redacted := RedactSnapshot(snap)
-	body, err := json.Marshal(map[string]any{"snapshot": redacted, "client": "artex"})
+	body, err := json.Marshal(map[string]any{"snapshot": redacted, "client": "threatx"})
 	if err != nil {
 		return nil, err
 	}
@@ -227,7 +227,7 @@ func (c *Client) Predict(ctx context.Context, snap Snapshot) (*Prediction, error
 }
 
 // RedactSnapshot returns a copy with credentials, tokens and secrets removed
-// from every string field before it leaves ARTEX.
+// from every string field before it leaves THREATX.
 func RedactSnapshot(snap Snapshot) Snapshot {
 	out := snap
 	out.Goal = RedactText(snap.Goal)
@@ -274,7 +274,7 @@ func RedactText(s string) string {
 }
 
 func envEnabled() bool {
-	for _, key := range []string{"ARTEX_JEPA_ENABLED", "ARTEX_JEPA"} {
+	for _, key := range []string{"THREATX_JEPA_ENABLED", "THREATX_JEPA"} {
 		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
 		case "1", "true", "on", "yes":
 			return true

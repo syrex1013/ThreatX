@@ -9,9 +9,9 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 func TestReasonHintCoversEveryTerminalReason(t *testing.T) {

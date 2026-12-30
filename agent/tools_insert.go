@@ -10,8 +10,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // assetInterceptCandidates extracts the domain/IP/URL candidate strings of an
@@ -730,7 +730,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		// Task credentials (#3): reuse user-declared test accounts, record
 		// self-registered ones so they are not forgotten.
 		t.saveTaskCredential(), t.listTaskCredentials(),
-		// Ghidra static analysis (optional sidecar; ARTEX_GHIDRA_URL). The tools
+		// Ghidra static analysis (optional sidecar; THREATX_GHIDRA_URL). The tools
 		// report "not configured" instead of failing when the service is absent.
 		t.ghidraStatus(), t.ghidraAnalyze(), t.ghidraJob(), t.ghidraFunctions(),
 		t.ghidraDecompile(), t.ghidraStrings(), t.ghidraAttackSurface(),
@@ -763,7 +763,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
 		t.retestRecordTool(), t.egressPlanTool(), t.browserCaptureTool(),
 		t.chainPlanTool(), t.nucleiScanTool(), t.diffFindingTool(), t.graphqlScanTool(), t.wsProbeTool(), t.http2ProbeTool(), t.grpcWebProbeTool(), t.aiRedTeamTool(), t.cloudPivotTool(), t.identityAuditTool(), t.web3InvariantTool(), t.adaptiveFetchTool(), t.swarmControlTool(), t.mobileDeepTool(), t.reportAssistantTool(), t.surfaceSchemaTool(),
-		t.a2aSendTool(), // A2A delegation to another artex task or external agent
+		t.a2aSendTool(), // A2A delegation to another threatx task or external agent
 		t.taskBriefTool(),
 		// The following tools are still [not given] to workers, reserved for
 		// planner/main (reading context, cross-work retrospection are planning duties; a

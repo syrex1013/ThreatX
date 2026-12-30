@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/jepa"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/jepa"
 )
 
 // JEPAAdvisor is the advisory world-model interface used by planner/worker
@@ -39,7 +39,7 @@ func jepaAdvisorFrom(ctx context.Context) JEPAAdvisor {
 }
 
 // AttachJEPAFromEnv opts a run into the local JEPA client when the environment
-// explicitly enables it (ARTEX_JEPA_ENABLED=1). Invalid/non-loopback endpoints
+// explicitly enables it (THREATX_JEPA_ENABLED=1). Invalid/non-loopback endpoints
 // leave the context unchanged: JEPA is best-effort and never blocks a run.
 func AttachJEPAFromEnv(ctx context.Context) context.Context {
 	if ctx == nil {

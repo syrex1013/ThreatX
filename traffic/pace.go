@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/egress"
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
+	"github.com/syrex1013/ThreatX/egress"
 )
 
 // paceWaitMax bounds the pacing wait of one request. Past it the request is

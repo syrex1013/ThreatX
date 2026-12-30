@@ -39,7 +39,7 @@ When in doubt, anchor on these worked examples (drawn from real engagements):
 | Apache `/server-status` reachable | MEDIUM | Live request visibility. |
 | `android:debuggable=true` on prod app | **CRITICAL** | Production debug-build → full client compromise. |
 | `android:allowBackup=true` (no whitelist) | MEDIUM | App data exfil via `adb backup`. |
-| `android:usesCleartextTraffic=true` | MEDIUM | MITM-able on hostile networks. |
+| `android:usesClethreatxtTraffic=true` | MEDIUM | MITM-able on hostile networks. |
 | Sensitive deep-link handler (`myapp://reset-password`) | HIGH | Other apps can trigger sensitive flows. |
 | Exported Android component without permission | MEDIUM | IPC attack surface. |
 | Slack webhook URL leaked | MEDIUM | Send to channel; can be used for social-eng. |
@@ -97,7 +97,7 @@ When in doubt, anchor on these worked examples (drawn from real engagements):
 | Heartbleed (CVE-2014-0160) detected | **CRITICAL** | Memory disclosure including session tokens + keys. |
 | Public Slack invite link discoverable | HIGH | Anyone joins workspace; full DM/channel access. |
 | Vendor / supplier / e-procurement portal publicly exposed + breach corpus shows vendor accounts compromised | **HIGH** | Vendor impersonation + procurement fraud (BEC vector); regulatory exposure if PII/payment data flows. |
-| Job-application / careers portal collects PII over plain HTTP (no TLS) | **HIGH** | Cleartext PII at scale; regulatory exposure under GDPR / CCPA / India DPDP Act / LGPD. |
+| Job-application / careers portal collects PII over plain HTTP (no TLS) | **HIGH** | Clethreatxt PII at scale; regulatory exposure under GDPR / CCPA / India DPDP Act / LGPD. |
 | Decommissioned legacy mail (NXDOMAIN today) + breach corpus has historical employee URLs against it + cloud SSO migration confirmed via autodiscover IPs | **CRITICAL** | Stolen passwords almost certainly survived migration via reuse; SSO_EXPOSURE escalates regardless of the legacy host being dead. |
 | Public-facing intranet (`intranet.<domain>` resolves and returns content without VPN) | MEDIUM | Internal-staff portal exposed; often leaks org structure, employee directory, internal apps. |
 | Staging / preprod / UAT / sandbox subdomain publicly resolvable | MEDIUM | Often weaker auth, debug endpoints, test creds; sometimes mirrors prod data. |

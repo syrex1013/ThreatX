@@ -16,7 +16,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Autumn-27/artex/sandbox"
+	"github.com/syrex1013/ThreatX/sandbox"
 )
 
 func envInt(name string, def int) int {
@@ -40,10 +40,10 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 func newHTTPProxyDialer(rawProxy string) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
 	u, err := url.Parse(rawProxy)
 	if err != nil {
-		return nil, fmt.Errorf("parse ARTEX_UPSTREAM_PROXY: %w", err)
+		return nil, fmt.Errorf("parse THREATX_UPSTREAM_PROXY: %w", err)
 	}
 	if u.Scheme != "http" {
-		return nil, fmt.Errorf("unsupported ARTEX_UPSTREAM_PROXY scheme %q (use http://)", u.Scheme)
+		return nil, fmt.Errorf("unsupported THREATX_UPSTREAM_PROXY scheme %q (use http://)", u.Scheme)
 	}
 	proxyHost := u.Host
 	if _, _, err := net.SplitHostPort(proxyHost); err != nil {
@@ -92,12 +92,12 @@ func newHTTPProxyDialer(rawProxy string) (func(ctx context.Context, network, add
 }
 
 func main() {
-	taskID := strings.TrimSpace(os.Getenv("ARTEX_TASK_ID"))
-	domains := sandbox.ParseCSV(os.Getenv("ARTEX_SCOPE_DOMAINS"))
-	cidrs := sandbox.ParseCSV(os.Getenv("ARTEX_SCOPE_CIDRS"))
-	httpPort := envInt("ARTEX_PROXY_PORT", sandbox.DefaultProxyPort)
-	socksPort := envInt("ARTEX_SOCKS_PORT", sandbox.DefaultSocksPort)
-	logPath := strings.TrimSpace(os.Getenv("ARTEX_EGRESS_LOG_PATH"))
+	taskID := strings.TrimSpace(os.Getenv("THREATX_TASK_ID"))
+	domains := sandbox.ParseCSV(os.Getenv("THREATX_SCOPE_DOMAINS"))
+	cidrs := sandbox.ParseCSV(os.Getenv("THREATX_SCOPE_CIDRS"))
+	httpPort := envInt("THREATX_PROXY_PORT", sandbox.DefaultProxyPort)
+	socksPort := envInt("THREATX_SOCKS_PORT", sandbox.DefaultSocksPort)
+	logPath := strings.TrimSpace(os.Getenv("THREATX_EGRESS_LOG_PATH"))
 	if logPath == "" && taskID != "" {
 		logPath = fmt.Sprintf("/app/data/tasks/%s/egress.jsonl", taskID)
 	}
@@ -109,7 +109,7 @@ func main() {
 	if err != nil {
 		log.Fatalf("[egress-proxy] invalid scope policy: %v", err)
 	}
-	if upstream := strings.TrimSpace(os.Getenv("ARTEX_UPSTREAM_PROXY")); upstream != "" {
+	if upstream := strings.TrimSpace(os.Getenv("THREATX_UPSTREAM_PROXY")); upstream != "" {
 		dialer, err := newHTTPProxyDialer(upstream)
 		if err != nil {
 			log.Fatalf("[egress-proxy] %v", err)
@@ -121,11 +121,11 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	dnsUpstream := strings.TrimSpace(os.Getenv("ARTEX_DNS_UPSTREAM"))
+	dnsUpstream := strings.TrimSpace(os.Getenv("THREATX_DNS_UPSTREAM"))
 	if dnsUpstream == "" {
 		dnsUpstream = "127.0.0.11:53"
 	}
-	if !strings.EqualFold(strings.TrimSpace(os.Getenv("ARTEX_DNS_FORWARDER")), "off") {
+	if !strings.EqualFold(strings.TrimSpace(os.Getenv("THREATX_DNS_FORWARDER")), "off") {
 		if _, err := sandbox.StartDNSForwarder(ctx, ":53", dnsUpstream); err != nil {
 			log.Printf("[egress-proxy] dns forwarder disabled (workers keep embedded DNS only): %v", err)
 		} else {

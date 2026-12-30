@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/intercept"
+	"github.com/syrex1013/ThreatX/intercept"
 )
 
 // open is a profile that does not limit, for the tests of one lever.
@@ -322,10 +322,10 @@ func TestJitterBounded(t *testing.T) {
 }
 
 func TestUserAgentAndEnv(t *testing.T) {
-	// Ambient ARTEX_* variables in a developer shell must not change what the
+	// Ambient THREATX_* variables in a developer shell must not change what the
 	// defaults look like: this test asserts the unset-env profile and UA.
-	t.Setenv("ARTEX_NOISE_PROFILE", "")
-	t.Setenv("ARTEX_TARGET_USER_AGENT", "")
+	t.Setenv("THREATX_NOISE_PROFILE", "")
+	t.Setenv("THREATX_TARGET_USER_AGENT", "")
 	var got atomic.Value
 	s := newServer(t, 0, func(_ int64, _ http.ResponseWriter, r *http.Request) { got.Store(r.UserAgent()) })
 	p := open
@@ -341,12 +341,12 @@ func TestUserAgentAndEnv(t *testing.T) {
 	if p := ProfileFromEnv(); p.RPS != 0 || p.Name != "off" {
 		t.Fatalf("default profile: %+v, want off", p)
 	}
-	t.Setenv("ARTEX_NOISE_PROFILE", "Balanced")
-	t.Setenv("ARTEX_TARGET_USER_AGENT", "x/1")
+	t.Setenv("THREATX_NOISE_PROFILE", "Balanced")
+	t.Setenv("THREATX_TARGET_USER_AGENT", "x/1")
 	if p := ProfileFromEnv(); p.Name != "balanced" || p.RPS != 5 || p.UserAgent != "x/1" {
 		t.Fatalf("balanced from env: %+v", p)
 	}
-	t.Setenv("ARTEX_NOISE_PROFILE", "loud")
+	t.Setenv("THREATX_NOISE_PROFILE", "loud")
 	if p := ProfileFromEnv(); p.RPS != 0 {
 		t.Fatalf("unknown profile: %+v, want off", p)
 	}

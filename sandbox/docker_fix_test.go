@@ -29,7 +29,7 @@ func (f *dockerFixFake) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.mu.Unlock()
 		if n == 1 {
 			w.WriteHeader(http.StatusConflict)
-			_, _ = w.Write([]byte(`{"message":"Conflict. The container name \"/artex-egress-2\" is already in use by container \"old\"."}`))
+			_, _ = w.Write([]byte(`{"message":"Conflict. The container name \"/threatx-egress-2\" is already in use by container \"old\"."}`))
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
@@ -65,7 +65,7 @@ func newDockerFixBackend(t *testing.T, f *dockerFixFake) *DockerBackend {
 func TestDeleteRemovesWorkerBeforeNetwork(t *testing.T) {
 	f := &dockerFixFake{}
 	b := newDockerFixBackend(t, f)
-	tc := seedTask(b, "t9", "worker-9", "proxy-9", "artex-task-t9")
+	tc := seedTask(b, "t9", "worker-9", "proxy-9", "threatx-task-t9")
 	if err := b.Delete(context.Background(), "t9"); err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +76,7 @@ func TestDeleteRemovesWorkerBeforeNetwork(t *testing.T) {
 		if c == "DELETE /containers/worker-9" {
 			workerIdx = i
 		}
-		if c == "DELETE /networks/artex-task-t9" {
+		if c == "DELETE /networks/threatx-task-t9" {
 			netIdx = i
 		}
 	}
@@ -91,7 +91,7 @@ func TestDeleteRemovesWorkerBeforeNetwork(t *testing.T) {
 func TestCreateContainerRetriesAfterStaleConflict(t *testing.T) {
 	f := &dockerFixFake{}
 	b := newDockerFixBackend(t, f)
-	id, err := b.createContainer(context.Background(), "artex-egress-2", map[string]any{"Image": "x"})
+	id, err := b.createContainer(context.Background(), "threatx-egress-2", map[string]any{"Image": "x"})
 	if err != nil {
 		t.Fatalf("createContainer: %v", err)
 	}
@@ -105,7 +105,7 @@ func TestCreateContainerRetriesAfterStaleConflict(t *testing.T) {
 		if c == "POST /containers/create" && createIdx < 0 {
 			createIdx = i
 		}
-		if c == "DELETE /containers/artex-egress-2" {
+		if c == "DELETE /containers/threatx-egress-2" {
 			deleteIdx = i
 		}
 	}

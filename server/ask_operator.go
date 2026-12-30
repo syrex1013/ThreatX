@@ -14,10 +14,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/intercept"
 )
 
 const askOperatorMaxImage = 10 << 20
@@ -300,6 +300,11 @@ func stageAskOperatorImage(dataDir string, taskID, intentID int64, src string) (
 		}
 	}
 	defer out.Close()
+	// 0o640 is an explicit security property, not a umask default: enforce it so a
+	// strict umask cannot leave the upload unreadable to group members.
+	if err := out.Chmod(0o640); err != nil {
+		return nil, err
+	}
 	if _, err := io.Copy(out, in); err != nil {
 		return nil, err
 	}

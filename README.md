@@ -73,7 +73,7 @@ Open **http://localhost:8787**. On the first visit `/setup` asks for the one-tim
 printed at startup:
 
 ```bash
-docker compose logs artex | grep "Setup token"
+docker compose logs threatx | grep "Setup token"
 ```
 
 > **Docker Desktop on Windows or macOS:** add the Desktop overlay so agent isolation holds:
@@ -209,12 +209,12 @@ Click any panel to open the full-size current UI capture.
   (`race_http`) for last-byte/synchronized request testing.
 - **Raw-wire HTTP smuggling & WAF differential** — compiled `desync_probe` (HTTP request
   smuggling/desync) and `waf_differential` (benign baseline vs mutation probing), plus
-  `cmd/artex-probes`.
+  `cmd/threatx-probes`.
 - **Task-scoped OOB callback server** — built-in HTTP OOB listener with automatic blind-vulnerability
   correlation (`oob_probe`).
 - **Passive WAF fingerprinting** — identifies Cloudflare, AWS WAF, Akamai, Imperva,
   ModSecurity/CRS, SafeLine and Alibaba Cloud WAF from captured traffic and fingerprints
-  Cowrie/ArtexPot honeypot/deception services with a pre-worker warning gate.
+  Cowrie/ThreatXPot honeypot/deception services with a pre-worker warning gate.
 - **Pure-Go recon & exploit probes** — zero-dependency `waf_probe`, `http_login_check` with
   automatic form credential verification, 16-target `ssrf_probe` (loopback/internal/cloud
   metadata), `dir_probe`, `expand_cidr`, and `tcp_probe`.
@@ -227,7 +227,7 @@ Click any panel to open the full-size current UI capture.
 
 #### Post-exploitation, C2 & lateral movement
 
-- **Native C2 & payload lab** — built-in listeners (`cmd/artex-c2`), implant registration and
+- **Native C2 & payload lab** — built-in listeners (`cmd/threatx-c2`), implant registration and
   tasking, three C2 egress modes (`direct`, `proxy`, `tunnel`), and payload generation.
 - **Auto attack-chain continuation** — confirmed High/Critical findings automatically spawn
   follow-up exploitation intents (SQLi → exfiltration → login → lateral; upload → shell).
@@ -317,7 +317,7 @@ Click any panel to open the full-size current UI capture.
 - **Skills, MCP & memory** — deferred skill catalog, MCP discovery/health, memory store, chat
   bridge, side questions and context telemetry; see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - **Shared browser** — live browser view with operator take-over and CAPTCHA/2FA handoff; agents
-  can drive it through the platform-owned browser MCP; enabled by default (`ARTEX_SHARED_BROWSER=false`
+  can drive it through the platform-owned browser MCP; enabled by default (`THREATX_SHARED_BROWSER=false`
   disables).
 - **Agent output language** — System Settings → Agent output language sets Auto, English,
   Polski, Türkçe, Tiếng Việt or 简体中文 for planner, worker, main and chat agents while keeping
@@ -467,7 +467,7 @@ embedded binary, starts it). First visit `/setup` asks for the one-time setup to
 ```bash
 cp .env.example .env     # set POSTGRES_PASSWORD; optionally an LLM provider key
 docker compose up -d --build
-docker compose logs artex | grep "Setup token"
+docker compose logs threatx | grep "Setup token"
 ```
 
 On Docker Desktop for Windows/macOS use the desktop overlay so the agent-isolation self-test holds:
@@ -479,7 +479,7 @@ docker compose -f docker-compose.yml -f docker-compose.desktop.yml up -d --build
 ### Prebuilt container images (GHCR)
 
 ```bash
-# .env must define POSTGRES_PASSWORD and ARTEX_RUNNER_TOKEN.
+# .env must define POSTGRES_PASSWORD and THREATX_RUNNER_TOKEN.
 docker compose -f docker-compose.ghcr.yml up -d --build
 ```
 
@@ -494,7 +494,7 @@ Every tagged release publishes self-contained archives for `darwin/amd64`, `darw
 ```bash
 gh release download v0.13.6 -R syrex1013/ThreatX
 sha256sum -c SHA256SUMS   # verify before running
-./artex -h
+./threatx -h
 ```
 
 ### Build from source
@@ -502,7 +502,7 @@ sha256sum -c SHA256SUMS   # verify before running
 Requires Go (the version in `go.mod`) and optionally Bun/Node for the embedded UI:
 
 ```bash
-ARTEX_BUILD_VERSION=v0.13.6 ./build.sh --release --no-compress
+THREATX_BUILD_VERSION=v0.13.6 ./build.sh --release --no-compress
 # or, for an embedded-UI binary:
 ./build.sh
 ```
@@ -511,7 +511,7 @@ ARTEX_BUILD_VERSION=v0.13.6 ./build.sh --release --no-compress
 
 - **Ghidra static analysis:** set `GHIDRA_INSTALL_DIR` to an extracted Ghidra 12.x release and
   enable the Ghidra overlay; see [docs/ghidra.md](docs/ghidra.md).
-- **External PostgreSQL:** point `ARTEX_PG_DSN` at your database.
+- **External PostgreSQL:** point `THREATX_PG_DSN` at your database.
 - **Reverse proxy/HTTPS:** see [Reverse proxy deployment](#reverse-proxy-deployment-https--exposing-only-443).
 - **Full install guide:** [INSTALL.md](INSTALL.md).
 
@@ -523,14 +523,14 @@ rebuild. Key groups:
 | Area | Settings / env | Notes |
 | --- | --- | --- |
 | **LLM providers** | LLM profiles in System → LLM; optional env keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) | Supports Anthropic, OpenAI-compatible gateways, AWS Bedrock, Ollama; per-agent/profile binding and failover pool. |
-| **Agent run** | worker count, task concurrency, `ARTEX_TASK_BUDGET_TOKENS/TURNS`, `ARTEX_INTENT_BUDGET_TOKENS/TURNS` | Worker count applies to newly started tasks; budgets cap planner/worker spend and trigger wrap-up. |
+| **Agent run** | worker count, task concurrency, `THREATX_TASK_BUDGET_TOKENS/TURNS`, `THREATX_INTENT_BUDGET_TOKENS/TURNS` | Worker count applies to newly started tasks; budgets cap planner/worker spend and trigger wrap-up. |
 | **Agent output language** | `agent_language` (`auto`, `en`, `pl`, `tr`, `vi`, `zh-CN`) | Planner, worker, main and chat agents use the selected language for prose; code, commands, URLs and evidence stay verbatim. |
 | **Traffic & evidence** | traffic capture, agent traffic binding, recording proxy, browser capture, retest recordings | Capture proxy is per-task scoped; HAR/replay/rewrite/tamper docs under `docs/traffic-*.md`. |
-| **Noise control** | `noise_profile` (`off`/`quiet`/`balanced`/`aggressive`), `ARTEX_NOISE_PROFILE`, `ARTEX_TARGET_USER_AGENT` | Per-host rate/burst/jitter/backoff and in-flight caps; applies to ThreatX requests and proxied Bash. |
-| **Scope & safety** | target gate, operation constraints, approval rules, `ARTEX_UNTRUSTED_BOUNDARY` | Gate refuses out-of-scope destinations; constraints inject into planner/worker prompts; tool output is nonce-framed. |
-| **Sandbox** | `ARTEX_SANDBOX=required` (default), `ARTEX_RUNNER_TOKEN`, `-shared-browser` | Per-task worker containers, internal network and egress allowlist proxy; see [Container sandbox](#container-sandbox). |
-| **Shared browser** | `ARTEX_SHARED_BROWSER` (default true), `ARTEX_SHARED_BROWSER_LOCK_TIMEOUT` | Live browser view, operator take-over, CAPTCHA/2FA handoff; disable for per-run headless browsers. |
-| **DNS / network** | `ARTEX_DNS_RESOLVERS`, `ARTEX_TRUSTED_PROXIES`, `NEXT_PUBLIC_SSE_BASE` | DNS enrichment boundary; proxy-aware login rate limits/HSTS; build-time SSE base only when needed. |
+| **Noise control** | `noise_profile` (`off`/`quiet`/`balanced`/`aggressive`), `THREATX_NOISE_PROFILE`, `THREATX_TARGET_USER_AGENT` | Per-host rate/burst/jitter/backoff and in-flight caps; applies to ThreatX requests and proxied Bash. |
+| **Scope & safety** | target gate, operation constraints, approval rules, `THREATX_UNTRUSTED_BOUNDARY` | Gate refuses out-of-scope destinations; constraints inject into planner/worker prompts; tool output is nonce-framed. |
+| **Sandbox** | `THREATX_SANDBOX=required` (default), `THREATX_RUNNER_TOKEN`, `-shared-browser` | Per-task worker containers, internal network and egress allowlist proxy; see [Container sandbox](#container-sandbox). |
+| **Shared browser** | `THREATX_SHARED_BROWSER` (default true), `THREATX_SHARED_BROWSER_LOCK_TIMEOUT` | Live browser view, operator take-over, CAPTCHA/2FA handoff; disable for per-run headless browsers. |
+| **DNS / network** | `THREATX_DNS_RESOLVERS`, `THREATX_TRUSTED_PROXIES`, `NEXT_PUBLIC_SSE_BASE` | DNS enrichment boundary; proxy-aware login rate limits/HSTS; build-time SSE base only when needed. |
 | **Identity & secrets** | setup token, encrypted secret store, `-rotate-secrets` | First-run authentication, encrypted DB columns, log scrubbing; see [SECURITY.md](SECURITY.md). |
 | **Storage** | local data/keys/evidence or S3-compatible archive | Backups and archive layout in [docs/OPS.md](docs/OPS.md) and [docs/task-archive-storage.md](docs/task-archive-storage.md). |
 
@@ -539,24 +539,24 @@ Complete environment reference and operational notes: [docs/OPS.md](docs/OPS.md)
 ### Reverse proxy deployment (HTTPS / exposing only 443)
 
 When exposing ThreatX behind nginx/HTTPS, disable proxy buffering for SSE, forward
-`X-Forwarded-Proto`, and set `ARTEX_TRUSTED_PROXIES` to the proxy address/CIDR so login rate limits
+`X-Forwarded-Proto`, and set `THREATX_TRUSTED_PROXIES` to the proxy address/CIDR so login rate limits
 and HSTS work correctly. Full nginx example and security headers are in the
 [docs/OPS.md](docs/OPS.md) reverse-proxy section.
 
 ## Container sandbox
 
-`ARTEX_SANDBOX=required` is the default. Agent commands (`Bash`, shell, custom script tools) run
-inside disposable per-task `artex-worker` containers via `artex-runner` instead of the panel
-container. If `artex-runner` is unavailable, ThreatX refuses to start tasks and pauses running
-tasks; set `ARTEX_SANDBOX=off` only for explicit local development (logged loudly at startup and in
+`THREATX_SANDBOX=required` is the default. Agent commands (`Bash`, shell, custom script tools) run
+inside disposable per-task `threatx-worker` containers via `threatx-runner` instead of the panel
+container. If `threatx-runner` is unavailable, ThreatX refuses to start tasks and pauses running
+tasks; set `THREATX_SANDBOX=off` only for explicit local development (logged loudly at startup and in
 task event logs).
 
 ```bash
 ./install.sh          # first install
 ./update.sh           # existing checkout
 # manual from a source checkout:
-docker compose build artex artex-runner
-docker compose --profile build-only build artex-worker artex-egress-proxy
+docker compose build threatx threatx-runner
+docker compose --profile build-only build threatx-worker threatx-egress-proxy
 docker compose up -d
 # from published images:
 docker compose -f docker-compose.ghcr.yml --profile build-only pull
@@ -573,12 +573,12 @@ and security boundary are documented in [docs/SANDBOX.md](docs/SANDBOX.md).
   session transcript.
 - **Backups:** back up PostgreSQL, `data/`, `keys/`, `skills/` and evidence/archive storage; see
   [docs/OPS.md](docs/OPS.md) for consistent backup and restore steps.
-- **Secrets/key rotation:** `artex -rotate-secrets` or `scripts/rotate-secrets.sh` re-encrypts
+- **Secrets/key rotation:** `threatx -rotate-secrets` or `scripts/rotate-secrets.sh` re-encrypts
   sealed DB values transactionally and invalidates sessions; see [docs/OPS.md](docs/OPS.md).
 - **Updates:** `./update.sh` for checkouts; GHCR compose for published images; verify release
   archives against `SHA256SUMS`.
 - **Sandbox cleanup:** task worker/network resources are removed on task delete; if a runner was
-  interrupted, remove orphaned `artex-worker-*` containers/networks after confirming they are stale.
+  interrupted, remove orphaned `threatx-worker-*` containers/networks after confirming they are stale.
 - **Traffic/archive docs:** [docs/traffic-har.md](docs/traffic-har.md),
   [docs/traffic-rewrite-rules.md](docs/traffic-rewrite-rules.md),
   [docs/traffic-tamper-hooks.md](docs/traffic-tamper-hooks.md),
@@ -588,7 +588,7 @@ and security boundary are documented in [docs/SANDBOX.md](docs/SANDBOX.md).
 
 - **Self-hosted by default:** UI defaults to `127.0.0.1:8787`; first run uses a one-time setup
   token, then password-authenticated sessions. Login attempts are rate-limited per client IP and
-  proxy-aware via `ARTEX_TRUSTED_PROXIES`.
+  proxy-aware via `THREATX_TRUSTED_PROXIES`.
 - **Scope enforcement:** the target gate checks destinations before probes and proxy egress;
   approval rules and operation constraints bound autonomous actions; sandbox containers isolate
   tool execution and egress.

@@ -16,9 +16,9 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/Autumn-27/artex/probe"
-	"github.com/Autumn-27/artex/sandbox"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/probe"
+	"github.com/syrex1013/ThreatX/sandbox"
 )
 
 // SandboxRunner is the minimal execution interface the agent package needs from
@@ -122,7 +122,7 @@ func rewriteSandboxWorkdirCmd(cmd, taskDir, workDir string) string {
 // "error setting certificate file" (curl 77).
 var sandboxCAEnvVars = []string{"SSL_CERT_FILE", "CURL_CA_BUNDLE", "REQUESTS_CA_BUNDLE", "GIT_SSL_CAINFO", "NODE_EXTRA_CA_CERTS"}
 
-const sandboxCAContainerPath = "/workspace/.artex/ca-bundle.pem"
+const sandboxCAContainerPath = "/workspace/.threatx/ca-bundle.pem"
 
 // systemCABundlePaths are the panel's system root bundles, in preference
 // order. A var for tests; production reads the first that exists.
@@ -164,8 +164,8 @@ func combineCABundle(system, mitm []byte) []byte {
 }
 
 // rewriteSandboxCAEnv copies a trust bundle (system roots + the panel-side
-// MITM CA cert named by the CA env vars) into <taskDir>/.artex/ca-bundle.pem
-// (visible in the worker at /workspace/.artex/) and rewrites those vars to
+// MITM CA cert named by the CA env vars) into <taskDir>/.threatx/ca-bundle.pem
+// (visible in the worker at /workspace/.threatx/) and rewrites those vars to
 // the container path. Any failure leaves env unchanged.
 func rewriteSandboxCAEnv(taskDir string, env []string) []string {
 	if strings.TrimSpace(taskDir) == "" {
@@ -188,7 +188,7 @@ func rewriteSandboxCAEnv(taskDir string, env []string) []string {
 	if err != nil || len(pem) == 0 {
 		return env
 	}
-	destDir := filepath.Join(taskDir, ".artex")
+	destDir := filepath.Join(taskDir, ".threatx")
 	if err := os.MkdirAll(destDir, 0o775); err != nil {
 		return env
 	}
@@ -211,7 +211,7 @@ func rewriteSandboxCAEnv(taskDir string, env []string) []string {
 }
 
 // ExecInSandbox runs argv inside the task's worker container via the configured runner.
-// In ARTEX_SANDBOX=required mode it fails closed (no local fallback) and notifies
+// In THREATX_SANDBOX=required mode it fails closed (no local fallback) and notifies
 // OnUnavailable when the runner cannot be reached so the engine pauses the task.
 func ExecInSandbox(ctx context.Context, argv []string, workingDir string, timeoutMS int, env []string) (sandbox.ExecResponse, error) {
 	ex := activeSandboxExecutor.Load()
@@ -245,7 +245,7 @@ func ExecInSandbox(ctx context.Context, argv []string, workingDir string, timeou
 }
 
 // sandboxBashTool wraps the SDK Bash tool so all Bash invocations route through
-// artex-runner when ARTEX_SANDBOX=required (CONTRACT.md §§3, 6).
+// threatx-runner when THREATX_SANDBOX=required (CONTRACT.md §§3, 6).
 type sandboxBashTool struct {
 	actool.CoreTool
 }
@@ -275,7 +275,7 @@ func (t *sandboxBashTool) Call(ctx context.Context, input json.RawMessage, tc *a
 	}
 	resp, err := ExecInSandbox(ctx, []string{"bash", "-c", in.Command}, workDir, in.TimeoutMS, env)
 	if err != nil {
-		return actool.Errorf(fmt.Sprintf("Error: sandbox execution failed (ARTEX_SANDBOX=required, no local fallback): %v", err)), nil
+		return actool.Errorf(fmt.Sprintf("Error: sandbox execution failed (THREATX_SANDBOX=required, no local fallback): %v", err)), nil
 	}
 	return formatSandboxExecResult(resp, tc), nil
 }
@@ -314,7 +314,7 @@ func formatSandboxExecResult(resp sandbox.ExecResponse, tc *actool.ToolContext) 
 }
 
 // sandboxScopeDialContext wraps baseDial so every TCP connection made by panel
-// WebFetch in ARTEX_SANDBOX=required mode validates and pins the target IP via
+// WebFetch in THREATX_SANDBOX=required mode validates and pins the target IP via
 // the task's sandbox.EgressPolicy (blocking non-scope IPs, IMDS, loopback,
 // RFC1918, and IPv6 across all hops and redirects). proxyAddrs (the capture or
 // egress proxy) are dialed straight through: the proxy itself is not a task

@@ -24,7 +24,7 @@ func (s *Server) registerTrafficRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/traffic/rewrite-rules/{id}", s.rewriteDeleteRule)
 	mux.HandleFunc("POST /api/traffic/rewrite-rules/{id}/toggle", s.rewriteToggleRule)
 
-	// capture-proxy constrained Go tampering hooks (P4.2, operator-only, opt-in via ARTEX_TAMPER_HOOKS_ENABLED)
+	// capture-proxy constrained Go tampering hooks (P4.2, operator-only, opt-in via THREATX_TAMPER_HOOKS_ENABLED)
 	mux.HandleFunc("GET /api/traffic/hooks", s.tamperListHooks)
 	mux.HandleFunc("POST /api/traffic/hooks", s.tamperCreateHook)
 	mux.HandleFunc("PUT /api/traffic/hooks/{id}", s.tamperUpdateHook)

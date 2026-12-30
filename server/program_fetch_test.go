@@ -56,7 +56,7 @@ func TestExtractProgramHosts(t *testing.T) {
 }
 
 func TestFetchProgramPage(t *testing.T) {
-	t.Setenv("ARTEX_NOTIFY_ALLOW_LOCAL", "1")
+	t.Setenv("THREATX_NOTIFY_ALLOW_LOCAL", "1")
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/missing" {
 			w.WriteHeader(http.StatusNotFound)

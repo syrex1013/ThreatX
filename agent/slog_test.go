@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Autumn-27/artex/llmrec"
+	"github.com/syrex1013/ThreatX/llmrec"
 )
 
 type recordCaptureHandler struct {

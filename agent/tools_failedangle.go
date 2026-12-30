@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // failedAngleTool records and reads dead-end memory: approaches already tried

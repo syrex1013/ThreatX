@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/traffic"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 func TestBrowserCaptureProxyForwardsAndRecords(t *testing.T) {

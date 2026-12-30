@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/memory"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/memory"
 )
 
 // memorySearchTool is hybrid recall over the task's durable memory plus its

@@ -31,11 +31,11 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/traffic/rewrite"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
 	mproxy "github.com/lqqyt2423/go-mitmproxy/proxy"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/traffic/rewrite"
 	// The capture index is a local SQLite FTS store inside each capture dir
 	// (_index/index.sqlite): it must keep working when Postgres is down or
 	// unreachable, and it holds millions of high-churn index rows that do not
@@ -284,7 +284,7 @@ type Traffic struct {
 	// whole by SetRewriteRules and applied by the sink (rewrite_flow.go).
 	rewriteRules atomic.Pointer[rewrite.Set]
 	// tamperHooks is the compiled snapshot of enabled Go tampering hooks (P4.2),
-	// replaced by SetTamperHooks. Nil when ARTEX_TAMPER_HOOKS_ENABLED is off or
+	// replaced by SetTamperHooks. Nil when THREATX_TAMPER_HOOKS_ENABLED is off or
 	// no hooks are enabled.
 	tamperHooks atomic.Pointer[HookSet]
 	// snaps keeps the original of each request a rule rewrote until its
@@ -356,6 +356,13 @@ func Open(dir, addr string) (*Traffic, error) {
 	if err := os.Chmod(filepath.Join(dir, "_ca", "mitmproxy-ca.pem"), 0o600); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("restrict the MITM CA key: %w", err)
+	}
+	// go-mitmproxy creates the certificate under the process umask; without an
+	// explicit chmod a strict umask (077) leaves it unreadable to the agents'
+	// tools that must trust it.
+	if err := os.Chmod(filepath.Join(dir, "_ca", "mitmproxy-ca-cert.pem"), 0o644); err != nil {
+		db.Close()
+		return nil, fmt.Errorf("make the MITM CA certificate readable: %w", err)
 	}
 	// Upstream selection. By default (no global egress proxy set) targets are
 	// dialed DIRECTLY: go-mitmproxy's own default upstream uses

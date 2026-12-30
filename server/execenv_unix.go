@@ -51,7 +51,7 @@ func nameSet(names ...string) map[string]bool {
 // envExecKeep lists, comma-separated, names the drop shim keeps besides the
 // allowlist: the variables an MCP stdio server is given in its configuration. It is
 // not kept itself.
-const envExecKeep = "ARTEX_EXEC_KEEP"
+const envExecKeep = "THREATX_EXEC_KEEP"
 
 // executorEnvAllowed reports whether the variable name crosses to an agent process.
 // The locale categories are the fixed POSIX set: a variable whose name starts with
@@ -97,9 +97,9 @@ func sealExecutorEnv() error {
 }
 
 // keptExecCache returns the XDG_CACHE_HOME an MCP row configured explicitly
-// (named in ARTEX_EXEC_KEEP), or "". The drop shim keeps it instead of pointing
+// (named in THREATX_EXEC_KEEP), or "". The drop shim keeps it instead of pointing
 // XDG_CACHE_HOME at the executor home, so a baked shared cache such as the
-// Camoufox browser (ARTEX_CAMOUFOX_CACHE) stays reachable.
+// Camoufox browser (THREATX_CAMOUFOX_CACHE) stays reachable.
 func keptExecCache() string {
 	for _, n := range strings.Split(os.Getenv(envExecKeep), ",") {
 		if strings.TrimSpace(n) == "XDG_CACHE_HOME" {

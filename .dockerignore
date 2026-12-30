@@ -20,7 +20,7 @@ web/playwright-report
 server/webui
 
 # Build/runtime artifacts and secrets.
-/artex
+/threatx
 /dist
 /data
 keys

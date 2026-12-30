@@ -84,17 +84,17 @@ For each open port, emit a finding with the severity and "why an attacker cares"
 
 | Port | Service | Severity | Why it matters |
 |---|---|---|---|
-| 21 | FTP | HIGH | Anonymous read often enabled; cleartext creds. |
+| 21 | FTP | HIGH | Anonymous read often enabled; clethreatxt creds. |
 | 22 | SSH | LOW | Banner discloses version; brute-force surface. |
-| 23 | Telnet | HIGH | Cleartext protocol; should never be exposed. |
+| 23 | Telnet | HIGH | Clethreatxt protocol; should never be exposed. |
 | 25 | SMTP | LOW | Open relay risk; version banner. |
 | 53 | DNS | LOW | Recursion = DDoS amplifier; AXFR opportunism. |
 | 80 | HTTP | INFO | Standard. |
-| 110 | POP3 | LOW | Cleartext if no STARTTLS. |
+| 110 | POP3 | LOW | Clethreatxt if no STARTTLS. |
 | 111 | rpcbind | MEDIUM | NFS exports enumeration. |
 | 135 | MS RPC | HIGH | Enum via Impacket. |
 | 139 | NetBIOS-SSN | HIGH | File/printer enum. |
-| 143 | IMAP | LOW | Cleartext if no STARTTLS. |
+| 143 | IMAP | LOW | Clethreatxt if no STARTTLS. |
 | 161 | SNMP | HIGH | Community strings often `public`/`private`; full device enum. |
 | 389 | LDAP | HIGH | Anonymous bind = full directory dump. |
 | 443 | HTTPS | INFO | Standard. |

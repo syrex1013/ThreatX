@@ -18,7 +18,7 @@ Most recon generalizes; some sectors have unique attack-surface elements worth f
 ### 47.2 Finance
 
 - **SWIFT terminals** — typically internal-only; if external-facing, CRITICAL. Look for SWIFT Alliance Web Platform.
-- **FIX protocol** (electronic trading) — port 9876 (common); cleartext.
+- **FIX protocol** (electronic trading) — port 9876 (common); clethreatxt.
 - **Bloomberg terminals** — typically VDI; check for `bloomberg.com`-related auth surfaces.
 - **Trading platform vendors** — Fidessa, Charles River, Eze Software, Aladdin (BlackRock).
 - **Banking middleware** — Temenos T24, Finacle (Infosys), FIS, Jack Henry, Fiserv. Each has known CVE history.
@@ -43,7 +43,7 @@ Most recon generalizes; some sectors have unique attack-surface elements worth f
 
 ### 47.4 IoT / Consumer / SOHO
 
-- **MQTT** — port 1883 (cleartext), 8883 (TLS). Topics often readable without auth.
+- **MQTT** — port 1883 (clethreatxt), 8883 (TLS). Topics often readable without auth.
 - **CoAP** — port 5683 (UDP).
 - **UPnP / SSDP** — port 1900 (UDP); often discloses internal device map.
 - **Common router admin patterns:** `/cgi-bin/`, `/setup.cgi`, `/admin/index.html`. Default creds are the norm.

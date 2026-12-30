@@ -7,8 +7,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/norma/harness"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // runTrace retains the latest tool call so an interrupted run can identify the

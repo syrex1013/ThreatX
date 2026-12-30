@@ -90,7 +90,7 @@ func osintGet(ctx context.Context, client *http.Client, rawURL string, accept st
 		return nil, err
 	}
 	req.Header.Set("Accept", accept)
-	req.Header.Set("User-Agent", "artex-recon/1.0")
+	req.Header.Set("User-Agent", "threatx-recon/1.0")
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err

@@ -3,7 +3,7 @@ package server
 import (
 	"fmt"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // requireFindingPromotion refuses confirmed status until the finding has bound

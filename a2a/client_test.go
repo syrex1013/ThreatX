@@ -152,7 +152,7 @@ func TestClientStreamingV1And03(t *testing.T) {
 }
 
 func TestRenderTaskVersions(t *testing.T) {
-	v := TaskView{ID: "a1", ArtexID: "7", ContextID: "c1", Prompt: "do it", State: StateCompleted, Summary: "finished"}
+	v := TaskView{ID: "a1", ThreatXID: "7", ContextID: "c1", Prompt: "do it", State: StateCompleted, Summary: "finished"}
 	v1 := RenderTask(v, Version1)
 	if v1["kind"] != nil {
 		t.Fatalf("v1 must not carry kind: %v", v1)

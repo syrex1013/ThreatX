@@ -1,6 +1,6 @@
 # Handoff: Operator-Reported Bugs (resolved 0.13.2)
 
-Repository: `/Users/adrian/artex` (ThreatX / ARTEX).  
+Repository: `/Users/adrian/threatx` (ThreatX / THREATX).  
 Date: 2026-12-30.  
 Status: **addressed in release 0.13.2** (`cc241fbe` handoff fixes, `b376e2ab` console, follow-up prove_goal/notifications/chromium).
 
@@ -9,7 +9,7 @@ See `CHANGELOG.md` **[0.13.2]** for the full list. Original telemetry notes are 
 ## P0 — Broken tools / false positives
 
 ### 1. `http_impersonate` (77 errors, 100% fail rate)
-- **1a (67x):** `curl_cffi.curl.CurlError: curl: (7) CONNECT tunnel failed, response 404` inside `session.py:1016`. Proxy tunnel config/URL wrong when routing through `artex-egress-*`.
+- **1a (67x):** `curl_cffi.curl.CurlError: curl: (7) CONNECT tunnel failed, response 404` inside `session.py:1016`. Proxy tunnel config/URL wrong when routing through `threatx-egress-*`.
 - **1b (10x):** Schema contradiction — JSON validator expects `headers: string`; Go handler unmarshals `map[string]string`.
 
 ### 2. `WebFetch` (12 errors, 100% fail rate)

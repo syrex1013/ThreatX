@@ -18,7 +18,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
+	"github.com/syrex1013/ThreatX/agent"
 )
 
 const (
@@ -60,7 +60,7 @@ func challengeBrowserArgs(profileDir, proxy, ua, goos string) []string {
 		"--disable-renderer-backgrounding",
 		"--disable-backgrounding-occluded-windows",
 	}
-	if os.Getenv("ARTEX_CHALLENGE_HEADFUL") != "1" {
+	if os.Getenv("THREATX_CHALLENGE_HEADFUL") != "1" {
 		args = append([]string{"--headless=new"}, args...)
 	}
 	if goos == "windows" {
@@ -161,9 +161,9 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 
 	exe, err := findChromium()
 	if err != nil {
-		return nil, fmt.Errorf("challenge browser unavailable: %w (install Chromium/Playwright or set ARTEX_BROWSER_EXECUTABLE)", err)
+		return nil, fmt.Errorf("challenge browser unavailable: %w (install Chromium/Playwright or set THREATX_BROWSER_EXECUTABLE)", err)
 	}
-	root, err := os.MkdirTemp("", "artex-challenge-")
+	root, err := os.MkdirTemp("", "threatx-challenge-")
 	if err != nil {
 		return nil, fmt.Errorf("challenge browser temp dir: %w", err)
 	}
@@ -259,7 +259,7 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 				if json.Unmarshal(frame, &env) != nil {
 					continue
 				}
-				if os.Getenv("ARTEX_CHALLENGE_DEBUG") != "" {
+				if os.Getenv("THREATX_CHALLENGE_DEBUG") != "" {
 					switch env.Method {
 					case "Runtime.exceptionThrown", "Log.entryAdded", "Network.loadingFailed", "Runtime.consoleAPICalled":
 						log.Printf("[challenge] event %s: %.500s", env.Method, string(env.Params))
@@ -419,7 +419,7 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 		ElapsedMS:         time.Since(start).Milliseconds(),
 	}
 	if !solved {
-		if os.Getenv("ARTEX_CHALLENGE_DEBUG") != "" {
+		if os.Getenv("THREATX_CHALLENGE_DEBUG") != "" {
 			log.Printf("[challenge] debug page: %s", evalChallengeDebug(ctx, conn, sid))
 			for _, c := range res.Cookies {
 				v := c.Value
@@ -435,8 +435,8 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 				}
 				if json.Unmarshal(shot, &r) == nil && r.Data != "" {
 					if raw, derr := base64.StdEncoding.DecodeString(r.Data); derr == nil {
-						_ = os.WriteFile("/tmp/artex-challenge-debug.png", raw, 0o600)
-						log.Printf("[challenge] debug screenshot: /tmp/artex-challenge-debug.png")
+						_ = os.WriteFile("/tmp/threatx-challenge-debug.png", raw, 0o600)
+						log.Printf("[challenge] debug screenshot: /tmp/threatx-challenge-debug.png")
 					}
 				}
 			}

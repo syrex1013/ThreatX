@@ -81,7 +81,7 @@ Person:
     - adoe@acme.com         (TENTATIVE)
     - alice@acme.com        (TENTATIVE)
   breach_hits:
-    - alice.doe@acme.com    (HudsonRock; cleartext password redacted; FIRM)
+    - alice.doe@acme.com    (HudsonRock; clethreatxt password redacted; FIRM)
   pretext_hooks:
     - "DevOps tooling vendor evaluation" (recent posts)
     - "Boston DevOps Days speaker" (conference activity)

@@ -11,12 +11,12 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/traffic"
 	"github.com/Autumn-27/norma/skill"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 // mcpUntrustedNote is appended to every MCP tool description: a one-line
@@ -108,14 +108,14 @@ func wireAgentAugment(pg *db.DB, skillDir, dataDir string, hostTools func() ([]a
 				dial, shared, gateOnly := m, false, false
 				if cf := camoufoxMCPRow(m, dataDir); cf != nil {
 					if agent.SandboxRequired() && !sharedBrowserAllowedInSandbox(ctx, m) {
-						logExecOnce("[sandbox] skipping camoufox browser MCP %q (ARTEX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
+						logExecOnce("[sandbox] skipping camoufox browser MCP %q (THREATX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
 						continue
 					}
 					dial = cf
 					gateOnly = true
 				} else if browser != nil && isSharedBrowserMCP(m) {
 					if agent.SandboxRequired() && !sharedBrowserAllowedInSandbox(ctx, m) {
-						logExecOnce("[sandbox] skipping direct-network shared browser MCP %q (ARTEX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
+						logExecOnce("[sandbox] skipping direct-network shared browser MCP %q (THREATX_SANDBOX=required requires target_gate=on or explicit browser/egress proxy)", m.Name)
 						continue
 					}
 					var revoke func()
@@ -128,7 +128,7 @@ func wireAgentAugment(pg *db.DB, skillDir, dataDir string, hostTools func() ([]a
 					// Platform-owned shared-browser MCP is prepared above; ordinary
 					// agent-configurable stdio MCPs stay on the panel ban list. Log once so
 					// every agent run does not repeat the warning.
-					logExecOnce("[sandbox] skipping local stdio MCP %q on panel (ARTEX_SANDBOX=required: panel never runs local agent subprocesses)", m.Name)
+					logExecOnce("[sandbox] skipping local stdio MCP %q on panel (THREATX_SANDBOX=required: panel never runs local agent subprocesses)", m.Name)
 					continue
 				}
 				cl, err := connectMCP(ctx, dial, priv)
@@ -500,7 +500,7 @@ func jsonStrMap(raw json.RawMessage) map[string]string {
 
 // sharedBrowserAllowedInSandbox requires either the task's target gate to be
 // enabled or an explicit proxy to be configured on the browser/panel before
-// attaching the opt-in panel-hosted shared browser in ARTEX_SANDBOX=required mode.
+// attaching the opt-in panel-hosted shared browser in THREATX_SANDBOX=required mode.
 func sharedBrowserAllowedInSandbox(ctx context.Context, m *db.MCPServer) bool {
 	if scope, ok := intercept.TargetScopeFromContext(ctx); ok && scope.Enabled != nil && scope.Enabled() {
 		return true
@@ -511,7 +511,7 @@ func sharedBrowserAllowedInSandbox(ctx context.Context, m *db.MCPServer) bool {
 			return true
 		}
 	}
-	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "ARTEX_EGRESS_PROXY"} {
+	for _, k := range []string{"HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy", "THREATX_EGRESS_PROXY"} {
 		if strings.TrimSpace(os.Getenv(k)) != "" {
 			return true
 		}

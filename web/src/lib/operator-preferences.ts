@@ -7,8 +7,8 @@ import { getLocalStorageValue, setLocalStorageValue } from "@/lib/local-storage.
 export type TableDensity = "comfortable" | "compact";
 export type HomeRoute = "/dashboard" | "/function/tasks";
 
-export const TABLE_DENSITY_KEY = "artex_table_density";
-export const HOME_ROUTE_KEY = "artex_home_route";
+export const TABLE_DENSITY_KEY = "threatx_table_density";
+export const HOME_ROUTE_KEY = "threatx_home_route";
 
 export const DEFAULT_TABLE_DENSITY: TableDensity = "comfortable";
 export const DEFAULT_HOME_ROUTE: HomeRoute = "/dashboard";

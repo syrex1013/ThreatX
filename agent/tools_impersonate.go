@@ -10,9 +10,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/evaloop"
-	"github.com/Autumn-27/artex/probe"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/evaloop"
+	"github.com/syrex1013/ThreatX/probe"
 )
 
 func (t *ToolSet) httpImpersonateTool() actool.CoreTool {

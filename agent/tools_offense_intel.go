@@ -8,8 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 func (t *ToolSet) deadHostTool() actool.CoreTool {

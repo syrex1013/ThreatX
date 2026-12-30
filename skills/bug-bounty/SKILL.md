@@ -783,7 +783,7 @@ Frontend reads Content-Length: 13 -> sends all. Backend reads Transfer-Encoding 
 - [ ] Certificate pinning bypass (Frida/objection)
 - [ ] Exported activities/receivers (AndroidManifest.xml)
 - [ ] Deep link injection
-- [ ] Shared preferences / SQLite in cleartext
+- [ ] Shared preferences / SQLite in clethreatxt
 - [ ] WebView JavaScript bridge
 - [ ] Mobile API often uses older/different API version than web
 

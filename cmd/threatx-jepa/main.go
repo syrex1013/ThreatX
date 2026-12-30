@@ -1,6 +1,6 @@
-// Command artex-jepa launches the local, loopback-bound JEPA model sidecar.
+// Command threatx-jepa launches the local, loopback-bound JEPA model sidecar.
 // The sidecar is opt-in and answer-only: it returns advisory hints from redacted
-// snapshots; ARTEX never lets scope, target or C2 decisions depend solely on it.
+// snapshots; THREATX never lets scope, target or C2 decisions depend solely on it.
 package main
 
 import (
@@ -17,7 +17,7 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/Autumn-27/artex/jepa"
+	"github.com/syrex1013/ThreatX/jepa"
 )
 
 // validateListen verifies host:port is loopback-bound.
@@ -41,12 +41,12 @@ func findScript(explicit string) (string, error) {
 		candidates = append(candidates, explicit)
 	} else {
 		candidates = append(candidates, "jepa_server.py",
-			filepath.Join("cmd", "artex-jepa", "jepa_server.py"))
+			filepath.Join("cmd", "threatx-jepa", "jepa_server.py"))
 		if exe, err := os.Executable(); err == nil {
 			dir := filepath.Dir(exe)
 			candidates = append(candidates,
 				filepath.Join(dir, "jepa_server.py"),
-				filepath.Join(dir, "..", "cmd", "artex-jepa", "jepa_server.py"))
+				filepath.Join(dir, "..", "cmd", "threatx-jepa", "jepa_server.py"))
 		}
 	}
 	for _, c := range candidates {
@@ -65,11 +65,11 @@ func main() {
 	flag.Parse()
 
 	if err := validateListen(*listen); err != nil {
-		log.Fatalf("[artex-jepa] %v", err)
+		log.Fatalf("[threatx-jepa] %v", err)
 	}
 	path, err := findScript(*script)
 	if err != nil {
-		log.Fatalf("[artex-jepa] %v", err)
+		log.Fatalf("[threatx-jepa] %v", err)
 	}
 	args := []string{path, "--listen", *listen}
 	if strings.TrimSpace(*model) != "" {
@@ -81,8 +81,8 @@ func main() {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	cmd.Stdin = os.Stdin
-	log.Printf("[artex-jepa] starting %s %v", *python, args)
+	log.Printf("[threatx-jepa] starting %s %v", *python, args)
 	if err := cmd.Run(); err != nil && !errors.Is(ctx.Err(), context.Canceled) {
-		log.Fatalf("[artex-jepa] sidecar exited: %v", err)
+		log.Fatalf("[threatx-jepa] sidecar exited: %v", err)
 	}
 }

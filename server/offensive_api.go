@@ -8,12 +8,12 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Autumn-27/artex/audit"
-	"github.com/Autumn-27/artex/c2"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/ingest"
-	"github.com/Autumn-27/artex/protocols"
-	"github.com/Autumn-27/artex/vulndb"
+	"github.com/syrex1013/ThreatX/audit"
+	"github.com/syrex1013/ThreatX/c2"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/ingest"
+	"github.com/syrex1013/ThreatX/protocols"
+	"github.com/syrex1013/ThreatX/vulndb"
 )
 
 func pathInt64(r *http.Request, name string) int64 {
@@ -241,7 +241,7 @@ func (s *Server) auditScan(w http.ResponseWriter, r *http.Request) {
 	root := strings.TrimSpace(req.Path)
 	commit := ""
 	if strings.TrimSpace(req.RepoURL) != "" {
-		dest := filepath.Join(os.TempDir(), "artex-audit-api-"+strconv.FormatInt(timeNowUnixNano(), 10))
+		dest := filepath.Join(os.TempDir(), "threatx-audit-api-"+strconv.FormatInt(timeNowUnixNano(), 10))
 		sha, err := audit.PullRepo(r.Context(), req.RepoURL, dest)
 		if err != nil {
 			writeErr(w, 400, err.Error())

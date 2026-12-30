@@ -23,12 +23,12 @@ benchmark-results/
 *.db-shm
 
 # Single-binary/update artifacts (embedded frontend binary, staging, backups)
-/artex
-/artex.new
-/artex.new.sha256
-/artex.old
-/artex.failed
-/artex.upgrade.json
+/threatx
+/threatx.new
+/threatx.new.sha256
+/threatx.old
+/threatx.failed
+/threatx.upgrade.json
 /dist/
 /server/webui/dist/
 /server/webui/.frontend-fingerprint
@@ -101,3 +101,5 @@ Thumbs.db
 .pi/
 md
 omp-session-*.html
+
+.pi-loop.json*

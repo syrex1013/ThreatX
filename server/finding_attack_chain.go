@@ -6,7 +6,7 @@ import (
 	"log"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // Auto attack-chain continuation (PLAN.md). A finding that reached the machine

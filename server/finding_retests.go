@@ -16,10 +16,10 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/intercept"
 )
 
 // onFindingRecorded is the wired FindingRecordedHook: auto-retest queueing
@@ -34,12 +34,12 @@ func (s *Server) onFindingRecorded(findingID int64, severity string) {
 }
 
 // a2aVerifyRecordedFinding asks the configured external verifier agent
-// (ARTEX_A2A_VERIFIER_URL) to confirm or refute a critical/high finding. The
+// (THREATX_A2A_VERIFIER_URL) to confirm or refute a critical/high finding. The
 // verdict lands as an inferred a2a-sourced fact in the finding's task graph;
 // a REFUTED verdict marks a not-yet-verified finding false_positive with the
 // reason. Unset URL = no-op.
 func (s *Server) a2aVerifyRecordedFinding(findingID int64, severity string) {
-	verifierURL := strings.TrimSpace(os.Getenv("ARTEX_A2A_VERIFIER_URL"))
+	verifierURL := strings.TrimSpace(os.Getenv("THREATX_A2A_VERIFIER_URL"))
 	if verifierURL == "" {
 		return
 	}

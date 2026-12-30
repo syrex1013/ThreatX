@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/oob"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/oob"
 )
 
 // oobServerFromContext carries an optional OOB server for the current run.

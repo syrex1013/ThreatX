@@ -144,7 +144,7 @@ pip install --break-system-packages iphone_backup_decrypt   # for encrypted loca
 plutil -extract NSAppTransportSecurity xml1 -o - Info.plist
 ```
 Red flags in the output:
-- `NSAllowsArbitraryLoads = true` at the top level — HTTP (cleartext) allowed anywhere, app-wide.
+- `NSAllowsArbitraryLoads = true` at the top level — HTTP (clethreatxt) allowed anywhere, app-wide.
 - Per-domain `NSExceptionAllowsInsecureHTTPLoads = true` for a domain that carries auth tokens.
 - `NSAllowsArbitraryLoadsInWebContent = true` — WKWebView traffic exempted, common blind spot.
 

@@ -15,17 +15,17 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/a2a"
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/mcphttp"
+	"github.com/syrex1013/ThreatX/a2a"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/mcphttp"
 )
 
 // A2A (Agent2Agent) server: JSON-RPC 2.0 over HTTP at POST /api/a2a (behind
 // the panel JWT via the /api/ mux), agent card at /.well-known/agent-card.json.
 // Protocol v1.0 is primary; 0.3 method names and flat/kebab wire shapes are
 // accepted when the client sends A2A-Version: 0.3 (or omits the header, per
-// spec). Each A2A task maps to one artex task (a2a_tasks table) created
+// spec). Each A2A task maps to one threatx task (a2a_tasks table) created
 // through the same launchTask path as spawn_task.
 
 var (
@@ -44,7 +44,7 @@ type a2aBackend interface {
 
 // a2aSubber is an optional backend capability: live activity wake-ups for SSE.
 type a2aSubber interface {
-	subscribe(artexTaskID string) (<-chan db.Activity, func())
+	subscribe(threatxTaskID string) (<-chan db.Activity, func())
 }
 
 func (s *Server) a2aBackend() a2aBackend {
@@ -75,7 +75,7 @@ func (p *a2aProdBackend) create(ctx context.Context, prompt, contextID string) (
 	if contextID == "" {
 		contextID = id
 	}
-	rec := &db.A2ATaskRecord{A2AID: id, ArtexTaskID: t.ID, ContextID: contextID, Prompt: prompt}
+	rec := &db.A2ATaskRecord{A2AID: id, ThreatXTaskID: t.ID, ContextID: contextID, Prompt: prompt}
 	if err := s.m.pg.InsertA2ATask(*rec); err != nil {
 		return nil, err
 	}
@@ -100,22 +100,22 @@ func (p *a2aProdBackend) view(rec *db.A2ATaskRecord) (a2a.TaskView, error) {
 	s := p.s
 	v := a2a.TaskView{
 		ID:        rec.A2AID,
-		ArtexID:   rec.ArtexTaskID,
+		ThreatXID: rec.ThreatXTaskID,
 		ContextID: rec.ContextID,
 		Prompt:    rec.Prompt,
 		State:     a2a.StateSubmitted,
 	}
 	terminal := ""
-	if t, ok := s.m.Task(rec.ArtexTaskID); ok {
+	if t, ok := s.m.Task(rec.ThreatXTaskID); ok {
 		st := s.resolvedTaskStatus(t)
-		v.State = a2aStateForArtex(st)
+		v.State = a2aStateForThreatX(st)
 		if isTerminalStatus(st) {
 			terminal = st
 			v.Summary = s.lastTaskSummary(t)
 		}
-	} else if n, err := strconv.ParseInt(rec.ArtexTaskID, 10, 64); err == nil {
+	} else if n, err := strconv.ParseInt(rec.ThreatXTaskID, 10, 64); err == nil {
 		if pt, err := s.m.pg.GetTask(n); err == nil && pt != nil {
-			v.State = a2aStateForArtex(pt.Status)
+			v.State = a2aStateForThreatX(pt.Status)
 			if isTerminalStatus(pt.Status) {
 				terminal = pt.Status
 			}
@@ -127,8 +127,8 @@ func (p *a2aProdBackend) view(rec *db.A2ATaskRecord) (a2a.TaskView, error) {
 	return v, nil
 }
 
-// a2aStateForArtex maps an artex task status to the canonical A2A state.
-func a2aStateForArtex(st string) string {
+// a2aStateForThreatX maps a threatx task status to the canonical A2A state.
+func a2aStateForThreatX(st string) string {
 	switch st {
 	case "done":
 		return a2a.StateCompleted
@@ -190,7 +190,7 @@ func (p *a2aProdBackend) cancel(ctx context.Context, rec *db.A2ATaskRecord) (a2a
 		return v, errA2ANotCancelable
 	}
 	if !rec.Canceled {
-		if t, ok := s.m.Task(rec.ArtexTaskID); ok && s.resolvedTaskStatus(t) != "paused" {
+		if t, ok := s.m.Task(rec.ThreatXTaskID); ok && s.resolvedTaskStatus(t) != "paused" {
 			if _, err := s.applyTaskControl(t, "pause"); err != nil && !strings.Contains(err.Error(), "already paused") {
 				return v, err
 			}
@@ -203,8 +203,8 @@ func (p *a2aProdBackend) cancel(ctx context.Context, rec *db.A2ATaskRecord) (a2a
 	return p.view(rec)
 }
 
-func (p *a2aProdBackend) subscribe(artexTaskID string) (<-chan db.Activity, func()) {
-	return p.s.engine.Broadcaster().Subscribe(artexTaskID)
+func (p *a2aProdBackend) subscribe(threatxTaskID string) (<-chan db.Activity, func()) {
+	return p.s.engine.Broadcaster().Subscribe(threatxTaskID)
 }
 
 // --- JSON-RPC layer ---
@@ -430,7 +430,7 @@ func (s *Server) a2aStream(w http.ResponseWriter, r *http.Request, be a2aBackend
 	var wake <-chan db.Activity
 	var unsub func()
 	if sub, ok := be.(a2aSubber); ok {
-		wake, unsub = sub.subscribe(rec.ArtexTaskID)
+		wake, unsub = sub.subscribe(rec.ThreatXTaskID)
 		defer unsub()
 	}
 	send := func(result any) {
@@ -520,7 +520,7 @@ func (s *Server) a2aStream(w http.ResponseWriter, r *http.Request, be a2aBackend
 // a2aGuardedClient applies the MCP client's dial policy to outbound A2A peers:
 // loopback, link-local (including the cloud metadata endpoints), unspecified
 // and multicast addresses are refused before a connection is made, so DNS
-// rebinding and redirects are covered too. ARTEX_A2A_ALLOW_LOCAL=1 exempts
+// rebinding and redirects are covered too. THREATX_A2A_ALLOW_LOCAL=1 exempts
 // loopback only, for a peer running on the same host. RFC1918 peers stay
 // reachable: an agent on an engagement network is a normal deployment.
 func a2aGuardedClient() *http.Client {
@@ -535,20 +535,20 @@ func a2aGuardedClient() *http.Client {
 	t.Proxy = nil
 	t.DialContext = (&net.Dialer{
 		Timeout: 10 * time.Second,
-		Control: mcphttp.DialControl("ARTEX_A2A_ALLOW_LOCAL", "a2a"),
+		Control: mcphttp.DialControl("THREATX_A2A_ALLOW_LOCAL", "a2a"),
 	}).DialContext
 	return &http.Client{Transport: t}
 }
 
 // a2aSendHook backs the worker's a2a_send tool: empty URL stays in-process
-// (artex task via the same backend), a URL dials that agent with the A2A
-// client (bearer from ARTEX_A2A_TOKEN).
+// (threatx task via the same backend), a URL dials that agent with the A2A
+// client (bearer from THREATX_A2A_TOKEN).
 func (s *Server) a2aSendHook(ctx context.Context, in agent.A2ASendInput) (agent.A2ASendResult, error) {
 	if strings.TrimSpace(in.Message) == "" {
 		return agent.A2ASendResult{}, fmt.Errorf("message is required")
 	}
 	if in.URL != "" {
-		cl, err := a2a.DiscoverWithClient(ctx, in.URL, os.Getenv("ARTEX_A2A_TOKEN"), "", a2aGuardedClient())
+		cl, err := a2a.DiscoverWithClient(ctx, in.URL, os.Getenv("THREATX_A2A_TOKEN"), "", a2aGuardedClient())
 		if err != nil {
 			return agent.A2ASendResult{}, err
 		}
@@ -617,7 +617,7 @@ func (s *Server) a2aSendHook(ctx context.Context, in agent.A2ASendInput) (agent.
 			}
 		}
 	}
-	return agent.A2ASendResult{TaskID: v.ID, ArtexTaskID: v.ArtexID, ContextID: v.ContextID, State: v.State, Summary: v.Summary}, nil
+	return agent.A2ASendResult{TaskID: v.ID, ThreatXTaskID: v.ThreatXID, ContextID: v.ContextID, State: v.State, Summary: v.Summary}, nil
 }
 
 // a2aTaskText extracts the best human text from a normalized task.

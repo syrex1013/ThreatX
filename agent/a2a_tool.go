@@ -3,13 +3,13 @@ package agent
 import (
 	"context"
 	"encoding/json"
-	"github.com/Autumn-27/artex/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/db"
 	"strings"
 	"sync"
 )
 
-// A2ASendInput is one a2a_send invocation. URL empty targets this artex
+// A2ASendInput is one a2a_send invocation. URL empty targets this threatx
 // deployment itself (in-process); a set URL dials that A2A agent.
 type A2ASendInput struct {
 	URL       string
@@ -28,7 +28,7 @@ type A2AArtifact struct {
 // A2ASendResult is the peer task's outcome as reported back to the caller.
 type A2ASendResult struct {
 	TaskID               string        `json:"task_id"`
-	ArtexTaskID          string        `json:"artex_task_id,omitempty"`
+	ThreatXTaskID        string        `json:"threatx_task_id,omitempty"`
 	ContextID            string        `json:"context_id,omitempty"`
 	State                string        `json:"state"`
 	Summary              string        `json:"summary,omitempty"`
@@ -38,7 +38,7 @@ type A2ASendResult struct {
 }
 
 // A2ASendHookFunc executes one A2A send. The server wires it to either the
-// in-process backend (local artex tasks) or the a2a client (external agents).
+// in-process backend (local threatx tasks) or the a2a client (external agents).
 type A2ASendHookFunc func(ctx context.Context, in A2ASendInput) (A2ASendResult, error)
 
 var (
@@ -60,13 +60,13 @@ func getA2AHook() A2ASendHookFunc {
 }
 
 // a2aSendTool lets a worker delegate work to another agent over A2A: another
-// artex task (empty URL) or any external A2A agent (card/RPC URL).
+// threatx task (empty URL) or any external A2A agent (card/RPC URL).
 func (t *ToolSet) a2aSendTool() actool.CoreTool {
 	return writeTool("a2a_send",
-		"Send a message to another agent over A2A (Agent2Agent) and get its task back. Empty url targets this artex deployment itself (spawns a new artex task for the message). Set url to an external agent's base URL or agent-card URL to delegate there. wait=true blocks until the peer task finishes and returns its summary; wait=false returns immediately with the new task id/state.",
+		"Send a message to another agent over A2A (Agent2Agent) and get its task back. Empty url targets this threatx deployment itself (spawns a new threatx task for the message). Set url to an external agent's base URL or agent-card URL to delegate there. wait=true blocks until the peer task finishes and returns its summary; wait=false returns immediately with the new task id/state.",
 		obj(map[string]any{
 			"message":    str("the message/task text to send (required)"),
-			"url":        str("optional: external A2A agent base URL or agent-card URL; empty = this artex deployment"),
+			"url":        str("optional: external A2A agent base URL or agent-card URL; empty = this threatx deployment"),
 			"context_id": str("optional: conversation context id to group related tasks"),
 			"task_id":    str("optional: continue an existing peer task by id"),
 			"wait":       map[string]any{"type": "boolean", "description": "optional: wait until the peer task reaches a terminal state and return its result summary"},

@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/chains"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/probe"
-	"github.com/Autumn-27/artex/traffic"
+	"github.com/syrex1013/ThreatX/chains"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/probe"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 const offenseCatalogBodyLimit = 512 << 10

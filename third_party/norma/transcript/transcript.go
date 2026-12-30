@@ -98,6 +98,20 @@ func (s *Store) Append(path string, recs ...Record) error {
 	return w.Flush()
 }
 
+// Reset deletes the persisted conversation for a session (main transcript and
+// subagent sidechains), so the next Resume starts from an empty history.
+func (s *Store) Reset(sessionID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := os.Remove(s.MainPath(sessionID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	if err := os.RemoveAll(filepath.Join(s.dir, sessionID)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	return nil
+}
+
 // Load reads all records from a transcript file. A missing file yields no
 // records and no error (a fresh session).
 func (s *Store) Load(path string) ([]Record, error) {

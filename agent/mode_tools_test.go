@@ -6,10 +6,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/jepa"
 	"github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/jepa"
 )
 
 func namedTool(name string) actool.CoreTool {

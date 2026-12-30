@@ -46,7 +46,7 @@ $hr.data.clients_urls   | Sort-Object -Property occurrence -Descending | Select-
 
 **Free-tier caveats (CRITICAL to know):**
 - Subdomain hostnames in `data.*_urls[]` past the first few are **redacted with asterisks** (`*****.target.com`). Pivot to paid Cavalier tier or other sources for unredacted.
-- Free endpoint returns counts + sample URLs only. Cleartext passwords + emails are **never** in the free response.
+- Free endpoint returns counts + sample URLs only. Clethreatxt passwords + emails are **never** in the free response.
 - Rate limit ~1 req/sec/IP; 429 on burst. Sleep 1s between calls.
 - For unredacted creds + bulk enumeration → paid Cavalier portal.
 

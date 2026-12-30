@@ -1,7 +1,7 @@
 package server
 
 import (
-	"github.com/Autumn-27/artex/agent"
+	"github.com/syrex1013/ThreatX/agent"
 )
 
 // settingAgentLanguage stores the language agents use for natural-language

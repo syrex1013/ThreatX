@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/guard"
+	"github.com/syrex1013/ThreatX/guard"
 )
 
 type roundTripFunc func(*http.Request) (*http.Response, error)

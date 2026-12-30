@@ -9,20 +9,20 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // Camoufox anti-detect browser backend.
 //
 // The seeded "browser" MCP row still points at playwright-mcp + Chromium. When
-// the camoufox-playwright-mcp server is installed, ARTEX re-points the stock
+// the camoufox-playwright-mcp server is installed, THREATX re-points the stock
 // row at it at dial time (the DB row itself is untouched, so an operator who
 // customized the row keeps their command). The Python server launches
 // Camoufox — a Firefox build with C++-level fingerprint spoofing — with
 // geoip locale/timezone matching, humanized input and COOP disabled (the last
 // one lets Cloudflare Turnstile checkboxes be clicked at all).
 //
-// ARTEX_BROWSER_BACKEND selects the backend:
+// THREATX_BROWSER_BACKEND selects the backend:
 //
 //	auto (default) — camoufox when the server binary is on PATH, else chromium
 //	camoufox       — camoufox, failing loudly when the binary is missing
@@ -40,7 +40,7 @@ var camoufoxMCPInstalled = sync.OnceValue(func() bool {
 })
 
 func browserBackendCamoufox() bool {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv("ARTEX_BROWSER_BACKEND"))) {
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("THREATX_BROWSER_BACKEND"))) {
 	case "camoufox":
 		return true
 	case "chromium", "chrome", "playwright":
@@ -86,7 +86,7 @@ func camoufoxMCPConfigPath(dataDir string) string {
 
 // camoufoxMCPOptions returns the camoufoxOptions object for the generated
 // config: every anti-detect feature the launcher offers that does not need a
-// paid Camoucat tier or break page functionality. ARTEX_CAMOUFOX_OPTIONS (a
+// paid Camoucat tier or break page functionality. THREATX_CAMOUFOX_OPTIONS (a
 // JSON object) overrides individual keys for operators who need tuning.
 func camoufoxMCPOptions() map[string]any {
 	opts := map[string]any{
@@ -94,14 +94,14 @@ func camoufoxMCPOptions() map[string]any {
 		"humanize":     true, // human-like cursor/keyboard cadence
 		"disable_coop": true, // lets Turnstile-style cross-origin checkboxes be clicked
 	}
-	if raw := strings.TrimSpace(os.Getenv("ARTEX_CAMOUFOX_OPTIONS")); raw != "" {
+	if raw := strings.TrimSpace(os.Getenv("THREATX_CAMOUFOX_OPTIONS")); raw != "" {
 		var over map[string]any
 		if err := json.Unmarshal([]byte(raw), &over); err == nil {
 			for k, v := range over {
 				opts[k] = v
 			}
 		} else {
-			log.Printf("[browser] ARTEX_CAMOUFOX_OPTIONS is not a JSON object, ignoring: %v", err)
+			log.Printf("[browser] THREATX_CAMOUFOX_OPTIONS is not a JSON object, ignoring: %v", err)
 		}
 	}
 	return opts
@@ -195,9 +195,9 @@ func camoufoxMCPRow(m *db.MCPServer, dataDir string) *db.MCPServer {
 		}
 	}
 	// Camoufox resolves its browser cache through XDG_CACHE_HOME (platformdirs).
-	// The image bakes the download under ARTEX_CAMOUFOX_CACHE, a shared dir the
+	// The image bakes the download under THREATX_CAMOUFOX_CACHE, a shared dir the
 	// executor uid can read; without it the per-user cache would be empty.
-	cache := strings.TrimSpace(os.Getenv("ARTEX_CAMOUFOX_CACHE"))
+	cache := strings.TrimSpace(os.Getenv("THREATX_CAMOUFOX_CACHE"))
 	if cache == "" {
 		cache = strings.TrimSpace(os.Getenv("XDG_CACHE_HOME"))
 	}

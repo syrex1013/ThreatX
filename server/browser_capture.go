@@ -12,8 +12,8 @@ import (
 	"sync"
 	"time"
 
-	pgdb "github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/traffic"
+	pgdb "github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 // Task-scoped headless browser traffic capture: one loopback proxy per task,

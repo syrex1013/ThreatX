@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """OpenAI-compatible shim over the `muse` CLI (headless `muse exec`).
 
-ARTEX talks to LLM profiles over HTTP (format=openai). This shim lets a
+THREATX talks to LLM profiles over HTTP (format=openai). This shim lets a
 profile use the local Muse CLI subscription instead of an API endpoint:
 
     profile: format=openai, streaming=false,
@@ -11,7 +11,7 @@ Each chat completion becomes one `muse exec --json` subprocess run.
 Tool calling: when the request carries tools, the model is instructed to
 answer with JSON {"text": ..., "tool_calls": [{"name": ..., "arguments": {...}}]}
 and the shim translates that into OpenAI tool_calls. Muse itself must not
-execute anything — ARTEX (the caller) executes tools.
+execute anything — THREATX (the caller) executes tools.
 
 Stdlib only. Usage: python3 scripts/muse-shim.py [port]   (default 8791, 127.0.0.1)
 Env: MUSE_BIN (default "muse"), MUSE_MODEL (default "muse-ember-1.1"),
@@ -63,7 +63,7 @@ def build_prompt(body):
                 "parameters": fn.get("parameters", {}),
             })
         lines.append(
-            "You are the language-model brain inside an external agent loop (ARTEX). "
+            "You are the language-model brain inside an external agent loop (THREATX). "
             "You do NOT execute anything yourself: no bash, no file edits, no web. "
             "All actions happen outside you via tool calls you emit.\n"
             "Respond with ONLY a JSON object, no prose outside it, shaped exactly:\n"
@@ -138,7 +138,7 @@ def run_muse(prompt, model):
 def extract_json_object(text):
     # Muse may prepend reasoning/prose before the JSON envelope. Scan every
     # "{" position, raw-decode candidates, and prefer the last object that
-    # carries the ARTEX keys (text/tool_calls).
+    # carries the THREATX keys (text/tool_calls).
     decoder = json.JSONDecoder()
     found = None
     fallback = None
@@ -249,7 +249,7 @@ class Handler(BaseHTTPRequestHandler):
             self._json(200, result)
         except subprocess.TimeoutExpired:
             self._json(504, {"error": {"message": f"muse exec timed out after {TIMEOUT}s"}})
-        except Exception as exc:  # surface as provider error so ARTEX failover can rotate
+        except Exception as exc:  # surface as provider error so THREATX failover can rotate
             self._json(502, {"error": {"message": str(exc)}})
 
 

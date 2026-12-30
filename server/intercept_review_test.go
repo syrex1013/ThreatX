@@ -7,9 +7,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
 	"github.com/Autumn-27/norma/llm"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/intercept"
 )
 
 type reviewCaptureProvider struct{ request llm.CompletionRequest }

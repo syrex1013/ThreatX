@@ -20,8 +20,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
 	"github.com/pgvector/pgvector-go"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // Kinds of stored memory.

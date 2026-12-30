@@ -6,7 +6,7 @@ import (
 	"time"
 )
 
-// Allow-all scope policy: with ARTEX_AGENT_SCOPE_AUTO_APPROVE=true,
+// Allow-all scope policy: with THREATX_AGENT_SCOPE_AUTO_APPROVE=true,
 // agent-added scope is operator-approved (egress-granting) regardless of
 // the caller-supplied source (spoof-proof), except broad cidrs. Off by
 // default: coverage-only.
@@ -22,7 +22,7 @@ func TestAgentScopeAutoApprove(t *testing.T) {
 	stamp := time.Now().UnixNano()
 
 	// Default (env unset): coverage-only.
-	t.Setenv("ARTEX_AGENT_SCOPE_AUTO_APPROVE", "")
+	t.Setenv("THREATX_AGENT_SCOPE_AUTO_APPROVE", "")
 	ts, err := assets.AddAgentScope(task.ID, "root_domain", fmt.Sprintf("off%d.com", stamp), "agent", "manual")
 	if err != nil {
 		t.Fatal(err)
@@ -35,7 +35,7 @@ func TestAgentScopeAutoApprove(t *testing.T) {
 	}
 
 	// Allow-all on: domains/IPs auto-approve; spoofed source stays "agent".
-	t.Setenv("ARTEX_AGENT_SCOPE_AUTO_APPROVE", "true")
+	t.Setenv("THREATX_AGENT_SCOPE_AUTO_APPROVE", "true")
 	ts, err = assets.AddAgentScope(task.ID, "root_domain", fmt.Sprintf("on%d.com", stamp), "agent", "manual")
 	if err != nil {
 		t.Fatal(err)

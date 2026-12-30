@@ -168,12 +168,12 @@ func (s *AssetStore) AddAutoScope(taskID int64, assetType, domain, rawURL, ip st
 }
 
 // agentScopeAutoApprove reports the deployment's allow-all scope policy:
-// ARTEX_AGENT_SCOPE_AUTO_APPROVE=true makes agent-added scope rows
+// THREATX_AGENT_SCOPE_AUTO_APPROVE=true makes agent-added scope rows
 // operator-approved (egress-granting) instead of coverage-only. Default
 // (unset/invalid) is false: agent scope stays coverage-only. Read per
 // call so tests and deploys can flip it without recompiling.
 func agentScopeAutoApprove() bool {
-	ok, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("ARTEX_AGENT_SCOPE_AUTO_APPROVE")))
+	ok, err := strconv.ParseBool(strings.TrimSpace(os.Getenv("THREATX_AGENT_SCOPE_AUTO_APPROVE")))
 	return err == nil && ok
 }
 
@@ -191,7 +191,7 @@ func autoApproveCIDR(value string) bool {
 
 // AddOperatorScope records an operator-approved task_scope row from an
 // authenticated operator API/UI path. AddAgentScope/AddAutoScope also set
-// approved_by_operator=true when ARTEX_AGENT_SCOPE_AUTO_APPROVE=true
+// approved_by_operator=true when THREATX_AGENT_SCOPE_AUTO_APPROVE=true
 // (allow-all deployment policy); otherwise they stay coverage-only.
 func (s *AssetStore) AddOperatorScope(taskID int64, kind, value, reason string) (TaskScope, error) {
 	return s.addScopeInternal(taskID, kind, value, reason, "manual", true)

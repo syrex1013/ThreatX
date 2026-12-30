@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 func stockBrowserRow() *db.MCPServer {
@@ -28,8 +28,8 @@ func rowArgs(t *testing.T, row *db.MCPServer) []string {
 }
 
 func TestCamoufoxMCPRowRewritesStockRow(t *testing.T) {
-	t.Setenv("ARTEX_BROWSER_BACKEND", "camoufox")
-	t.Setenv("ARTEX_CAMOUFOX_CACHE", t.TempDir())
+	t.Setenv("THREATX_BROWSER_BACKEND", "camoufox")
+	t.Setenv("THREATX_CAMOUFOX_CACHE", t.TempDir())
 	row := camoufoxMCPRow(stockBrowserRow(), t.TempDir())
 	if row == nil {
 		t.Fatal("expected camoufox row")
@@ -66,7 +66,7 @@ func TestCamoufoxMCPRowRewritesStockRow(t *testing.T) {
 }
 
 func TestCamoufoxMCPRowLeavesCustomRow(t *testing.T) {
-	t.Setenv("ARTEX_BROWSER_BACKEND", "camoufox")
+	t.Setenv("THREATX_BROWSER_BACKEND", "camoufox")
 	custom := stockBrowserRow()
 	custom.Command = "my-browser-mcp"
 	if row := camoufoxMCPRow(custom, t.TempDir()); row != nil {
@@ -75,7 +75,7 @@ func TestCamoufoxMCPRowLeavesCustomRow(t *testing.T) {
 }
 
 func TestCamoufoxMCPRowChromiumBackend(t *testing.T) {
-	t.Setenv("ARTEX_BROWSER_BACKEND", "chromium")
+	t.Setenv("THREATX_BROWSER_BACKEND", "chromium")
 	if row := camoufoxMCPRow(stockBrowserRow(), t.TempDir()); row != nil {
 		t.Fatal("chromium backend must keep playwright-mcp")
 	}

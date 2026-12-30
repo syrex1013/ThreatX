@@ -191,7 +191,7 @@ echo "AFTER pw-change: $AFTER"
 curl -sI -L "https://$TARGET/" | grep -i '^set-cookie'
 ```
 - **HttpOnly** missing → cookie reachable via `document.cookie`. Only a finding **chained to a real XSS/DOM sink** (`hunt-xss`/`hunt-dom`) — note it, don't report standalone as High.
-- **Secure** missing → cookie sent over cleartext HTTP; pair with `hunt-tls-network` (downgrade/HSTS-gap) for a network-attacker chain.
+- **Secure** missing → cookie sent over clethreatxt HTTP; pair with `hunt-tls-network` (downgrade/HSTS-gap) for a network-attacker chain.
 - **SameSite** missing/`None` → CSRF reachability; `SameSite=Lax` is bypassable via sibling-subdomain top-level navigation (Argo CD **CVE-2024-22424** class) → hand to `hunt-csrf`.
 - **`__Host-` / `__Secure-` prefix absent** → the session can be overwritten/fixated from a subdomain or non-secure context; its presence largely kills cookie-fixation, so flag the *absence* as the precondition for Phase 1.
 

@@ -1,39 +1,39 @@
-# ARTEX from the published GHCR image, with the same PostgreSQL service as
+# THREATX from the published GHCR image, with the same PostgreSQL service as
 # docker-compose.yml. Use this file to run and update without a git checkout:
 #
 #   docker compose -f docker-compose.ghcr.yml pull
 #   docker compose -f docker-compose.ghcr.yml up -d
 #
 # Images are published by the release workflow to ghcr.io/<owner>/<repo> and the
-# sibling -runner, -worker and -egress-proxy tags. Set ARTEX_IMAGE_REPO if you
+# sibling -runner, -worker and -egress-proxy tags. Set THREATX_IMAGE_REPO if you
 # pull from a different owner or repository name.
 #
 # Set POSTGRES_PASSWORD in .env. The images default to 0.13.2: an upgrade is an
-# explicit ARTEX_IMAGE_TAG edit, not an implicit `pull` of a moving tag (set
-# ARTEX_IMAGE_TAG=0.13.6 for the current release, or ARTEX_IMAGE_TAG=latest to opt
+# explicit THREATX_IMAGE_TAG edit, not an implicit `pull` of a moving tag (set
+# THREATX_IMAGE_TAG=0.13.6 for the current release, or THREATX_IMAGE_TAG=latest to opt
 # back into floating images). The image carries the
 # built-in /app/skills. A named skills volume seeds from that image and is
-# remounted read-only on artex-runner so workers can bind it. To use custom
+# remounted read-only on threatx-runner so workers can bind it. To use custom
 # skills, copy them into a host directory and replace the named volume with
 # `- ./skills:/app/skills`.
 services:
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-artex}
+      POSTGRES_USER: ${POSTGRES_USER:-threatx}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-artex}
+      POSTGRES_DB: ${POSTGRES_DB:-threatx}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-artex} -d ${POSTGRES_DB:-artex}"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-threatx} -d ${POSTGRES_DB:-threatx}"]
       interval: 5s
       timeout: 3s
       retries: 10
     restart: unless-stopped
 
-  artex:
-    image: ghcr.io/${ARTEX_IMAGE_REPO:-syrex1013/threatx}:${ARTEX_IMAGE_TAG:-0.13.2}
+  threatx:
+    image: ghcr.io/${THREATX_IMAGE_REPO:-syrex1013/threatx}:${THREATX_IMAGE_TAG:-0.13.2}
     # Agent processes run as an unprivileged executor (-exec-uid): no setuid program
     # or file capability may raise them back to root.
     security_opt:
@@ -41,7 +41,7 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
-      artex-runner:
+      threatx-runner:
         condition: service_healthy
     networks:
       - default
@@ -49,45 +49,45 @@ services:
     environment:
       # Parts, not a pasted URL. PostgresDSN percent-encodes the password, so a
       # value with / ? % @ : or a space still connects.
-      ARTEX_PG_HOST: postgres
-      ARTEX_PG_PORT: "5432"
-      ARTEX_PG_USER: ${POSTGRES_USER:-artex}
-      ARTEX_PG_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
-      ARTEX_PG_DBNAME: ${POSTGRES_DB:-artex}
-      ARTEX_PG_SSLMODE: disable
+      THREATX_PG_HOST: postgres
+      THREATX_PG_PORT: "5432"
+      THREATX_PG_USER: ${POSTGRES_USER:-threatx}
+      THREATX_PG_PASSWORD: ${POSTGRES_PASSWORD:?Please set POSTGRES_PASSWORD in .env}
+      THREATX_PG_DBNAME: ${POSTGRES_DB:-threatx}
+      THREATX_PG_SSLMODE: disable
       ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
-      ARTEX_LLM_PROVIDER: ${ARTEX_LLM_PROVIDER:-}
-      ARTEX_LLM_MODEL: ${ARTEX_LLM_MODEL:-}
-      ARTEX_LLM_BASE_URL: ${ARTEX_LLM_BASE_URL:-}
-      ARTEX_LLM_PROXY: ${ARTEX_LLM_PROXY:-}
+      THREATX_LLM_PROVIDER: ${THREATX_LLM_PROVIDER:-}
+      THREATX_LLM_MODEL: ${THREATX_LLM_MODEL:-}
+      THREATX_LLM_BASE_URL: ${THREATX_LLM_BASE_URL:-}
+      THREATX_LLM_PROXY: ${THREATX_LLM_PROXY:-}
       # Exact host:port list the model-list fetch may reach on private addresses
       # (e.g. host.docker.internal:11434 for Ollama).
-      ARTEX_LLM_PRIVATE_ENDPOINTS: ${ARTEX_LLM_PRIVATE_ENDPOINTS:-}
-      ARTEX_JWT_KEY_DIR: /app/keys
+      THREATX_LLM_PRIVATE_ENDPOINTS: ${THREATX_LLM_PRIVATE_ENDPOINTS:-}
+      THREATX_JWT_KEY_DIR: /app/keys
       # Optional: key for secrets at rest; empty = keys/secret.key (generated at
       # first start).
-      ARTEX_SECRET_KEY: ${ARTEX_SECRET_KEY:-}
-      ARTEX_TRUSTED_PROXIES: ${ARTEX_TRUSTED_PROXIES:-}
+      THREATX_SECRET_KEY: ${THREATX_SECRET_KEY:-}
+      THREATX_TRUSTED_PROXIES: ${THREATX_TRUSTED_PROXIES:-}
       # Untrusted-output boundary: on by default (empty = on); set 0 to disable.
-      ARTEX_UNTRUSTED_BOUNDARY: ${ARTEX_UNTRUSTED_BOUNDARY:-}
-      ARTEX_UPDATE_CHECK: ${ARTEX_UPDATE_CHECK:-}
+      THREATX_UNTRUSTED_BOUNDARY: ${THREATX_UNTRUSTED_BOUNDARY:-}
+      THREATX_UPDATE_CHECK: ${THREATX_UPDATE_CHECK:-}
       # Noise profile for target requests: off (default) | quiet | balanced | aggressive.
-      ARTEX_NOISE_PROFILE: ${ARTEX_NOISE_PROFILE:-}
-      ARTEX_TARGET_USER_AGENT: ${ARTEX_TARGET_USER_AGENT:-}
+      THREATX_NOISE_PROFILE: ${THREATX_NOISE_PROFILE:-}
+      THREATX_TARGET_USER_AGENT: ${THREATX_TARGET_USER_AGENT:-}
       # Hierarchical run budgets: unset or 0 = unlimited. See README.
-      ARTEX_TASK_BUDGET_TOKENS: ${ARTEX_TASK_BUDGET_TOKENS:-}
-      ARTEX_TASK_BUDGET_TURNS: ${ARTEX_TASK_BUDGET_TURNS:-}
-      ARTEX_INTENT_BUDGET_TOKENS: ${ARTEX_INTENT_BUDGET_TOKENS:-}
-      ARTEX_INTENT_BUDGET_TURNS: ${ARTEX_INTENT_BUDGET_TURNS:-}
-      ARTEX_AGENT_SCOPE_AUTO_APPROVE: ${ARTEX_AGENT_SCOPE_AUTO_APPROVE:-}
+      THREATX_TASK_BUDGET_TOKENS: ${THREATX_TASK_BUDGET_TOKENS:-}
+      THREATX_TASK_BUDGET_TURNS: ${THREATX_TASK_BUDGET_TURNS:-}
+      THREATX_INTENT_BUDGET_TOKENS: ${THREATX_INTENT_BUDGET_TOKENS:-}
+      THREATX_INTENT_BUDGET_TURNS: ${THREATX_INTENT_BUDGET_TURNS:-}
+      THREATX_AGENT_SCOPE_AUTO_APPROVE: ${THREATX_AGENT_SCOPE_AUTO_APPROVE:-}
       # Agent execution runs in disposable per-task worker containers. The
       # sandbox images are published beside the panel image.
-      ARTEX_SANDBOX: ${ARTEX_SANDBOX:-required}
-      ARTEX_RUNNER_URL: ${ARTEX_RUNNER_URL:-http://artex-runner:8789}
-      ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
+      THREATX_SANDBOX: ${THREATX_SANDBOX:-required}
+      THREATX_RUNNER_URL: ${THREATX_RUNNER_URL:-http://threatx-runner:8789}
+      THREATX_RUNNER_TOKEN: ${THREATX_RUNNER_TOKEN:?Please set THREATX_RUNNER_TOKEN in .env}
     ports:
-      - "${ARTEX_BIND_ADDR:-127.0.0.1}:8787:8787"
+      - "${THREATX_BIND_ADDR:-127.0.0.1}:8787:8787"
       - "127.0.0.1:8788:8788"
     volumes:
       - ./data:/app/data
@@ -95,8 +95,8 @@ services:
       - skills:/app/skills
     restart: unless-stopped
 
-  artex-runner:
-    image: ghcr.io/${ARTEX_IMAGE_REPO:-syrex1013/threatx}-runner:${ARTEX_IMAGE_TAG:-0.13.2}
+  threatx-runner:
+    image: ghcr.io/${THREATX_IMAGE_REPO:-syrex1013/threatx}-runner:${THREATX_IMAGE_TAG:-0.13.2}
     networks:
       - runner-net
     volumes:
@@ -106,17 +106,17 @@ services:
       - skills:/app/skills:ro
       - wordlists:/usr/share/wordlists:ro
     environment:
-      ARTEX_RUNNER_TOKEN: ${ARTEX_RUNNER_TOKEN:?Please set ARTEX_RUNNER_TOKEN in .env}
-      ARTEX_WORKER_IMAGE: ${ARTEX_WORKER_IMAGE:-ghcr.io/syrex1013/threatx-worker:0.13.2}
-      ARTEX_EGRESS_PROXY_IMAGE: ${ARTEX_EGRESS_PROXY_IMAGE:-ghcr.io/syrex1013/threatx-egress-proxy:0.13.2}
-      ARTEX_WORKSPACE_ROOT: /app/data/tasks
-      ARTEX_HOST_WORKSPACE_ROOT: ${ARTEX_HOST_WORKSPACE_ROOT:-./data/tasks}
-      ARTEX_AUDIT_ROOT: /app/data/egress-audit
-      ARTEX_HOST_AUDIT_ROOT: ${ARTEX_HOST_AUDIT_ROOT:-./data/egress-audit}
-      ARTEX_TASK_NET_PREFIX: ${ARTEX_TASK_NET_PREFIX:-artex-task-}
-      ARTEX_EGRESS_NET: ${ARTEX_EGRESS_NET:-egress-net}
+      THREATX_RUNNER_TOKEN: ${THREATX_RUNNER_TOKEN:?Please set THREATX_RUNNER_TOKEN in .env}
+      THREATX_WORKER_IMAGE: ${THREATX_WORKER_IMAGE:-ghcr.io/syrex1013/threatx-worker:0.13.2}
+      THREATX_EGRESS_PROXY_IMAGE: ${THREATX_EGRESS_PROXY_IMAGE:-ghcr.io/syrex1013/threatx-egress-proxy:0.13.2}
+      THREATX_WORKSPACE_ROOT: /app/data/tasks
+      THREATX_HOST_WORKSPACE_ROOT: ${THREATX_HOST_WORKSPACE_ROOT:-./data/tasks}
+      THREATX_AUDIT_ROOT: /app/data/egress-audit
+      THREATX_HOST_AUDIT_ROOT: ${THREATX_HOST_AUDIT_ROOT:-./data/egress-audit}
+      THREATX_TASK_NET_PREFIX: ${THREATX_TASK_NET_PREFIX:-threatx-task-}
+      THREATX_EGRESS_NET: ${THREATX_EGRESS_NET:-egress-net}
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$ARTEX_RUNNER_TOKEN\" http://127.0.0.1:8789/v1/health"]
+      test: ["CMD-SHELL", "curl -fsS -H \"Authorization: Bearer $$THREATX_RUNNER_TOKEN\" http://127.0.0.1:8789/v1/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -124,19 +124,19 @@ services:
 
   # Images the runner instantiates per task. They are pulled with
   # `docker compose -f docker-compose.ghcr.yml --profile build-only pull`.
-  artex-worker:
-    image: ghcr.io/${ARTEX_IMAGE_REPO:-syrex1013/threatx}-worker:${ARTEX_IMAGE_TAG:-0.13.2}
+  threatx-worker:
+    image: ghcr.io/${THREATX_IMAGE_REPO:-syrex1013/threatx}-worker:${THREATX_IMAGE_TAG:-0.13.2}
     profiles: ["build-only"]
 
-  artex-egress-proxy:
-    image: ghcr.io/${ARTEX_IMAGE_REPO:-syrex1013/threatx}-egress-proxy:${ARTEX_IMAGE_TAG:-0.13.2}
+  threatx-egress-proxy:
+    image: ghcr.io/${THREATX_IMAGE_REPO:-syrex1013/threatx}-egress-proxy:${THREATX_IMAGE_TAG:-0.13.2}
     profiles: ["build-only"]
 
 networks:
   runner-net:
     internal: true
   egress-net:
-    name: ${ARTEX_EGRESS_NET:-egress-net}
+    name: ${THREATX_EGRESS_NET:-egress-net}
     driver: bridge
 
 volumes:

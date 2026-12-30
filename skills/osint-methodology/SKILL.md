@@ -526,7 +526,7 @@ Examples:
 - Internal IP / hostname / K8s service DNS leaked in JS.
 - Schema leakage in error pages (stack traces, ORM signatures).
 - `android:allowBackup=true` in Android app.
-- `android:usesCleartextTraffic=true` in Android app.
+- `android:usesClethreatxtTraffic=true` in Android app.
 - Exported activity/service without `android:permission` protection.
 - Missing rate-limit on an API endpoint.
 - Wildcard CORS (`Access-Control-Allow-Origin: *`) on an API that returns user-tied data (no creds).
@@ -866,7 +866,7 @@ Every discovered hostname becomes a `subdomain` asset. Write sidecar `mobile_end
 |---|---|
 | `android:debuggable="true"` | CRITICAL |
 | `android:allowBackup="true"` (without whitelist) | MEDIUM |
-| `android:usesCleartextTraffic="true"` | MEDIUM |
+| `android:usesClethreatxtTraffic="true"` | MEDIUM |
 | Exported activity/service/receiver without `android:permission` | MEDIUM |
 | Sensitive deep-link handler | HIGH |
 | WebView with `setJavaScriptEnabled(true)` + `addJavascriptInterface(...)` | HIGH |

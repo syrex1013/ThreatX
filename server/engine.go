@@ -13,13 +13,13 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
-	"github.com/Autumn-27/artex/sandbox"
 	"github.com/Autumn-27/norma/harness"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/sandbox"
 )
 
 // isFKViolation reports whether err is a Postgres foreign-key violation (SQLSTATE
@@ -74,6 +74,11 @@ func preview(s string, n int) string {
 const (
 	modelErrorRetries      = 2               // extra reruns after a model_error finish
 	modelErrorRetryBackoff = 3 * time.Second // backoff before each retry
+	// stalledSessionRetries bounds fresh-session reruns when a run's protected
+	// context no longer fits the window (ErrNoaBudget) or it ended completed with
+	// only thinking and nothing written back. The refusal repeats on the same
+	// conversation, so the intent's session is reset before each retry.
+	stalledSessionRetries  = 2
 	workControlWaitTimeout = 30 * time.Second
 )
 
@@ -86,6 +91,20 @@ var errWorkControlConflict = errors.New("work control conflict")
 // rerun would only fail the same way.
 func retryableWorkerModelError(reason harness.TerminalReason, err error) bool {
 	return reason == harness.ReasonModelError && !isTaskLLMRuntimeError(err) && !errors.Is(err, agent.ErrNoaBudget)
+}
+
+// stalledSessionReason names why a run needs a fresh session, or "" when it
+// does not. A NOA budget refusal and an idle (thinking-only, nothing written)
+// completion both repeat on the same conversation, so only resetting the
+// session lets the intent move again instead of ending blocked/exhausted.
+func stalledSessionReason(reason harness.TerminalReason, err error, finalText, stopReason string, wrote agent.WriteCounts) string {
+	if errors.Is(err, agent.ErrNoaBudget) {
+		return "noa context budget"
+	}
+	if err == nil && agent.IdleIncomplete(reason, finalText, stopReason, wrote) {
+		return "idle completion with nothing written"
+	}
+	return ""
 }
 
 // Engine drives the event-driven exploration loop with real LLM agents
@@ -914,7 +933,7 @@ func (e *Engine) ReadyFor(t *Task) bool {
 func (e *Engine) Run(ctx context.Context, t *Task) {
 	if e.sandboxMode == sandbox.ModeRequired {
 		if e.sandboxClient == nil {
-			log.Printf("[sandbox] refusing to start task %s: runner client unavailable (ARTEX_SANDBOX=required)", t.ID)
+			log.Printf("[sandbox] refusing to start task %s: runner client unavailable (THREATX_SANDBOX=required)", t.ID)
 			e.paused.Store(t.ID, true)
 			return
 		}
@@ -928,7 +947,7 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 				_, _ = t.Store.AppendActivity(db.Activity{
 					Kind:    "system",
 					IsError: true,
-					Summary: "sandbox runner unavailable (ARTEX_SANDBOX=required): task paused, no local fallback",
+					Summary: "sandbox runner unavailable (THREATX_SANDBOX=required): task paused, no local fallback",
 				})
 			}
 			return
@@ -936,7 +955,7 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 	} else if e.sandboxMode == sandbox.ModeOff && t.Store != nil {
 		_, _ = t.Store.AppendActivity(db.Activity{
 			Kind:    "system",
-			Summary: "sandbox=off: task running without container sandbox (ARTEX_SANDBOX=off)",
+			Summary: "sandbox=off: task running without container sandbox (THREATX_SANDBOX=off)",
 		})
 	}
 	workers := e.m.Workers()
@@ -1198,6 +1217,19 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		e.BeginLLMCall(t.ID)
 		met, reason, err := planner.Plan(pctx, taskIDInt, e.m.assets, t.Store, t.Goal, triggers, t.TargetGuard.Hooks(), emit)
 		e.EndLLMCall(t.ID)
+		// A NOA budget refusal is deterministic for the planner conversation it
+		// ran on: reset the planner session and plan once more so the task keeps
+		// planning instead of erroring on every wake-up.
+		if err != nil && errors.Is(err, agent.ErrNoaBudget) && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.IsDeleting(t.ID) {
+			log.Printf("[planner] task %s hit the noa context budget, resetting the planner session and retrying: %v", t.ID, err)
+			if rerr := planner.ResetSession(t.Store.ID()); rerr != nil {
+				log.Printf("[planner] task %s failed to reset the planner session: %v", t.ID, rerr)
+			} else {
+				e.BeginLLMCall(t.ID)
+				met, reason, err = planner.Plan(pctx, taskIDInt, e.m.assets, t.Store, t.Goal, triggers, t.TargetGuard.Hooks(), emit)
+				e.EndLLMCall(t.ID)
+			}
+		}
 		lastRoundEnd = time.Now()
 		// A Resume during this round cleared the recovery state, and the
 		// round's failure may have written it back afterwards. The operator's
@@ -1594,6 +1626,26 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 			name, t.ID, intent.ID, retryBackoff, attempt, maxRetries)
 		if sleepCtx(workCtx, retryBackoff) {
 			break // cancelled during backoff (kill/pause) → handled by the branches below
+		}
+		e.BeginLLMCall(t.ID)
+		if hasChatMessage {
+			reason, wrote, finalText, stopReason, err = worker.ExecuteWithMessage(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding, requestID, message)
+		} else {
+			reason, wrote, finalText, stopReason, err = worker.Execute(workCtx, name, wTaskID, e.m.assets, t.Store, intent, hooks, emit, e.m.enrich, t.NotifyFinding)
+		}
+		e.EndLLMCall(t.ID)
+	}
+	// Stalled-context recovery: reset the intent's persisted conversation
+	// (transcript + noa state) and rerun from an empty session when the previous
+	// run's context made the refusal/empty completion certain to repeat.
+	for attempt := 1; attempt <= stalledSessionRetries &&
+		stalledSessionReason(reason, err, finalText, stopReason, wrote) != "" &&
+		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID); attempt++ {
+		log.Printf("[worker %s] task %s intent #%d resetting the intent session and retrying (%d/%d): %s",
+			name, t.ID, intent.ID, attempt, stalledSessionRetries, stalledSessionReason(reason, err, finalText, stopReason, wrote))
+		if rerr := worker.ResetIntentSession(t.Store.ID(), intent.ID); rerr != nil {
+			log.Printf("[worker %s] task %s intent #%d failed to reset the intent session: %v", name, t.ID, intent.ID, rerr)
+			break
 		}
 		e.BeginLLMCall(t.ID)
 		if hasChatMessage {

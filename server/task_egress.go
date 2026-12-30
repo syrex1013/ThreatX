@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/Autumn-27/artex/egress"
+	"github.com/syrex1013/ThreatX/egress"
 )
 
 // taskEgressGet returns the task's stored offensive egress route with secrets

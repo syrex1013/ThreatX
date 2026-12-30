@@ -24,9 +24,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/egress"
-	"github.com/Autumn-27/artex/intercept"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/egress"
+	"github.com/syrex1013/ThreatX/intercept"
 
 	"github.com/miekg/dns"
 	"github.com/projectdiscovery/dnsx/libs/dnsx"
@@ -43,7 +43,7 @@ import (
 //
 // No public resolvers are hardcoded: a host without /etc/resolv.conf and without
 // this setting keeps enrichment disabled.
-const dnsResolversEnv = "ARTEX_DNS_RESOLVERS"
+const dnsResolversEnv = "THREATX_DNS_RESOLVERS"
 
 const resolvConfPath = "/etc/resolv.conf"
 

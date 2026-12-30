@@ -10,10 +10,10 @@ import (
 	"github.com/Autumn-27/norma/llm"
 )
 
-// DefaultIdleTurnNudges matches the SDK empty-response retry default and the
-// worker idle-turn cap. A thinking-only turn looks finished to the harness
-// (end_turn, no tool call), so the host has to ask for another turn.
-const DefaultIdleTurnNudges = 2
+// DefaultIdleTurnNudges gives a thinking-only turn more chances before a run
+// gives up: reasoning models occasionally answer with thinking only, and ending
+// on the first two nudges dropped intents that had written nothing yet.
+const DefaultIdleTurnNudges = 3
 
 // IdleTurnNudge is injected when the latest assistant turn produced only thinking.
 const IdleTurnNudge = "[Idle-turn reminder] Your last turn produced only thinking — no body reply and no tool calls — " +

@@ -18,16 +18,16 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/chains"
-	"github.com/Autumn-27/artex/cloudpivot"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/evidence"
-	identityaudit "github.com/Autumn-27/artex/identity"
-	"github.com/Autumn-27/artex/probe"
-	"github.com/Autumn-27/artex/report"
-	"github.com/Autumn-27/artex/swarm"
-	"github.com/Autumn-27/artex/traffic"
-	"github.com/Autumn-27/artex/web3inv"
+	"github.com/syrex1013/ThreatX/chains"
+	"github.com/syrex1013/ThreatX/cloudpivot"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/evidence"
+	identityaudit "github.com/syrex1013/ThreatX/identity"
+	"github.com/syrex1013/ThreatX/probe"
+	"github.com/syrex1013/ThreatX/report"
+	"github.com/syrex1013/ThreatX/swarm"
+	"github.com/syrex1013/ThreatX/traffic"
+	"github.com/syrex1013/ThreatX/web3inv"
 )
 
 func (s *Server) registerAdvancedOffensive(mux *http.ServeMux) {
@@ -299,7 +299,7 @@ var (
 
 func evidenceBundleSigningKey() ed25519.PrivateKey {
 	bundleKeyOnce.Do(func() {
-		if raw := strings.TrimSpace(os.Getenv("ARTEX_EVIDENCE_SIGNING_KEY")); raw != "" {
+		if raw := strings.TrimSpace(os.Getenv("THREATX_EVIDENCE_SIGNING_KEY")); raw != "" {
 			if b, err := decodeB64(raw); err == nil && len(b) == ed25519.SeedSize {
 				bundleKey = ed25519.NewKeyFromSeed(b)
 				return
@@ -554,7 +554,7 @@ func (s *Server) swarmWebhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "could not read body")
 		return
 	}
-	secret := os.Getenv("ARTEX_WEBHOOK_SECRET")
+	secret := os.Getenv("THREATX_WEBHOOK_SECRET")
 	sig := r.Header.Get("X-ThreatX-Signature")
 	if sig == "" {
 		sig = r.Header.Get("X-Hub-Signature-256")

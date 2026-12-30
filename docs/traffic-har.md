@@ -50,8 +50,8 @@ Individual malformed entries (invalid `startedDateTime`, non-HTTP(S) URL, invali
 
 ### Deterministic IDs, round-trip fidelity, & idempotence
 
-- **ThreatX exports (`_artexExchangeId`)**: Every entry exported by ThreatX carries the HAR 1.2 custom field `_artexExchangeId` set to the exchange's stored ID. When a valid `_artexExchangeId` (`[A-Za-z0-9._:-]`, 1–128 chars) is present on import, ThreatX preserves it. This guarantees that two distinct ThreatX exchanges recorded within the same second with identical method, URL, status, and bodies do **not** collapse into one row when imported into a fresh store, and that re-importing an export into the source store stays idempotent (`skipped`).
-- **External HARs (no `_artexExchangeId`)**: Each entry receives a deterministic content-based ID:
+- **ThreatX exports (`_threatxExchangeId`)**: Every entry exported by ThreatX carries the HAR 1.2 custom field `_threatxExchangeId` set to the exchange's stored ID. When a valid `_threatxExchangeId` (`[A-Za-z0-9._:-]`, 1–128 chars) is present on import, ThreatX preserves it. This guarantees that two distinct ThreatX exchanges recorded within the same second with identical method, URL, status, and bodies do **not** collapse into one row when imported into a fresh store, and that re-importing an export into the source store stays idempotent (`skipped`).
+- **External HARs (no `_threatxExchangeId`)**: Each entry receives a deterministic content-based ID:
 
 ```text
 har-<hex(sha256(ts_unix_seconds + NUL + METHOD + NUL + canonical_url + NUL + status + NUL + sha256(req_body) + NUL + sha256(resp_body)))>
@@ -87,7 +87,7 @@ HAR import writes directly to the traffic store without passing through the MITM
 
 ### Request & filters
 
-Returns an `application/json` HAR 1.2 document (`Content-Disposition: attachment; filename="artex-traffic.har"`) ordered deterministically by `(ts ASC, id ASC)`.
+Returns an `application/json` HAR 1.2 document (`Content-Disposition: attachment; filename="threatx-traffic.har"`) ordered deterministically by `(ts ASC, id ASC)`.
 
 It reuses the same filter parser and SQL predicate builder as `GET /api/traffic`, supporting:
 
@@ -96,7 +96,7 @@ It reuses the same filter parser and SQL predicate builder as `GET /api/traffic`
 ### HAR 1.2 compliance & unknown placeholders
 
 - `log.version` is `"1.2"` and `log.creator` is `{"name": "ThreatX", "version": "<build-version>"}`.
-- `startedDateTime` is formatted from `exchanges.ts` as UTC RFC 3339, and `_artexExchangeId` carries the exchange's stored ID.
+- `startedDateTime` is formatted from `exchanges.ts` as UTC RFC 3339, and `_threatxExchangeId` carries the exchange's stored ID.
 - Request and response headers are parsed from the stored raw heads (`req_head` / `resp_head`). ThreatX does not invent `serverIPAddress` or headers that are not present in the store.
 - Required HAR 1.2 fields whose values are not recorded by ThreatX are emitted with explicit **unknown placeholders** rather than fabricated measurements:
   - `entry.time`: `0`

@@ -5,32 +5,32 @@ import (
 	"time"
 )
 
-// A2ATaskRecord maps one A2A task id to the artex task executing it.
+// A2ATaskRecord maps one A2A task id to the threatx task executing it.
 type A2ATaskRecord struct {
-	A2AID       string
-	ArtexTaskID string
-	ContextID   string
-	Prompt      string
-	Canceled    bool
-	CreatedAt   time.Time
-	UpdatedAt   time.Time
+	A2AID         string
+	ThreatXTaskID string
+	ContextID     string
+	Prompt        string
+	Canceled      bool
+	CreatedAt     time.Time
+	UpdatedAt     time.Time
 }
 
-const a2aTaskCols = `a2a_id, artex_task_id, context_id, prompt, canceled_at IS NOT NULL, created_at, updated_at`
+const a2aTaskCols = `a2a_id, threatx_task_id, context_id, prompt, canceled_at IS NOT NULL, created_at, updated_at`
 
 func scanA2ATask(sc interface{ Scan(...any) error }) (*A2ATaskRecord, error) {
 	var r A2ATaskRecord
-	err := sc.Scan(&r.A2AID, &r.ArtexTaskID, &r.ContextID, &r.Prompt, &r.Canceled, &r.CreatedAt, &r.UpdatedAt)
+	err := sc.Scan(&r.A2AID, &r.ThreatXTaskID, &r.ContextID, &r.Prompt, &r.Canceled, &r.CreatedAt, &r.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
 	return &r, nil
 }
 
-// InsertA2ATask records a new A2A → artex task mapping.
+// InsertA2ATask records a new A2A → threatx task mapping.
 func (d *DB) InsertA2ATask(r A2ATaskRecord) error {
-	_, err := d.Exec(`INSERT INTO a2a_tasks(a2a_id, artex_task_id, context_id, prompt) VALUES($1,$2,$3,$4)`,
-		r.A2AID, r.ArtexTaskID, r.ContextID, r.Prompt)
+	_, err := d.Exec(`INSERT INTO a2a_tasks(a2a_id, threatx_task_id, context_id, prompt) VALUES($1,$2,$3,$4)`,
+		r.A2AID, r.ThreatXTaskID, r.ContextID, r.Prompt)
 	return err
 }
 

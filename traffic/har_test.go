@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/traffic/rewrite"
+	"github.com/syrex1013/ThreatX/traffic/rewrite"
 )
 
 func TestHARRoundTripPlainBase64BinaryEmptyAndLargeBlob(t *testing.T) {
@@ -524,9 +524,9 @@ VALUES(?,'POST /ping HTTP/1.1\nHost: same.example\n',?,'HTTP/1.1 200 OK\n',?)`, 
 	if meta.Exported != 2 || len(exported.Log.Entries) != 2 {
 		t.Fatalf("export = %+v, want 2 entries", meta)
 	}
-	if exported.Log.Entries[0].ArtexExchangeID != "dup-a" || exported.Log.Entries[1].ArtexExchangeID != "dup-b" {
-		t.Fatalf("exported _artexExchangeId = [%q %q], want [dup-a dup-b]",
-			exported.Log.Entries[0].ArtexExchangeID, exported.Log.Entries[1].ArtexExchangeID)
+	if exported.Log.Entries[0].ThreatXExchangeID != "dup-a" || exported.Log.Entries[1].ThreatXExchangeID != "dup-b" {
+		t.Fatalf("exported _threatxExchangeId = [%q %q], want [dup-a dup-b]",
+			exported.Log.Entries[0].ThreatXExchangeID, exported.Log.Entries[1].ThreatXExchangeID)
 	}
 	raw, err := json.Marshal(exported)
 	if err != nil {

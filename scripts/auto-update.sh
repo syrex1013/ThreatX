@@ -62,7 +62,7 @@ log() { printf '[%s] %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*"; }
 
 running_version() {
   ssh -o ConnectTimeout=5 "$KOMODO_HOST" \
-    "sudo -n docker logs threatx-artex-1 2>&1 | grep 'ThreatX backend listening' | tail -n 1 | sed -n 's/.*version=\([^ ]*\).*/\1/p'" \
+    "sudo -n docker logs threatx-threatx-1 2>&1 | grep 'ThreatX backend listening' | tail -n 1 | sed -n 's/.*version=\([^ ]*\).*/\1/p'" \
     2>/dev/null || true
 }
 
@@ -83,8 +83,8 @@ resume_paused_tasks() {
   log "Resuming paused tasks on ${KOMODO_HOST}"
   ssh "$KOMODO_HOST" sudo -n bash -s <<'REMOTE'
 set -euo pipefail
-docker stop threatx-artex-1 >/dev/null
-docker exec threatx-postgres-1 psql -U artex -d artex -v ON_ERROR_STOP=1 -c "
+docker stop threatx-threatx-1 >/dev/null
+docker exec threatx-postgres-1 psql -U threatx -d threatx -v ON_ERROR_STOP=1 -c "
 UPDATE tasks
    SET status = 'running',
        paused = false,
@@ -96,7 +96,7 @@ UPDATE tasks
        active_llm_profile_id = COALESCE(active_llm_profile_id, 1)
  WHERE status = 'paused' OR paused = true;
 "
-docker start threatx-artex-1 >/dev/null
+docker start threatx-threatx-1 >/dev/null
 REMOTE
   wait_health
 }
@@ -139,10 +139,10 @@ check_and_update() {
     if ! echo "$changed" | grep -q '^web/' && [ -f "$ROOT/server/webui/dist/index.html" ]; then
       flags+=(--skip-web)
     fi
-    if echo "$changed" | grep -qE '^(cmd/artex-runner/|sandbox/|Dockerfile\.runner)'; then
+    if echo "$changed" | grep -qE '^(cmd/threatx-runner/|sandbox/|Dockerfile\.runner)'; then
       flags+=(--with-runner)
     fi
-    if echo "$changed" | grep -qE '^(cmd/artex-egress-proxy/|Dockerfile\.egress-proxy)'; then
+    if echo "$changed" | grep -qE '^(cmd/threatx-egress-proxy/|Dockerfile\.egress-proxy)'; then
       flags+=(--with-egress)
     fi
   fi

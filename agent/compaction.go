@@ -28,9 +28,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Autumn-27/artex/db"
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // Compactor performs background cold-node compaction for many explorations.
@@ -55,18 +55,18 @@ type Compactor struct {
 // (same model the agent runs on, per §4). A nil Compactor is a safe no-op.
 func NewCompactor(prov llm.Provider, model string) *Compactor {
 	params := defaultColdParams()
-	params.R = envIntOr("ARTEX_COLD_ROUNDS", 3) // upstream §7 R=6; 3 folds earlier on long tasks
+	params.R = envIntOr("THREATX_COLD_ROUNDS", 3) // upstream §7 R=6; 3 folds earlier on long tasks
 	return &Compactor{
 		prov:            prov,
 		model:           model,
 		params:          params,
 		n:               8, // upstream 20: first digest lands while the graph is still small
 		m:               4, // upstream 8: reflector merges fragments sooner
-		observerTokens:  envIntOr("ARTEX_OBSERVER_TOKENS", 30_000),
-		reflectorTokens: envIntOr("ARTEX_REFLECTOR_TOKENS", 40_000),
+		observerTokens:  envIntOr("THREATX_OBSERVER_TOKENS", 30_000),
+		reflectorTokens: envIntOr("THREATX_REFLECTOR_TOKENS", 40_000),
 		cooldown:        30 * time.Second,
-		maxDur:          time.Duration(envIntOr("ARTEX_COMPACTION_MAX_SECONDS", 240)) * time.Second,
-		callTimeout:     time.Duration(envIntOr("ARTEX_COMPACTION_CALL_SECONDS", 90)) * time.Second,
+		maxDur:          time.Duration(envIntOr("THREATX_COMPACTION_MAX_SECONDS", 600)) * time.Second,
+		callTimeout:     time.Duration(envIntOr("THREATX_COMPACTION_CALL_SECONDS", 120)) * time.Second,
 		running:         map[int64]bool{},
 		lastRun:         map[int64]time.Time{},
 	}
@@ -703,29 +703,33 @@ func (c *Compactor) compressWith(ctx context.Context, prov llm.Provider, req llm
 		msg, _, _, err := prov.Complete(callCtx, req)
 		return msg, err
 	}
-	for try := range 2 {
+	var lastErr error
+	for attempt := 0; attempt < 2; attempt++ {
 		msg, err := call()
 		if err != nil && isThinkingBetweenToolsError(err) {
 			req.Thinking = "between_tools"
 			msg, err = call()
 		}
 		if err != nil {
-			return "", err
+			lastErr = err
+			if ctx.Err() != nil {
+				return "", err // parent budget/cancel: retrying cannot help
+			}
+			continue // transient timeout/5xx: one more attempt inside maxDur
 		}
 		if body := strings.TrimSpace(msg.Text()); body != "" {
 			return body, nil
 		}
-		if try == 0 {
-			// Reasoning models (GLM-class) can spend the whole output cap on
-			// thinking and return empty visible text. Retry once with thinking
-			// disabled and a larger cap instead of repeating the identical
-			// request (some endpoints ignore the thinking flag, so the cap
-			// must also leave room for thinking + digest).
-			req.Thinking = "disabled"
-			req.MaxTokens = 16384
-		}
+		lastErr = fmt.Errorf("empty body from model")
+		// Reasoning models (GLM-class) can spend the whole output cap on
+		// thinking and return empty visible text. Retry with thinking disabled
+		// and a larger cap instead of repeating the identical request (some
+		// endpoints ignore the thinking flag, so the cap must also leave room
+		// for thinking + digest).
+		req.Thinking = "disabled"
+		req.MaxTokens = 16384
 	}
-	return "", fmt.Errorf("empty body from model")
+	return "", lastErr
 }
 
 // compressionSystem is the compactor's full system prompt: the §4 body prompt plus

@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Autumn-27/artex/agent"
-	"github.com/Autumn-27/artex/db"
-	"github.com/Autumn-27/artex/intercept"
+	"github.com/syrex1013/ThreatX/agent"
+	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/intercept"
 )
 
 func newVerifyServer(t *testing.T) (*Server, int64) {
@@ -192,8 +192,8 @@ func stubRefutingPeer(t *testing.T) *httptest.Server {
 func TestA2ARefutedMarksFalsePositive(t *testing.T) {
 	s, fid := newVerifyServer(t)
 	peer := stubRefutingPeer(t)
-	t.Setenv("ARTEX_A2A_VERIFIER_URL", peer.URL)
-	t.Setenv("ARTEX_A2A_ALLOW_LOCAL", "1")
+	t.Setenv("THREATX_A2A_VERIFIER_URL", peer.URL)
+	t.Setenv("THREATX_A2A_ALLOW_LOCAL", "1")
 
 	s.a2aVerifyRecordedFinding(fid, "high")
 	f, _ := s.m.pg.GetFinding(fid)

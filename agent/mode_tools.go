@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
 	actool "github.com/Autumn-27/norma/tool"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // filterToolsByWhitelist keeps only tools whose names are in the whitelist.
@@ -146,7 +146,7 @@ func (t *ToolSet) jepaHintTool() actool.CoreTool {
 				}
 			}
 			if jepaAdvisorFrom(ctx) == nil {
-				return actool.Text("JEPA is disabled or not configured on this run (opt-in via ARTEX_JEPA_ENABLED=1 and a loopback ARTEX_JEPA_URL). Proceed without it."), nil
+				return actool.Text("JEPA is disabled or not configured on this run (opt-in via THREATX_JEPA_ENABLED=1 and a loopback THREATX_JEPA_URL). Proceed without it."), nil
 			}
 			intent := ""
 			if t != nil && t.worker == "worker" {

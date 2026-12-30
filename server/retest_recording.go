@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Autumn-27/artex/recording"
+	"github.com/syrex1013/ThreatX/recording"
 )
 
 var fencedShellRe = regexp.MustCompile("(?s)```(?:bash|sh|shell)?\\s*\\n(.*?)```")

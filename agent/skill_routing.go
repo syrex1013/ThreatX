@@ -6,7 +6,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/Autumn-27/artex/db"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 // skillRouteGroups maps intent/goal keywords to skill-name/description tokens.

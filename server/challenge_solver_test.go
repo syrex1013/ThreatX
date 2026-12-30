@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Autumn-27/artex/agent"
+	"github.com/syrex1013/ThreatX/agent"
 )
 
 const challengeTestClearance = "cf-test-clearance-123"
@@ -95,18 +95,18 @@ func TestChallengeSolveWithHeadlessBrowser(t *testing.T) {
 }
 
 // TestChallengeSolveLiveTarget is a manual verification helper: set
-// ARTEX_CHALLENGE_LIVE_URL to a real challenged URL and run just this test to
+// THREATX_CHALLENGE_LIVE_URL to a real challenged URL and run just this test to
 // see whether headless Chromium clears it from this machine's egress path.
 func TestChallengeSolveLiveTarget(t *testing.T) {
-	target := strings.TrimSpace(os.Getenv("ARTEX_CHALLENGE_LIVE_URL"))
+	target := strings.TrimSpace(os.Getenv("THREATX_CHALLENGE_LIVE_URL"))
 	if target == "" {
-		t.Skip("ARTEX_CHALLENGE_LIVE_URL not set")
+		t.Skip("THREATX_CHALLENGE_LIVE_URL not set")
 	}
 	if _, err := findChromium(); err != nil {
 		t.Skip("no Chromium available")
 	}
 	waitSecs := 45
-	if v := strings.TrimSpace(os.Getenv("ARTEX_CHALLENGE_WAIT_SECONDS")); v != "" {
+	if v := strings.TrimSpace(os.Getenv("THREATX_CHALLENGE_WAIT_SECONDS")); v != "" {
 		if n, convErr := strconv.Atoi(v); convErr == nil && n > 0 {
 			waitSecs = n
 		}

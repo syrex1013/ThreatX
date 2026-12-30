@@ -3,7 +3,7 @@
   "configVersion": 0,
   "workspaces": {
     "": {
-      "name": "artex-web",
+      "name": "threatx-web",
       "dependencies": {
         "@antv/g6": "^5.1.1",
         "@base-ui/react": "^1.6.0",

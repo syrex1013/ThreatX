@@ -104,17 +104,17 @@ func TestHintsAreCappedAndBounded(t *testing.T) {
 }
 
 func TestFromEnvRequiresExplicitOptIn(t *testing.T) {
-	t.Setenv("ARTEX_JEPA_ENABLED", "")
-	t.Setenv("ARTEX_JEPA", "")
+	t.Setenv("THREATX_JEPA_ENABLED", "")
+	t.Setenv("THREATX_JEPA", "")
 	if _, ok := FromEnv(); ok {
 		t.Fatal("JEPA must be off by default")
 	}
-	t.Setenv("ARTEX_JEPA_ENABLED", "1")
-	t.Setenv("ARTEX_JEPA_URL", "http://127.0.0.1:8765")
+	t.Setenv("THREATX_JEPA_ENABLED", "1")
+	t.Setenv("THREATX_JEPA_URL", "http://127.0.0.1:8765")
 	if c, ok := FromEnv(); !ok || c == nil {
 		t.Fatal("JEPA did not enable on explicit opt-in")
 	}
-	t.Setenv("ARTEX_JEPA_URL", "http://192.168.1.9:8765")
+	t.Setenv("THREATX_JEPA_URL", "http://192.168.1.9:8765")
 	if _, ok := FromEnv(); ok {
 		t.Fatal("non-loopback endpoint must be rejected")
 	}

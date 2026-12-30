@@ -6,11 +6,11 @@ import (
 	"os"
 	"strings"
 
-	"github.com/Autumn-27/artex/a2a"
+	"github.com/syrex1013/ThreatX/a2a"
 )
 
 // a2aAgentCard serves the A2A agent card (/.well-known/agent-card.json, plus
-// the legacy agent.json alias) for one artex agent — the worker by default,
+// the legacy agent.json alias) for one threatx agent — the worker by default,
 // any agent via ?agent=<key>. Public by design: agent discovery must work
 // before any credential is presented; the RPC endpoint itself stays behind
 // the panel JWT (/api/ mux in Handler).
@@ -30,7 +30,7 @@ func (s *Server) a2aAgentCard(w http.ResponseWriter, r *http.Request) {
 	}
 	desc := strings.TrimSpace(ag.Description)
 	if desc == "" {
-		desc = "Artex " + ag.Role + " agent (" + ag.Key + ")"
+		desc = "ThreatX " + ag.Role + " agent (" + ag.Key + ")"
 	}
 	base := a2aBaseURL(r)
 	skills := make([]a2a.AgentSkill, 0)
@@ -60,7 +60,7 @@ func (s *Server) a2aAgentCard(w http.ResponseWriter, r *http.Request) {
 // override wins (reverse-proxy deployments); otherwise the request's own
 // scheme (X-Forwarded-Proto aware) and host.
 func a2aBaseURL(r *http.Request) string {
-	if u := strings.TrimSuffix(os.Getenv("ARTEX_A2A_BASE_URL"), "/"); u != "" {
+	if u := strings.TrimSuffix(os.Getenv("THREATX_A2A_BASE_URL"), "/"); u != "" {
 		return u
 	}
 	scheme := "http"

@@ -1,24 +1,24 @@
 #!/usr/bin/env bash
-# ARTEX cross-platform release builder.
+# THREATX cross-platform release builder.
 #
 # The default mode builds one target and embeds the already-exported frontend.
 # `./build.sh --release` builds and packages all supported desktop/server targets.
 #
 # Environment variables:
-#   ARTEX_TARGET_OS=linux             One target OS in single-target mode.
-#   ARTEX_TARGET_ARCH=amd64           One target arch in single-target mode.
-#   ARTEX_TARGETS=linux/amd64,...     Comma-separated targets for multi-target mode.
-#   ARTEX_BUILD_VERSION=vX.Y.Z        Version embedded in the binary and archive name.
-#   ARTEX_OUTPUT=/path/to/artex       Explicit binary path in single-target mode.
-#   ARTEX_OUTPUT_DIR=dist             Directory for default binary paths.
-#   ARTEX_PACKAGE=1                   Create a zip archive for each target.
-#   ARTEX_PACKAGE_DIR=dist            Directory for release archives.
-#   ARTEX_COMPRESS=off                UPX mode: off, auto, or required.
-#   ARTEX_UPX_ARGS="--best --lzma"    Arguments passed to UPX.
-#   ARTEX_SKIP_NPM_CI=1               Skip npm ci while rebuilding the frontend.
-#   ARTEX_BUILD_NICE=10               nice(1) priority for npm/next/go steps (off = none);
+#   THREATX_TARGET_OS=linux             One target OS in single-target mode.
+#   THREATX_TARGET_ARCH=amd64           One target arch in single-target mode.
+#   THREATX_TARGETS=linux/amd64,...     Comma-separated targets for multi-target mode.
+#   THREATX_BUILD_VERSION=vX.Y.Z        Version embedded in the binary and archive name.
+#   THREATX_OUTPUT=/path/to/threatx       Explicit binary path in single-target mode.
+#   THREATX_OUTPUT_DIR=dist             Directory for default binary paths.
+#   THREATX_PACKAGE=1                   Create a zip archive for each target.
+#   THREATX_PACKAGE_DIR=dist            Directory for release archives.
+#   THREATX_COMPRESS=off                UPX mode: off, auto, or required.
+#   THREATX_UPX_ARGS="--best --lzma"    Arguments passed to UPX.
+#   THREATX_SKIP_NPM_CI=1               Skip npm ci while rebuilding the frontend.
+#   THREATX_BUILD_NICE=10               nice(1) priority for npm/next/go steps (off = none);
 #                                     keeps the desktop responsive during a build.
-#   ARTEX_GOSUMDB=sum.golang.org      Go checksum database.
+#   THREATX_GOSUMDB=sum.golang.org      Go checksum database.
 set -euo pipefail
 
 cd "$(cd "$(dirname "$0")" && pwd)"
@@ -42,21 +42,21 @@ Options:
   --no-compress          No UPX; use only Go linker trimming and zip compression
   --help                 Show this help
 
-The multi-target list can be overridden via ARTEX_TARGETS, e.g.:
-  ARTEX_TARGETS=linux/amd64,windows/amd64 ./build.sh --release
+The multi-target list can be overridden via THREATX_TARGETS, e.g.:
+  THREATX_TARGETS=linux/amd64,windows/amd64 ./build.sh --release
 EOF
 }
 
 RELEASE_TARGETS_DEFAULT="linux/amd64,linux/arm64,darwin/amd64,darwin/arm64,windows/amd64"
-ARTEX_RELEASE="${ARTEX_RELEASE:-0}"
-ARTEX_COMPRESS="${ARTEX_COMPRESS:-off}"
-ARTEX_PACKAGE="${ARTEX_PACKAGE:-0}"
+THREATX_RELEASE="${THREATX_RELEASE:-0}"
+THREATX_COMPRESS="${THREATX_COMPRESS:-off}"
+THREATX_PACKAGE="${THREATX_PACKAGE:-0}"
 
 while [ "$#" -gt 0 ]; do
   case "$1" in
     --release)
-      ARTEX_RELEASE=1
-      ARTEX_PACKAGE=1
+      THREATX_RELEASE=1
+      THREATX_PACKAGE=1
       shift
       ;;
     --target)
@@ -64,20 +64,20 @@ while [ "$#" -gt 0 ]; do
       target_arg="$2"
       case "$target_arg" in
         */*)
-          ARTEX_TARGET_OS="${target_arg%%/*}"
-          ARTEX_TARGET_ARCH="${target_arg##*/}"
-          ARTEX_TARGETS="$target_arg"
+          THREATX_TARGET_OS="${target_arg%%/*}"
+          THREATX_TARGET_ARCH="${target_arg##*/}"
+          THREATX_TARGETS="$target_arg"
           ;;
         *) die "target must be OS/ARCH, e.g. linux/amd64" ;;
       esac
       shift 2
       ;;
     --no-compress)
-      ARTEX_COMPRESS=0
+      THREATX_COMPRESS=0
       shift
       ;;
     --upx)
-      ARTEX_COMPRESS=required
+      THREATX_COMPRESS=required
       shift
       ;;
     --help|-h)
@@ -90,42 +90,42 @@ done
 
 command -v go >/dev/null 2>&1 || die "Go not detected (the project requires Go 1.26 or newer)"
 
-ARTEX_GOSUMDB="${ARTEX_GOSUMDB:-sum.golang.org}"
-if [ -z "${ARTEX_BUILD_VERSION:-}" ]; then
+THREATX_GOSUMDB="${THREATX_GOSUMDB:-sum.golang.org}"
+if [ -z "${THREATX_BUILD_VERSION:-}" ]; then
   if command -v git >/dev/null 2>&1 && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-    ARTEX_BUILD_VERSION="$(git describe --tags --always --dirty)"
+    THREATX_BUILD_VERSION="$(git describe --tags --always --dirty)"
   else
-    ARTEX_BUILD_VERSION="dev"
+    THREATX_BUILD_VERSION="dev"
   fi
 fi
 # Release tags are commonly passed with a v prefix; keep the binary version consistent.
-ARTEX_BUILD_VERSION="${ARTEX_BUILD_VERSION#v}"
+THREATX_BUILD_VERSION="${THREATX_BUILD_VERSION#v}"
 # Source revision, shown by /health and the UI next to the version. Docker builds
 # pass it explicitly because the build context has no .git; a local build derives
 # it from the checkout.
-ARTEX_REVISION="${ARTEX_REVISION:-}"
-if [ -z "$ARTEX_REVISION" ] && command -v git >/dev/null 2>&1 \
+THREATX_REVISION="${THREATX_REVISION:-}"
+if [ -z "$THREATX_REVISION" ] && command -v git >/dev/null 2>&1 \
    && git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
-  ARTEX_REVISION="$(git rev-parse HEAD 2>/dev/null || true)"
+  THREATX_REVISION="$(git rev-parse HEAD 2>/dev/null || true)"
 fi
-ARTEX_OUTPUT_DIR="${ARTEX_OUTPUT_DIR:-dist}"
-ARTEX_PACKAGE_DIR="${ARTEX_PACKAGE_DIR:-$ARTEX_OUTPUT_DIR}"
-ARTEX_UPX_ARGS="${ARTEX_UPX_ARGS:---best --lzma}"
+THREATX_OUTPUT_DIR="${THREATX_OUTPUT_DIR:-dist}"
+THREATX_PACKAGE_DIR="${THREATX_PACKAGE_DIR:-$THREATX_OUTPUT_DIR}"
+THREATX_UPX_ARGS="${THREATX_UPX_ARGS:---best --lzma}"
 
-if [ "${ARTEX_RELEASE}" = "1" ]; then
-  ARTEX_TARGETS="${ARTEX_TARGETS:-$RELEASE_TARGETS_DEFAULT}"
+if [ "${THREATX_RELEASE}" = "1" ]; then
+  THREATX_TARGETS="${THREATX_TARGETS:-$RELEASE_TARGETS_DEFAULT}"
 else
-  ARTEX_TARGET_OS="${ARTEX_TARGET_OS:-$(GOSUMDB="$ARTEX_GOSUMDB" go env GOOS)}"
-  ARTEX_TARGET_ARCH="${ARTEX_TARGET_ARCH:-$(GOSUMDB="$ARTEX_GOSUMDB" go env GOARCH)}"
-  ARTEX_TARGETS="${ARTEX_TARGETS:-${ARTEX_TARGET_OS}/${ARTEX_TARGET_ARCH}}"
+  THREATX_TARGET_OS="${THREATX_TARGET_OS:-$(GOSUMDB="$THREATX_GOSUMDB" go env GOOS)}"
+  THREATX_TARGET_ARCH="${THREATX_TARGET_ARCH:-$(GOSUMDB="$THREATX_GOSUMDB" go env GOARCH)}"
+  THREATX_TARGETS="${THREATX_TARGETS:-${THREATX_TARGET_OS}/${THREATX_TARGET_ARCH}}"
 fi
 
 # Builds saturate every core (Go linker + Next workers). nice keeps the
 # desktop responsive; an idle build still gets the CPU, so wall time barely
-# moves. ARTEX_BUILD_NICE=off disables.
+# moves. THREATX_BUILD_NICE=off disables.
 maybe_nice() {
-  if [ "${ARTEX_BUILD_NICE:-10}" != "off" ] && command -v nice >/dev/null 2>&1; then
-    nice -n "${ARTEX_BUILD_NICE:-10}" "$@"
+  if [ "${THREATX_BUILD_NICE:-10}" != "off" ] && command -v nice >/dev/null 2>&1; then
+    nice -n "${THREATX_BUILD_NICE:-10}" "$@"
   else
     "$@"
   fi
@@ -153,14 +153,14 @@ frontend_fingerprint() {
 }
 
 FRONTEND_STAMP="server/webui/.frontend-fingerprint"
-if [ "${ARTEX_SKIP_FRONTEND:-0}" = "1" ]; then
-  [ -d server/webui/dist ] || die "ARTEX_SKIP_FRONTEND=1 but server/webui/dist does not exist"
+if [ "${THREATX_SKIP_FRONTEND:-0}" = "1" ]; then
+  [ -d server/webui/dist ] || die "THREATX_SKIP_FRONTEND=1 but server/webui/dist does not exist"
 else
   # Bun installs/builds the frontend (measured here: install ~5 s at 1.1 s
   # user CPU vs npm ci ~10 s at 6.4 s user CPU). bun.lock is the install
   # lockfile for this path; package-lock.json remains only for CI's npm job.
   # Next runs under the Bun runtime via `bun --bun run` (no system Node needed).
-  command -v bun >/dev/null 2>&1 || die "Bun not detected (frontend build requires Bun: https://bun.sh); install Bun or set ARTEX_SKIP_FRONTEND=1 to reuse server/webui/dist."
+  command -v bun >/dev/null 2>&1 || die "Bun not detected (frontend build requires Bun: https://bun.sh); install Bun or set THREATX_SKIP_FRONTEND=1 to reuse server/webui/dist."
   command -v rsync >/dev/null 2>&1 || die "rsync not detected"
   hasher="$(hash_cmd)"
   fp=""
@@ -173,11 +173,11 @@ else
     [ -n "$hasher" ] && lock_hash="$(cd web && $hasher bun.lock | cut -d' ' -f1)"
     # bun install reconciles all of node_modules (~719 MB here). Skip it
     # when bun.lock is unchanged since the last install.
-    if [ "${ARTEX_SKIP_NPM_CI:-0}" != "1" ] && { [ -z "$lock_hash" ] || [ ! -f web/node_modules/.artex-lock-hash ] || [ "$(cat web/node_modules/.artex-lock-hash)" != "$lock_hash" ]; }; then
+    if [ "${THREATX_SKIP_NPM_CI:-0}" != "1" ] && { [ -z "$lock_hash" ] || [ ! -f web/node_modules/.threatx-lock-hash ] || [ "$(cat web/node_modules/.threatx-lock-hash)" != "$lock_hash" ]; }; then
       (cd web && maybe_nice bun install --frozen-lockfile)
       if [ -n "$lock_hash" ]; then
         mkdir -p web/node_modules
-        printf '%s\n' "$lock_hash" > web/node_modules/.artex-lock-hash
+        printf '%s\n' "$lock_hash" > web/node_modules/.threatx-lock-hash
       fi
     fi
     (cd web && maybe_nice bun --bun run build:static)
@@ -198,29 +198,29 @@ fi
 compress_binary() {
   binary="$1"
   goos="$2"
-  case "$ARTEX_COMPRESS" in
+  case "$THREATX_COMPRESS" in
     0|off|false|none)
       info "Skipping UPX: $binary"
       return 0
       ;;
     auto|required|true|1) ;;
-    *) die "ARTEX_COMPRESS must be off, auto, or required" ;;
+    *) die "THREATX_COMPRESS must be off, auto, or required" ;;
   esac
 
   if ! command -v upx >/dev/null 2>&1; then
-    if [ "$ARTEX_COMPRESS" = "required" ]; then
-      die "ARTEX_COMPRESS=required but upx was not detected"
+    if [ "$THREATX_COMPRESS" = "required" ]; then
+      die "THREATX_COMPRESS=required but upx was not detected"
     fi
     warn "upx not detected; keeping the linker-compressed result: $binary"
     return 0
   fi
 
   before=$(wc -c < "$binary" | tr -d ' ')
-  upx_args="$ARTEX_UPX_ARGS"
+  upx_args="$THREATX_UPX_ARGS"
   [ "$goos" = "darwin" ] && upx_args="$upx_args --force-macos"
   # shellcheck disable=SC2086
   if ! upx $upx_args -- "$binary"; then
-    if [ "$ARTEX_COMPRESS" = "required" ]; then
+    if [ "$THREATX_COMPRESS" = "required" ]; then
       die "UPX compression failed: $binary"
     fi
     warn "UPX does not support this target format; keeping the uncompressed binary: $binary"
@@ -234,16 +234,16 @@ package_binary() {
   binary="$1"
   goos="$2"
   goarch="$3"
-  package_name="artex-${ARTEX_BUILD_VERSION}-${goos}-${goarch}"
-  package_root="${ARTEX_PACKAGE_DIR}/${package_name}"
-  archive="${ARTEX_PACKAGE_DIR}/${package_name}.zip"
+  package_name="threatx-${THREATX_BUILD_VERSION}-${goos}-${goarch}"
+  package_root="${THREATX_PACKAGE_DIR}/${package_name}"
+  archive="${THREATX_PACKAGE_DIR}/${package_name}.zip"
 
   command -v zip >/dev/null 2>&1 || die "packaging requires zip"
   rm -rf "$package_root" "$archive"
   mkdir -p "$package_root"
   cp "$binary" "$package_root/"
   # The guardian start script is the official entry point: the page's one-click
-  # update relies on it to relaunch the process after it exits; running the artex
+  # update relies on it to relaunch the process after it exits; running the threatx
   # binary directly means it never comes back up after an update. Ship only the one
   # matching the target OS.
   if [ "$goos" = "windows" ]; then
@@ -255,7 +255,7 @@ package_binary() {
   cp -R skills "$package_root/"
   cp config.example.json "$package_root/"
   if [ -f README.md ]; then cp README.md "$package_root/"; fi
-  (cd "$ARTEX_PACKAGE_DIR" && zip -q -r -9 "$(basename "$archive")" "$(basename "$package_root")")
+  (cd "$THREATX_PACKAGE_DIR" && zip -q -r -9 "$(basename "$archive")" "$(basename "$package_root")")
   rm -rf "$package_root"
   ok "Release archive: $archive"
 }
@@ -273,20 +273,20 @@ build_target() {
     *) die "unsupported OS: $goos (supported: linux, darwin, windows)" ;;
   esac
 
-  binary_name="artex"
-  [ "$goos" = "windows" ] && binary_name="artex.exe"
-  if [ -n "${ARTEX_OUTPUT:-}" ] && [ "$ARTEX_RELEASE" != "1" ]; then
-    output="$ARTEX_OUTPUT"
+  binary_name="threatx"
+  [ "$goos" = "windows" ] && binary_name="threatx.exe"
+  if [ -n "${THREATX_OUTPUT:-}" ] && [ "$THREATX_RELEASE" != "1" ]; then
+    output="$THREATX_OUTPUT"
   else
-    output="${ARTEX_OUTPUT_DIR}/artex-${goos}-${goarch}/${binary_name}"
+    output="${THREATX_OUTPUT_DIR}/threatx-${goos}-${goarch}/${binary_name}"
   fi
   mkdir -p "$(dirname "$output")"
 
-  info "Compiling ${goos}/${goarch}, version ${ARTEX_BUILD_VERSION}${ARTEX_REVISION:+ (${ARTEX_REVISION:0:12})}"
-  LDFLAGS="-s -w -buildid= -X main.version=${ARTEX_BUILD_VERSION}"
-  [ -n "${ARTEX_REVISION:-}" ] && LDFLAGS="${LDFLAGS} -X main.revision=${ARTEX_REVISION}"
+  info "Compiling ${goos}/${goarch}, version ${THREATX_BUILD_VERSION}${THREATX_REVISION:+ (${THREATX_REVISION:0:12})}"
+  LDFLAGS="-s -w -buildid= -X main.version=${THREATX_BUILD_VERSION}"
+  [ -n "${THREATX_REVISION:-}" ] && LDFLAGS="${LDFLAGS} -X main.revision=${THREATX_REVISION}"
   maybe_nice env \
-    GOSUMDB="$ARTEX_GOSUMDB" \
+    GOSUMDB="$THREATX_GOSUMDB" \
     CGO_ENABLED=0 \
     GOOS="$goos" \
     GOARCH="$goarch" \
@@ -295,21 +295,21 @@ build_target() {
       -trimpath \
       -ldflags "${LDFLAGS}" \
       -o "$output" \
-      ./cmd/artex
+      ./cmd/threatx
 
   compress_binary "$output" "$goos"
   if command -v file >/dev/null 2>&1; then file "$output"; fi
-  if [ "$ARTEX_PACKAGE" = "1" ]; then package_binary "$output" "$goos" "$goarch"; fi
+  if [ "$THREATX_PACKAGE" = "1" ]; then package_binary "$output" "$goos" "$goarch"; fi
   ok "Build complete: $output"
 }
 
 write_checksums() {
-  [ "$ARTEX_PACKAGE" = "1" ] || return 0
-  checksum_file="$ARTEX_PACKAGE_DIR/SHA256SUMS"
+  [ "$THREATX_PACKAGE" = "1" ] || return 0
+  checksum_file="$THREATX_PACKAGE_DIR/SHA256SUMS"
   if command -v sha256sum >/dev/null 2>&1; then
-    (cd "$ARTEX_PACKAGE_DIR" && for archive in *.zip; do sha256sum "$archive"; done > "$(basename "$checksum_file")")
+    (cd "$THREATX_PACKAGE_DIR" && for archive in *.zip; do sha256sum "$archive"; done > "$(basename "$checksum_file")")
   elif command -v shasum >/dev/null 2>&1; then
-    (cd "$ARTEX_PACKAGE_DIR" && for archive in *.zip; do shasum -a 256 "$archive"; done > "$(basename "$checksum_file")")
+    (cd "$THREATX_PACKAGE_DIR" && for archive in *.zip; do shasum -a 256 "$archive"; done > "$(basename "$checksum_file")")
   else
     warn "Neither sha256sum nor shasum detected; skipping SHA256SUMS"
     return 0
@@ -317,21 +317,21 @@ write_checksums() {
   ok "Checksum file: $checksum_file"
 }
 
-mkdir -p "$ARTEX_OUTPUT_DIR"
-if [ "$ARTEX_PACKAGE" = "1" ]; then mkdir -p "$ARTEX_PACKAGE_DIR"; fi
+mkdir -p "$THREATX_OUTPUT_DIR"
+if [ "$THREATX_PACKAGE" = "1" ]; then mkdir -p "$THREATX_PACKAGE_DIR"; fi
 
 old_ifs="$IFS"
 IFS=','
-read -r -a targets <<< "$ARTEX_TARGETS"
+read -r -a targets <<< "$THREATX_TARGETS"
 IFS="$old_ifs"
-[ "${#targets[@]}" -gt 0 ] || die "ARTEX_TARGETS must not be empty"
+[ "${#targets[@]}" -gt 0 ] || die "THREATX_TARGETS must not be empty"
 for target in "${targets[@]}"; do
   target="${target//[[:space:]]/}"
   [ -n "$target" ] || continue
   build_target "$target"
 done
 
-if [ "$ARTEX_PACKAGE" = "1" ]; then
+if [ "$THREATX_PACKAGE" = "1" ]; then
   write_checksums
-  info "Release packages generated in: $ARTEX_PACKAGE_DIR"
+  info "Release packages generated in: $THREATX_PACKAGE_DIR"
 fi

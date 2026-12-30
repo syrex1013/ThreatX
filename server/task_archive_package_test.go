@@ -8,9 +8,9 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/Autumn-27/artex/agent"
-	pgdb "github.com/Autumn-27/artex/db"
 	"github.com/klauspost/compress/zstd"
+	"github.com/syrex1013/ThreatX/agent"
+	pgdb "github.com/syrex1013/ThreatX/db"
 )
 
 func TestTaskArchivePackageFilesRoundTrip(t *testing.T) {

@@ -12,7 +12,7 @@ var ReadOnlyOSINTDomainSuffixes = []string{
 
 // ExtraEgressDomains returns global operator-configured domain suffixes merged
 // into every task sandbox allowlist (worker egress proxy, WebFetch, browser).
-// Set ARTEX_SANDBOX_EGRESS_EXTRA_DOMAINS as a comma-separated list on the panel.
+// Set THREATX_SANDBOX_EGRESS_EXTRA_DOMAINS as a comma-separated list on the panel.
 func ExtraEgressDomains() []string {
-	return ParseCSV(os.Getenv("ARTEX_SANDBOX_EGRESS_EXTRA_DOMAINS"))
+	return ParseCSV(os.Getenv("THREATX_SANDBOX_EGRESS_EXTRA_DOMAINS"))
 }

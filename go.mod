@@ -1,4 +1,4 @@
-module github.com/Autumn-27/artex
+module github.com/syrex1013/ThreatX
 
 go 1.26.12
 

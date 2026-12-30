@@ -51,13 +51,13 @@ var honeypotSignatures = []honeypotSignature{
 		strong: []string{"ssh-2.0-openssh_6.0p1 debian-4+deb7u2"},
 	},
 	{
-		vendor: "artexpot",
+		vendor: "threatxpot",
 		markers: []string{
-			"artexpot",
-			"artex-pot",
-			"x-artexpot",
+			"threatxpot",
+			"threatx-pot",
+			"x-threatxpot",
 		},
-		strong: []string{"artexpot", "artex-pot"},
+		strong: []string{"threatxpot", "threatx-pot"},
 	},
 	{
 		vendor: "emulated-ssh",

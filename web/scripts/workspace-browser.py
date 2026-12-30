@@ -8,7 +8,7 @@ for path in source.rglob('page.tsx'):
     routes[endpoint.rstrip('/')+'/']=''
 routes.update({'/function/tasks/detail/':'?id=t-acme-web','/function/findings/detail/':'?id=f-1',
                '/function/engagements/detail/':'?id=1','/system/agents/detail/':'?key=auto','/chat/':'?c=1'})
-base=os.environ.get('ARTEX_TEST_URL','http://127.0.0.1:18791')
+base=os.environ.get('THREATX_TEST_URL','http://127.0.0.1:18791')
 failures=[]
 def expect_sheet_within_viewport(page, sheet):
     expect(sheet).to_be_visible()

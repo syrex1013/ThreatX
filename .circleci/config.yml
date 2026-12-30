@@ -18,10 +18,10 @@ commands:
             if [ "<< parameters.qemu >>" = "true" ]; then
               docker run --privileged --rm tonistiigi/binfmt --install arm64
             fi
-            if ! docker buildx inspect artex >/dev/null 2>&1; then
-              docker buildx create --name artex --driver docker-container --use
+            if ! docker buildx inspect threatx >/dev/null 2>&1; then
+              docker buildx create --name threatx --driver docker-container --use
             else
-              docker buildx use artex
+              docker buildx use threatx
             fi
 
   image-registry-login:
@@ -93,8 +93,8 @@ commands:
               --platform "<< parameters.platform >>" \
               --file Dockerfile \
               "${tags[@]}" \
-              --build-arg "ARTEX_VERSION=${CIRCLE_TAG}" \
-              --build-arg "ARTEX_REVISION=${CIRCLE_SHA1}" \
+              --build-arg "THREATX_VERSION=${CIRCLE_TAG}" \
+              --build-arg "THREATX_REVISION=${CIRCLE_SHA1}" \
               --provenance=true \
               --sbom=true \
               --metadata-file /tmp/build-meta.json \
@@ -113,14 +113,14 @@ jobs:
       - image: cimg/go:1.26.12
       - image: postgres:16-alpine
         environment:
-          POSTGRES_USER: artex
+          POSTGRES_USER: threatx
           POSTGRES_PASSWORD: testpass
-          POSTGRES_DB: artextest
+          POSTGRES_DB: threatxtest
           # The service shares the job's network namespace. Loopback must require a password.
           POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
     resource_class: large
     environment:
-      ARTEX_PG_DSN: "postgres://artex:testpass@127.0.0.1:5432/artextest?sslmode=disable"
+      THREATX_PG_DSN: "postgres://threatx:testpass@127.0.0.1:5432/threatxtest?sslmode=disable"
     steps:
       - checkout
       - restore_cache:
@@ -156,11 +156,11 @@ jobs:
           command: |
             sudo apt-get update
             sudo apt-get install -y --no-install-recommends postgresql-client python3-venv
-            python3 -m venv /tmp/artex-ci-python
-            /tmp/artex-ci-python/bin/python3 -m pip install curl_cffi==0.17.1
-            echo 'export PATH="/tmp/artex-ci-python/bin:$PATH"' >> "$BASH_ENV"
+            python3 -m venv /tmp/threatx-ci-python
+            /tmp/threatx-ci-python/bin/python3 -m pip install curl_cffi==0.17.1
+            echo 'export PATH="/tmp/threatx-ci-python/bin:$PATH"' >> "$BASH_ENV"
             for attempt in $(seq 1 30); do
-              if psql "$ARTEX_PG_DSN" -XAtqc 'SELECT 1'; then
+              if psql "$THREATX_PG_DSN" -XAtqc 'SELECT 1'; then
                 exit 0
               fi
               sleep 2
@@ -173,9 +173,9 @@ jobs:
       - run:
           name: Apply and roll back online indexes
           environment:
-            SQL_DSN: "postgres://artex:testpass@127.0.0.1:5432/artextest_sqlscripts?sslmode=disable"
+            SQL_DSN: "postgres://threatx:testpass@127.0.0.1:5432/threatxtest_sqlscripts?sslmode=disable"
           command: |
-            psql "$ARTEX_PG_DSN" -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE artextest_sqlscripts'
+            psql "$THREATX_PG_DSN" -X -v ON_ERROR_STOP=1 -c 'CREATE DATABASE threatxtest_sqlscripts'
             psql "$SQL_DSN" -X -q -v ON_ERROR_STOP=1 -f db/schema.sql
             for file in db/migrations/*.sql; do
               psql "$SQL_DSN" -X -q -v ON_ERROR_STOP=1 -f "$file"
@@ -185,9 +185,9 @@ jobs:
       - run:
           name: Go race tests
           environment:
-            ARTEX_PG_DSN: "postgres://artex:testpass@127.0.0.1:5432/artextest_race?sslmode=disable"
+            THREATX_PG_DSN: "postgres://threatx:testpass@127.0.0.1:5432/threatxtest_race?sslmode=disable"
           command: >-
-            go test -race -p 1 ./agent ./archivestore ./cmd/artex ./config ./db ./evidence ./guard
+            go test -race -p 1 ./agent ./archivestore ./cmd/threatx ./config ./db ./evidence ./guard
             ./intercept ./llmpool ./llmrec ./mcphttp ./notify ./server ./sidequestion
             ./traffic ./traffic/rewrite
 
@@ -315,17 +315,17 @@ jobs:
             target="<< parameters.target >>"
             goos="${target%%/*}"
             goarch="${target##*/}"
-            ARTEX_TARGET_OS="$goos" \
-            ARTEX_TARGET_ARCH="$goarch" \
-            ARTEX_BUILD_VERSION="${CIRCLE_TAG}" \
-            ARTEX_SKIP_FRONTEND=1 \
-            ARTEX_SKIP_NPM_CI=1 \
-            ARTEX_COMPRESS=0 \
-            ARTEX_PACKAGE=1 \
-            ARTEX_PACKAGE_DIR=dist \
+            THREATX_TARGET_OS="$goos" \
+            THREATX_TARGET_ARCH="$goarch" \
+            THREATX_BUILD_VERSION="${CIRCLE_TAG}" \
+            THREATX_SKIP_FRONTEND=1 \
+            THREATX_SKIP_NPM_CI=1 \
+            THREATX_COMPRESS=0 \
+            THREATX_PACKAGE=1 \
+            THREATX_PACKAGE_DIR=dist \
               ./build.sh --target "$goos/$goarch"
             if [ "$goos" = linux ] && [ "$goarch" = amd64 ]; then
-              dist/artex-linux-amd64/artex -h
+              dist/threatx-linux-amd64/threatx -h
             fi
             rm -f dist/SHA256SUMS
       - persist_to_workspace:
@@ -397,8 +397,8 @@ jobs:
               --platform linux/amd64,linux/arm64 \
               --file "$dockerfile" \
               "${tags[@]}" \
-              --build-arg "ARTEX_VERSION=${CIRCLE_TAG}" \
-              --build-arg "ARTEX_REVISION=${CIRCLE_SHA1}" \
+              --build-arg "THREATX_VERSION=${CIRCLE_TAG}" \
+              --build-arg "THREATX_REVISION=${CIRCLE_SHA1}" \
               --provenance=true \
               --sbom=true \
               --push .
@@ -518,13 +518,13 @@ jobs:
           name: Verify release archives
           command: |
             shopt -s nullglob
-            zips=(dist/artex-*.zip)
+            zips=(dist/threatx-*.zip)
             if [ "${#zips[@]}" -ne 5 ]; then
               echo "expected 5 release archives, found ${#zips[@]}" >&2
               exit 1
             fi
             (cd dist && rm -f SHA256SUMS && sha256sum *.zip > SHA256SUMS)
-            dist/artex-linux-amd64/artex -h
+            dist/threatx-linux-amd64/threatx -h
       - run:
           name: Generate CycloneDX SBOM
           command: |
@@ -537,10 +537,10 @@ jobs:
             mkdir -p "$src/web" "$src/bin"
             cp go.mod go.sum "$src/"
             cp web/package-lock.json "$src/web/"
-            cp dist/artex-linux-amd64/artex "$src/bin/"
-            sbom="dist/artex-${CIRCLE_TAG}.cdx.json"
+            cp dist/threatx-linux-amd64/threatx "$src/bin/"
+            sbom="dist/threatx-${CIRCLE_TAG}.cdx.json"
             /tmp/syft scan "dir:$src" \
-              --source-name artex \
+              --source-name threatx \
               --source-version "$CIRCLE_TAG" \
               -o "cyclonedx-json=$sbom"
             grep -q '"pkg:golang/' "$sbom" || { echo "SBOM has no pkg:golang entries" >&2; exit 1; }
@@ -587,9 +587,9 @@ jobs:
               echo "failed to create or find the GitHub release for $CIRCLE_TAG" >&2
               exit 1
             fi
-            sbom="dist/artex-${CIRCLE_TAG}.cdx.json"
+            sbom="dist/threatx-${CIRCLE_TAG}.cdx.json"
             shopt -s nullglob
-            files=(dist/artex-*.zip dist/SHA256SUMS "$sbom")
+            files=(dist/threatx-*.zip dist/SHA256SUMS "$sbom")
             for file in "${files[@]}"; do
               name="$(basename "$file")"
               asset_id=$(curl -sS -H "$auth" "$api/releases/$id/assets" \
