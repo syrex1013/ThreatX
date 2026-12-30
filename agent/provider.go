@@ -481,7 +481,38 @@ func (c Config) NewProvider() (llm.Provider, error) {
 	if c.RatePerSecond > 0 || c.RatePerMinute > 0 {
 		lc.RateLimit = &llm.RateLimit{PerSecond: c.RatePerSecond, PerMinute: c.RatePerMinute}
 	}
-	return llm.NewProvider(lc)
+	prov, err := llm.NewProvider(lc)
+	if err != nil {
+		return nil, err
+	}
+	if c.MaxTokens > 0 {
+		prov = &maxTokensClampProvider{Provider: prov, maxTokens: c.MaxTokens}
+	}
+	return prov, nil
+}
+
+// maxTokensClampProvider enforces a profile's output-token ceiling at the
+// provider boundary so spillover from a large-output primary model cannot send
+// an oversized max_tokens value to a smaller-output fallback model (e.g. Cohere
+// Command-R 4096 limit).
+type maxTokensClampProvider struct {
+	llm.Provider
+	maxTokens int
+}
+
+func (p *maxTokensClampProvider) clamp(req llm.CompletionRequest) llm.CompletionRequest {
+	if p.maxTokens > 0 && (req.MaxTokens <= 0 || req.MaxTokens > p.maxTokens) {
+		req.MaxTokens = p.maxTokens
+	}
+	return req
+}
+
+func (p *maxTokensClampProvider) Complete(ctx context.Context, req llm.CompletionRequest) (llm.Message, string, llm.Usage, error) {
+	return p.Provider.Complete(ctx, p.clamp(req))
+}
+
+func (p *maxTokensClampProvider) Stream(ctx context.Context, req llm.CompletionRequest) iter.Seq2[llm.StreamEvent, error] {
+	return p.Provider.Stream(ctx, p.clamp(req))
 }
 
 // providerBlockNoticeMarkers are the normalized (lowercase, alphanumeric and
