@@ -4,7 +4,15 @@ import { openSSE } from "@/lib/api";
 import { MOCK } from "@/lib/mock/enabled";
 import { setVisibleInterval } from "@/lib/polling";
 
-type Topic = "tasks" | "findings" | "engagements" | "assets" | "reports" | "conversations";
+type Topic =
+  | "tasks"
+  | "findings"
+  | "engagements"
+  | "assets"
+  | "reports"
+  | "conversations"
+  | "notifications"
+  | "approvals";
 const subscriptions = new Set<(topics?: readonly Topic[]) => void>();
 let live = false;
 const connectionListeners = new Set<() => void>();

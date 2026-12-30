@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Changed
+
+- **Operator and approval notification UX.** `/api/ui/events` invalidates `notifications` (exploration node / operator-input state) and `approvals` (intercept queue) topics; the bell, sidebar badges, dashboard pending list, and approval records refresh on those events instead of polling alone. Worker replies refresh the bell immediately; opening the bell menu refreshes the list. Dashboard and approval rows deep-link to the source chat or task session. Chat keeps `approval` in the URL when switching conversations so source locate is not lost.
+
 ## [0.13.2] - 2026-12-30
 
 ### Changed

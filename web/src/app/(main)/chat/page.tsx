@@ -1090,7 +1090,10 @@ export default function ChatPage() {
     const raw = new URLSearchParams(window.location.search).get("c");
     const current = raw && /^[1-9]\d*$/.test(raw) ? Number(raw) : null;
     const id = typeof next === "function" ? next(current) : next;
-    if (id !== current) updateQuery({ c: id === null ? "" : String(id), approval: null });
+    if (id !== current) {
+      if (id === null) updateQuery({ c: "", approval: null });
+      else updateQuery({ c: String(id) });
+    }
   }, []);
   const [approvalID] = useQueryState("approval", "");
   const sourceRequested = Boolean(approvalID);

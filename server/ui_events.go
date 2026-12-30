@@ -36,7 +36,7 @@ func (e *uiEvents) listen(ctx context.Context, database *sql.DB) {
 						return driver.ErrBadConn
 					}
 					switch n.Payload {
-					case "tasks", "findings", "engagements", "assets", "reports", "conversations":
+					case "tasks", "findings", "engagements", "assets", "reports", "conversations", "notifications", "approvals":
 						e.publish(n.Payload)
 					}
 				}
@@ -56,6 +56,10 @@ func (e *uiEvents) listen(ctx context.Context, database *sql.DB) {
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+func (s *Server) invalidateUITopic(topic string) {
+	s.uiEvents.publish(topic)
 }
 
 func (e *uiEvents) publish(topic string) {

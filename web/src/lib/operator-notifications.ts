@@ -3,6 +3,7 @@ import { useSyncExternalStore } from "react";
 import { api } from "@/lib/api";
 import { MOCK } from "@/lib/mock/enabled";
 import type { OperatorNotification } from "@/lib/types";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 
 let items: OperatorNotification[] = [];
 let started = false;
@@ -23,13 +24,15 @@ async function load() {
   }
 }
 
+export function refreshOperatorNotifications(): void {
+  void load();
+}
+
 function start() {
   if (started || typeof window === "undefined") return;
   started = true;
   void load();
-  window.setInterval(() => {
-    if (!document.hidden) void load();
-  }, 5000);
+  refreshOnUIEvents(["notifications"], load, 5000);
 }
 
 function subscribe(listener: () => void) {

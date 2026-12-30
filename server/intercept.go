@@ -424,6 +424,7 @@ func (s *Server) interceptDecide(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	s.invalidateUITopic("approvals")
 	resp := map[string]any{"ok": true}
 	if req.Decision == "allowed" && s.sandboxMode == sandbox.ModeRequired {
 		resp["sandbox_egress_note"] = sandboxGateApprovalNote
@@ -492,6 +493,9 @@ func (s *Server) interceptBatchDecide(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{"decided": decided, "failed": len(ids) - decided, "results": results}
 	if req.Decision == "allowed" && decided > 0 && s.sandboxMode == sandbox.ModeRequired {
 		resp["sandbox_egress_note"] = sandboxGateApprovalNote
+	}
+	if decided > 0 {
+		s.invalidateUITopic("approvals")
 	}
 	writeJSON(w, 200, resp)
 }

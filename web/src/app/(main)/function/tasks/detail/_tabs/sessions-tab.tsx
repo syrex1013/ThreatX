@@ -58,7 +58,11 @@ import { api, openSSE } from "@/lib/api";
 import { shouldSubmitOnKey, useChatSendMode } from "@/lib/chat-send-mode";
 import { formatBytes, formatDurationMs, formatTokens } from "@/lib/format";
 import { MOCK } from "@/lib/mock/enabled";
-import { notificationIntentIds, useOperatorNotifications } from "@/lib/operator-notifications";
+import {
+  notificationIntentIds,
+  refreshOperatorNotifications,
+  useOperatorNotifications,
+} from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import { isBtwCommand } from "@/lib/side-questions";
 import { statusMeta } from "@/lib/status";
@@ -1827,6 +1831,7 @@ export function SessionsTab({ taskId, taskPaused = false }: { taskId: string; ta
         patchIntentState(intentId, result.state);
         setWorkerMessage("");
         setWorkerMessageRequestId("");
+        refreshOperatorNotifications();
         toast.success(t("Message sent to Worker #{id}; execution resumed immediately", { id: intentId }));
       })
       .catch((error) => {

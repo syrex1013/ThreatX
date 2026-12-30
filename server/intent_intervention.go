@@ -137,6 +137,7 @@ func (s *Server) sendWorkerMessage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.invalidateUITopic("notifications")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"id":         iid,
 		"state":      "running",

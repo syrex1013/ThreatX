@@ -14,7 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { t } from "@/i18n";
-import { useOperatorNotifications } from "@/lib/operator-notifications";
+import { refreshOperatorNotifications, useOperatorNotifications } from "@/lib/operator-notifications";
 import { cn } from "@/lib/utils";
 
 export function NotificationMenu({ className }: { className?: string }) {
@@ -22,7 +22,11 @@ export function NotificationMenu({ className }: { className?: string }) {
   const count = items.length;
 
   return (
-    <DropdownMenu>
+    <DropdownMenu
+      onOpenChange={(open) => {
+        if (open) refreshOperatorNotifications();
+      }}
+    >
       <DropdownMenuTrigger asChild>
         <Button
           type="button"

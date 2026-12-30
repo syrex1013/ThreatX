@@ -37,9 +37,11 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { Skeleton } from "@/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { t } from "@/i18n";
+import { interceptApprovalHref } from "@/lib/approval-source-link";
 import { api } from "@/lib/api";
 import { formatShortDateTime } from "@/lib/format";
-import { setVisibleInterval } from "@/lib/polling";
+import { refreshInterceptPendingCount } from "@/lib/intercept-pending-count";
+import { refreshOnUIEvents } from "@/lib/ui-events";
 import type {
   InterceptApprovalFilter,
   InterceptApprovalRow,
@@ -66,15 +68,8 @@ function originLabel(row: InterceptApprovalRow) {
 function ApprovalOrigin({ row, detail = false }: { row: InterceptApprovalRow; detail?: boolean }) {
   const [locating, setLocating] = React.useState(false);
   const label = detail && row.task_id ? t("Task {id}", { id: row.task_id }) : originLabel(row);
-  const query = new URLSearchParams({ approval: String(row.id) });
-  let href: string | undefined;
-  if (row.conversation_id) {
-    query.set("c", String(row.conversation_id));
-    href = `/chat?${query}`;
-  } else if (row.task_id) {
-    query.set("id", row.task_id);
-    href = `/function/tasks/detail?${query}`;
-  }
+  const href =
+    row.conversation_id || row.task_id ? interceptApprovalHref(row) : undefined;
   return href ? (
     <a
       href={href}
@@ -949,7 +944,7 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
 
   React.useEffect(() => {
     void load();
-    const stopPolling = setVisibleInterval(() => void load(), 5000);
+    const stopPolling = refreshOnUIEvents(["approvals"], () => void load(), 5000, true);
     return () => {
       request.current++;
       stopPolling();
@@ -988,6 +983,7 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
         ),
       );
       setPendingRows((prev) => prev.filter((row) => row.id !== id));
+      refreshInterceptPendingCount();
       setRevision((v) => v + 1);
       toast.success(decision === "allowed" ? t("Execution allowed") : t("Execution denied"));
       // Re-fetch counts and rows: a decided item may no longer match the filter.
@@ -1056,6 +1052,7 @@ export function ApprovalRecords({ taskId }: { taskId?: string }) {
       request.current++;
       setBatchErrors(failed);
       setSelected(new Set(failed.map((f) => f.id)));
+      if (decided > 0) refreshInterceptPendingCount();
       setRevision((v) => v + 1);
       if (failed.length)
         toast.error(

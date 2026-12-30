@@ -21,6 +21,7 @@ import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { type ChartConfig, ChartContainer, ChartTooltip, ChartTooltipContent } from "@/components/ui/chart";
 import { Progress } from "@/components/ui/progress";
 import { t } from "@/i18n";
+import { interceptApprovalHref } from "@/lib/approval-source-link";
 import { api } from "@/lib/api";
 import { formatTokens } from "@/lib/format";
 import { MOCK } from "@/lib/mock/enabled";
@@ -265,7 +266,7 @@ export default function DashboardPage() {
       }
     };
     void load();
-    const stopPolling = refreshOnUIEvents(["tasks", "findings", "conversations"], load, 5000, true);
+    const stopPolling = refreshOnUIEvents(["tasks", "findings", "conversations", "approvals"], load, 5000, true);
     return () => {
       alive = false;
       stopPolling();
@@ -675,7 +676,7 @@ export default function DashboardPage() {
                     {pending.slice(0, 3).map((p) => (
                       <Link
                         key={p.id}
-                        href="/system/intercept/approvals"
+                        href={interceptApprovalHref(p)}
                         className="flex items-center justify-between rounded-lg border border-amber-500/20 bg-amber-500/5 px-2.5 py-2 hover:bg-amber-500/10"
                       >
                         <div className="min-w-0">

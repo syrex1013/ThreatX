@@ -31,6 +31,7 @@ import {
 } from "@/components/ui/sidebar";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
+import { useInterceptPendingCount } from "@/lib/intercept-pending-count";
 import { useOperatorNotifications } from "@/lib/operator-notifications";
 import { setVisibleInterval } from "@/lib/polling";
 import { cn } from "@/lib/utils";
@@ -186,27 +187,8 @@ function NavItem({ item, isItemActive, isSubItemActive, isSubmenuOpen }: NavItem
   );
 }
 
-// InterceptPendingBadge polls /api/intercept/pending every 5 s and shows a
-// warning count badge when there are unresolved approval requests.
 function InterceptPendingBadge() {
-  const [count, setCount] = React.useState(0);
-  React.useEffect(() => {
-    let live = true;
-    async function poll() {
-      try {
-        const list = await api.interceptPending();
-        if (live) setCount(list.length);
-      } catch {
-        /* ignore */
-      }
-    }
-    void poll();
-    const stopPolling = setVisibleInterval(poll, 5000);
-    return () => {
-      live = false;
-      stopPolling();
-    };
-  }, []);
+  const count = useInterceptPendingCount();
   if (count <= 0) return null;
   return (
     <SidebarMenuBadge className="h-auto min-w-0 border-0 bg-transparent p-0 shadow-none ring-0">
