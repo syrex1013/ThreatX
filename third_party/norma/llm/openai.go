@@ -257,6 +257,14 @@ func (p *openaiProvider) buildBody(req CompletionRequest, stream bool) ([]byte, 
 	thinking := thinkingType != "" || p.cfg.ReasoningEffort != ""
 
 	msgs := toOpenAIMessages(joinSystem(req.System), req.Messages)
+	if !thinking {
+		// Non-reasoning models (GLM/Zhipu-style) reject echoed reasoning_content
+		// with 400 "thinking content is not allowed in chat history for
+		// non-reasoning models". Only thinking-mode requests need the echo.
+		for i := range msgs {
+			msgs[i].ReasoningContent = ""
+		}
+	}
 	msgs = sanitizeOpenAIMessages(msgs, thinking)
 	if isGoogleOpenAIEndpoint(p.cfg.BaseURL) {
 		fillMissingThoughtSignatures(msgs)
