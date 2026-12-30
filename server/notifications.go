@@ -24,7 +24,7 @@ type notificationDTO struct {
 }
 
 func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
-	if s.m.pg == nil {
+	if s == nil || s.m == nil || s.m.pg == nil {
 		writeJSON(w, http.StatusOK, map[string]any{"notifications": []notificationDTO{}})
 		return
 	}
@@ -51,10 +51,6 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) markNotificationsRead(w http.ResponseWriter, r *http.Request) {
-	if s.m.pg == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"marked": 0})
-		return
-	}
 	var req struct {
 		IDs []string `json:"ids"`
 		All bool     `json:"all"`
@@ -63,16 +59,22 @@ func (s *Server) markNotificationsRead(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "bad json: "+err.Error())
 		return
 	}
-	var marked int
-	var err error
 	switch {
-	case req.All:
-		marked, err = s.m.pg.MarkAllOperatorNotificationsRead()
-	case len(req.IDs) > 0:
-		marked, err = s.m.pg.MarkOperatorNotificationsRead(req.IDs)
+	case req.All, len(req.IDs) > 0:
 	default:
 		writeErr(w, http.StatusBadRequest, "ids or all is required")
 		return
+	}
+	if s == nil || s.m == nil || s.m.pg == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"marked": 0})
+		return
+	}
+	var marked int
+	var err error
+	if req.All {
+		marked, err = s.m.pg.MarkAllOperatorNotificationsRead()
+	} else {
+		marked, err = s.m.pg.MarkOperatorNotificationsRead(req.IDs)
 	}
 	if err != nil {
 		log.Printf("[notifications] mark read: %v", err)
