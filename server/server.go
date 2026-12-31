@@ -843,6 +843,8 @@ func (s *Server) Handler() http.Handler {
 	s.registerConversationRoutes(mux)
 	s.registerAgentRoutes(mux)
 	s.registerInterceptRoutes(mux)
+	s.registerMullvadRoutes(mux)
+	s.registerC2Routes(mux)
 
 	// /api/* goes through CORS + JWT; everything else is served by the embedded
 	// frontend (public — auth is enforced client-side and on the API). With the

@@ -70,6 +70,13 @@ import type {
   MCPServer,
   MCPTool,
   MissingSkill,
+  MullvadRelay,
+  MullvadStatus,
+  SliverBeacon,
+  SliverBeacons,
+  SliverJob,
+  SliverSession,
+  SliverStatus,
   ModelTokenStat,
   NotificationChannel,
   NotificationDelivery,
@@ -486,6 +493,38 @@ export const api = {
     interval_seconds?: number;
     token?: string;
   }) => post<{ script: string; sha256: string; spec: Record<string, unknown> }>("/c2/payload", input),
+
+  // ---- mullvad (wireproxy sidecar) ----
+  mullvadStatus: () => get<MullvadStatus>("/mullvad/status"),
+  mullvadServers: () =>
+    get<{ servers: MullvadRelay[]; count: number; error?: string }>("/mullvad/servers"),
+  mullvadSetServer: (hostname: string) => put<MullvadStatus>("/mullvad/server", { hostname }),
+  mullvadSetEnabled: (enabled: boolean) => put<MullvadStatus>("/mullvad/enabled", { enabled }),
+
+  // ---- c2 (Sliver) ----
+  c2Status: () => get<SliverStatus>("/c2/status"),
+  c2Beacons: () =>
+    get<{ sessions: SliverSession[]; beacons: SliverBeacon[]; error?: string }>("/c2/beacons"),
+  c2Listeners: () => get<{ jobs: SliverJob[]; error?: string }>("/c2/listeners"),
+  c2Task: (input: { target: string; kind: "session" | "beacon"; command: string; args?: string }) =>
+    post<{ ok: boolean; output?: string; queued?: boolean; task_id?: string; completed?: boolean; message?: string; error?: string }>(
+      "/c2/task",
+      input,
+    ),
+  c2Build: (input: {
+    name: string;
+    os: string;
+    arch: string;
+    format: string;
+    c2_url: string;
+    beacon?: boolean;
+    interval?: number;
+    jitter?: number;
+  }) =>
+    post<{ ok: boolean; filename?: string; size?: number; path?: string; beacon?: boolean; error?: string }>("/c2/build", input),
+  c2StartHTTPListener: (input: { host: string; port: number; domain?: string }) =>
+    post<{ ok: boolean; job_id?: number; type?: string; error?: string }>("/c2/listener/http", input),
+  c2KillJob: (id: number) => del<{ ok: boolean; error?: string }>(`/c2/jobs/${id}`),
   addTaskCredential: (id: string, input: TaskCredentialInput) =>
     post<TaskCredential>(`/tasks/${id}/credentials`, input),
   deleteTaskCredential: (id: string, cid: number) => del(`/tasks/${id}/credentials/${cid}`),

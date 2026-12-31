@@ -367,6 +367,10 @@ func (p *openaiProvider) Stream(ctx context.Context, req CompletionRequest) iter
 				if data == "[DONE]" {
 					break
 				}
+				if ferr := streamFrameError(data); ferr != nil {
+					streamErr = ferr
+					break
+				}
 				evs, sr, u, ok := parseOpenAIFrame(data, started)
 				if sr != "" {
 					stopReason = sr
@@ -592,6 +596,31 @@ func pickReasoning(fields ...string) string {
 		}
 	}
 	return ""
+}
+
+// streamFrameError extracts a provider error carried inside an SSE data frame.
+// Many gateways (OpenRouter-style routers) report a mid-stream upstream failure as
+// `data: {"error": {...}}` instead of an HTTP error status. Ignoring it leaves the
+// frame with zero events, so the call looks like an empty completion and the
+// retry/failover layer never sees the failure.
+func streamFrameError(data string) error {
+	var f struct {
+		Error *struct {
+			Message string `json:"message"`
+			Type    string `json:"type"`
+		} `json:"error"`
+	}
+	if json.Unmarshal([]byte(data), &f) != nil || f.Error == nil {
+		return nil
+	}
+	msg := strings.TrimSpace(f.Error.Message)
+	if msg == "" {
+		msg = strings.TrimSpace(f.Error.Type)
+	}
+	if msg == "" {
+		msg = "unknown stream error"
+	}
+	return fmt.Errorf("openai: %s", msg)
 }
 
 func parseOpenAIFrame(data string, started map[int]bool) (evs []StreamEvent, stopReason string, usage Usage, hasUsage bool) {

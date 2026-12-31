@@ -2784,6 +2784,19 @@ function route(m: string, path: string, seg: string[], q: URLSearchParams, b: Re
       script: `# demo payload for ${b.callback_url ?? ""}\n`,
       sha256: "0".repeat(64),
     };
+  if (path === "/c2/status" && m === "GET")
+    return { configured: false, connected: false, error: "sliver operator config: mock" };
+  if (path === "/c2/beacons" && m === "GET") return { sessions: [], beacons: [] };
+  if (path === "/c2/listeners" && m === "GET") return { jobs: [] };
+  if (path === "/mullvad/status" && m === "GET")
+    return {
+      configured: false,
+      config_path: "/app/mullvad/wireproxy.conf",
+      proxy_url: "http://mullvad-proxy:8888",
+      global_proxy: false,
+      live: { ok: false, error: "mock" },
+    };
+  if (path === "/mullvad/servers" && m === "GET") return { servers: [], count: 0 };
 
   // ── Write fallback: succeed without persisting ──
   if (["POST", "PUT", "PATCH", "DELETE"].includes(m)) return { ok: true };

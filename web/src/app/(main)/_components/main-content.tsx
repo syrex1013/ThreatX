@@ -7,6 +7,7 @@ import { usePathname } from "next/navigation";
 
 import { X } from "lucide-react";
 
+import { MullvadPill } from "@/components/mullvad-pill";
 import { NotificationMenu } from "@/components/notification-menu";
 import { PageTransition } from "@/components/page-transition";
 import {
@@ -190,6 +191,7 @@ export function MainContent({ children }: { children: ReactNode }) {
           </div>
           <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
             <SearchDialog />
+            <MullvadPill />
             <NotificationMenu />
             <span
               className="inline-flex items-center gap-1.5 rounded-full border bg-secondary p-1.5 text-muted-foreground text-xs sm:px-2.5 sm:py-1"

@@ -1,0 +1,23 @@
+# Optional Sliver C2 team-server sidecar (multiplayer daemon on 31337).
+# The operator config is written once into ./sliver/operator.cfg and read by the
+# threatx container at /app/sliver/operator.cfg (THREATX_SLIVER_CONFIG).
+services:
+  sliver:
+    image: alpine:latest
+    entrypoint: ["/bin/sh", "/data/run.sh"]
+    volumes:
+      - ./sliver:/data
+      - ./sliver/sliver-server:/opt/sliver-server:ro
+    networks:
+      default:
+        aliases: [sliver]
+    restart: unless-stopped
+
+  threatx:
+    environment:
+      THREATX_SLIVER_CONFIG: /app/sliver/operator.cfg
+    volumes:
+      - ./sliver:/app/sliver:ro
+    depends_on:
+      sliver:
+        condition: service_started

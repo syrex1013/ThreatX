@@ -199,3 +199,47 @@ func TestTechniqueOverlayMerged(t *testing.T) {
 		t.Fatalf("entries without overlay must stay bare: %+v", plain)
 	}
 }
+
+func TestRankTechniquesScoresOverlayEntries(t *testing.T) {
+	p, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	hits := p.RankTechniques("test the login page for weak default credentials", []string{"auth"}, 3)
+	if len(hits) == 0 {
+		t.Fatal("expected hits for default-credentials intent")
+	}
+	if len(hits) > 3 {
+		t.Fatalf("limit not applied: %d", len(hits))
+	}
+	for _, h := range hits {
+		if len(h.Vectors) == 0 {
+			t.Errorf("hit without vectors: %s", h.ID)
+		}
+	}
+	if got := p.RankTechniques("zzqxw vvbnm", nil, 3); len(got) != 0 {
+		t.Errorf("nonsense query returned hits: %+v", got)
+	}
+}
+
+func TestTechniquesOverlayVocabulary(t *testing.T) {
+	p, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Smoke test that the expanded overlay is broad enough: a spread of WSTG
+	// classes all resolve with vectors and guards.
+	for _, id := range []string{
+		"WSTG-INJT-04", "WSTG-INJT-11", "WSTG-INJT-17", "WSTG-INJT-18",
+		"WSTG-ATHZ-04", "WSTG-APIT-02", "WSTG-APIT-07", "WSTG-SESS-05",
+		"WSTG-SESS-10", "WSTG-CONF-14", "WSTG-ATHZ-05", "WSTG-BUSL-04",
+	} {
+		e, ok := p.Lookup("wstg", id)
+		if !ok {
+			t.Fatalf("wstg %s missing", id)
+		}
+		if len(e.Vectors) == 0 || len(e.FpGuards) == 0 {
+			t.Errorf("wstg %s has no overlay", id)
+		}
+	}
+}

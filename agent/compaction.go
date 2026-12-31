@@ -65,8 +65,8 @@ func NewCompactor(prov llm.Provider, model string) *Compactor {
 		observerTokens:  envIntOr("THREATX_OBSERVER_TOKENS", 30_000),
 		reflectorTokens: envIntOr("THREATX_REFLECTOR_TOKENS", 40_000),
 		cooldown:        30 * time.Second,
-		maxDur:          time.Duration(envIntOr("THREATX_COMPACTION_MAX_SECONDS", 600)) * time.Second,
-		callTimeout:     time.Duration(envIntOr("THREATX_COMPACTION_CALL_SECONDS", 120)) * time.Second,
+		maxDur:          time.Duration(envIntOr("THREATX_COMPACTION_MAX_SECONDS", 1200)) * time.Second,
+		callTimeout:     time.Duration(envIntOr("THREATX_COMPACTION_CALL_SECONDS", 240)) * time.Second,
 		running:         map[int64]bool{},
 		lastRun:         map[int64]time.Time{},
 	}

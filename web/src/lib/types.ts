@@ -2090,3 +2090,81 @@ export interface SharedBrowserInput {
   text?: string;
   keyCode?: number;
 }
+
+// ---- Mullvad (mullvad-proxy / wireproxy sidecar) ----
+export interface MullvadRelay {
+  hostname: string;
+  country: string;
+  country_code: string;
+  city: string;
+  city_code: string;
+  owned: boolean;
+  ipv4: string;
+  endpoint: string;
+}
+
+export interface MullvadProbe {
+  ok: boolean;
+  checked_at?: string;
+  exit_ip?: string;
+  country?: string;
+  city?: string;
+  mullvad_exit?: boolean;
+  exit_hostname?: string;
+  latency_ms?: number;
+  error?: string;
+}
+
+export interface MullvadStatus {
+  configured: boolean;
+  config_path: string;
+  proxy_url: string;
+  global_proxy: boolean;
+  server?: MullvadRelay | null;
+  endpoint?: string;
+  interface_address?: string;
+  live: MullvadProbe;
+  error?: string;
+}
+
+// ---- C2 / Sliver ----
+export interface SliverStatus {
+  configured: boolean;
+  connected: boolean;
+  version?: string;
+  host?: string;
+  port?: number;
+  error?: string;
+}
+
+export interface SliverSession {
+  id: string;
+  name: string;
+  hostname: string;
+  username?: string;
+  os?: string;
+  arch?: string;
+  remote_address?: string;
+  active_c2?: string;
+  last_checkin?: number;
+  is_dead?: boolean;
+}
+
+export interface SliverBeacon extends SliverSession {
+  interval?: number;
+  jitter?: number;
+}
+
+export interface SliverJob {
+  id: number;
+  name: string;
+  description?: string;
+  protocol?: string;
+  port?: number;
+  domains?: string[];
+}
+
+export interface SliverBeacons {
+  sessions: SliverSession[];
+  beacons: SliverBeacon[];
+}

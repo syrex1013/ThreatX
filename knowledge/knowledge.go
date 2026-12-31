@@ -288,3 +288,133 @@ func (p *Pack) applyTechniques() error {
 	}
 	return nil
 }
+
+// RankTechniques scores every entry that carries a technique overlay (Vectors
+// non-empty) against free-text query plus optional extra trigger tokens, and
+// returns up to limit entries with a positive score. Any token may match (unlike
+// Search, which requires all tokens): the goal is to surface candidate techniques
+// for an intent that merely mentions a class. Name/id hits weigh most, then
+// description hits, then vector/guard text.
+func (p *Pack) RankTechniques(query string, extra []string, limit int) []Entry {
+	if p == nil || limit <= 0 {
+		return nil
+	}
+	tokens := techniqueTokens(query, extra)
+	if len(tokens) == 0 {
+		return nil
+	}
+	type scored struct {
+		e     Entry
+		score int
+	}
+	var ranked []scored
+	for _, s := range p.sources {
+		for _, e := range s.entries {
+			if len(e.Vectors) == 0 && len(e.FpGuards) == 0 {
+				continue
+			}
+			name := strings.ToLower(e.Name)
+			id := strings.ToLower(e.ID)
+			desc := strings.ToLower(e.Description)
+			vec := strings.ToLower(strings.Join(e.Vectors, " ") + " " + strings.Join(e.FpGuards, " "))
+			score := 0
+			for tok := range tokens {
+				if strings.Contains(name, tok) || strings.Contains(id, tok) {
+					score += 4
+				}
+				if strings.Contains(desc, tok) {
+					score += 2
+				}
+				if strings.Contains(vec, tok) {
+					score++
+				}
+			}
+			if score > 0 {
+				ranked = append(ranked, scored{e: e, score: score})
+			}
+		}
+	}
+	sort.SliceStable(ranked, func(i, j int) bool {
+		if ranked[i].score != ranked[j].score {
+			return ranked[i].score > ranked[j].score
+		}
+		return ranked[i].e.ID < ranked[j].e.ID
+	})
+	if len(ranked) > limit {
+		ranked = ranked[:limit]
+	}
+	out := make([]Entry, len(ranked))
+	for i := range ranked {
+		out[i] = ranked[i].e
+	}
+	return out
+}
+
+// techniqueSynonymGroups expands common vulnerability shorthand into the words
+// the knowledge pack uses, so "sqli" still matches "SQL Injection".
+var techniqueSynonymGroups = map[string][]string{
+	"sqli":      {"sql", "injection"},
+	"nosqli":    {"nosql", "injection"},
+	"xss":       {"cross", "site", "scripting"},
+	"ssrf":      {"server", "side", "request", "forgery"},
+	"ssti":      {"template", "injection"},
+	"rce":       {"code", "command", "execution"},
+	"lfi":       {"file", "include", "traversal"},
+	"csrf":      {"cross", "site", "request", "forgery"},
+	"cors":      {"cross", "origin", "resource", "sharing"},
+	"xxe":       {"xml", "external", "entity"},
+	"idor":      {"insecure", "direct", "object", "reference", "authorization"},
+	"bola":      {"object", "level", "authorization"},
+	"bfla":      {"function", "level", "authorization"},
+	"jwt":       {"json", "web", "token"},
+	"oauth":     {"oauth", "authorization", "openid"},
+	"saml":      {"saml", "assertion"},
+	"race":      {"race", "condition", "timing"},
+	"dos":       {"denial", "resource"},
+	"redos":     {"regular", "expression", "denial"},
+	"ato":       {"account", "takeover", "authentication"},
+	"mfa":       {"multi", "factor", "authentication"},
+	"2fa":       {"multi", "factor", "authentication"},
+
+	"deserial":  {"deserialization"},
+	"mass":      {"mass", "assignment"},
+	"smuggl":    {"request", "smuggling"},
+	"cache":     {"cache", "poisoning"},
+	"host":      {"host", "header", "injection"},
+	"open":      {"open", "redirect"},
+	"prototype": {"prototype", "pollution"},
+	"graphql":   {"graphql"},
+	"grpc":      {"grpc"},
+	"ldap":      {"ldap", "injection"},
+	"webhook":   {"webhook"},
+	"takeover":  {"subdomain", "takeover"},
+	"csp":       {"content", "security", "policy"},
+}
+
+func techniqueTokens(query string, extra []string) map[string]bool {
+	stop := map[string]bool{
+		"the": true, "and": true, "for": true, "with": true, "this": true, "that": true,
+		"from": true, "into": true, "test": true, "tests": true, "testing": true,
+		"check": true, "checks": true, "verify": true, "find": true, "ensure": true,
+		"target": true, "against": true, "using": true, "via": true, "run": true,
+	}
+	tokens := map[string]bool{}
+	add := func(s string) {
+		for _, tok := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+			return !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '-')
+		}) {
+			if len(tok) < 3 || stop[tok] {
+				continue
+			}
+			tokens[tok] = true
+			for _, syn := range techniqueSynonymGroups[tok] {
+				tokens[syn] = true
+			}
+		}
+	}
+	add(query)
+	for _, e := range extra {
+		add(e)
+	}
+	return tokens
+}

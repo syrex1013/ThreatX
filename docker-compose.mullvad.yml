@@ -11,10 +11,10 @@
 services:
   mullvad-proxy:
     image: nginx:1.28-alpine
-    entrypoint: ["/usr/local/bin/wireproxy", "-c", "/etc/wireproxy/wireproxy.conf"]
+    entrypoint: ["/bin/sh", "/etc/wireproxy/run.sh"]
     volumes:
+      - ./mullvad:/etc/wireproxy
       - ${WIREPROXY_BIN_PATH:-./mullvad/wireproxy}:/usr/local/bin/wireproxy:ro
-      - ${MULLVAD_CONFIG_PATH:-./mullvad/wireproxy.conf}:/etc/wireproxy/wireproxy.conf:ro
     networks:
       default:
       egress-net:

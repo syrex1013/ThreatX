@@ -38,6 +38,7 @@ import Link from "next/link";
 
 import { NoiseProfileCard } from "./noise-profile-card";
 import { InterfaceSection } from "./_sections/interface";
+import { MullvadSection } from "./_sections/mullvad";
 
 // Renders a translated string, turning <b>…</b> and <code>…</code> spans into elements, so a sentence with emphasis stays one key.
 function rich(s: string): React.ReactNode[] {
@@ -601,6 +602,7 @@ export default function SystemSettingsPage() {
                 </p>
               </CardContent>
             </Card>
+            <MullvadSection />
           </SettingsSection>
           </>
           )}

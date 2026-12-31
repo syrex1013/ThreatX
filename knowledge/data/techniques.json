@@ -1,163 +1,3231 @@
 {
-  "cwe:CWE-89": {
-    "requires": ["access"],
-    "produces": ["read", "extract", "execute"],
-    "chain_next": ["extract", "execute"],
-    "vectors": ["error-based, boolean-based and time-based probes on every typed parameter", "second-order: stored values later concatenated into queries"],
-    "fp_guards": ["a 500 on quote input alone is not SQLi: require differential behaviour vs a benign baseline", "confirm with an independent channel (extracted row, time delta, out-of-band) before reporting"]
-  },
-  "cwe:CWE-79": {
-    "requires": ["write"],
-    "produces": ["execute", "impersonate"],
-    "chain_next": ["impersonate", "capture"],
-    "vectors": ["reflected, stored and DOM sinks", "context break-out: html, attribute, js, url, svg/mathml"],
-    "fp_guards": ["reflection without execution context is not XSS: show the payload executes in a browser context", "self-XSS only counts when a victim trigger path exists"]
-  },
-  "cwe:CWE-862": {
-    "requires": ["access"],
-    "produces": ["read", "execute"],
-    "chain_next": ["read", "escalate"],
-    "vectors": ["missing authorization function checks on every endpoint/method variant", "alternate paths reaching the same handler (trailing slash, case, method override)"],
-    "fp_guards": ["compare against an authorized baseline account: same response as the owner is not missing authorization"]
-  },
-  "cwe:CWE-863": {
-    "requires": ["authenticate"],
-    "produces": ["read", "write", "impersonate"],
-    "chain_next": ["read", "write", "escalate"],
-    "vectors": ["IDOR/BOLA: swap object ids across accounts", "role/tenancy headers, JWT claims and batch endpoints trusting client-supplied scope"],
-    "fp_guards": ["use two controlled accounts; access to your own object is not a finding"]
-  },
-  "cwe:CWE-352": {
-    "requires": ["impersonate"],
-    "produces": ["write", "execute"],
-    "chain_next": ["write", "execute"],
-    "vectors": ["state-changing GETs, missing token/origin checks, login CSRF", "same-site but cross-origin subdomains"],
-    "fp_guards": ["a POST without a token is not CSRF if SameSite=Lax/Strict actually blocks the cross-site send: test the real browser behaviour"]
-  },
-  "cwe:CWE-918": {
-    "requires": ["access"],
-    "produces": ["read", "access"],
-    "chain_next": ["read", "impersonate"],
-    "vectors": ["URL parameters fetched server-side: hooks, imports, previews, PDF renderers", "redirect chains and DNS rebinding to reach internal ranges"],
-    "fp_guards": ["fetching an attacker-controlled external URL is not SSRF: prove reach to an internal-only host or metadata endpoint"]
-  },
-  "cwe:CWE-22": {
-    "requires": ["read"],
-    "produces": ["read", "execute"],
-    "chain_next": ["read", "execute"],
-    "vectors": ["path traversal in file parameters, archives (zip slip), template paths", "encoded/dot-segment variants: ..%2f, ....//, absolute paths"],
-    "fp_guards": ["reading a file you already could access is not traversal: prove crossing the intended directory boundary"]
-  },
-  "cwe:CWE-434": {
-    "requires": ["upload"],
-    "produces": ["execute", "write"],
-    "chain_next": ["execute"],
-    "vectors": ["extension/mime confusion, double extensions, null-byte legacy paths", "upload-to-include and stored-file-served-as-script"],
-    "fp_guards": ["storing a file is not RCE: prove the stored content executes or is included server-side"]
-  },
-  "cwe:CWE-502": {
-    "requires": ["write"],
-    "produces": ["execute"],
-    "chain_next": ["execute"],
-    "vectors": ["untrusted serialized objects in cookies/body/queue payloads", "gadget chains per stack (java/php/python/.net)"],
-    "fp_guards": ["a deserializer present is not exploitable: prove a gadget-triggered effect (marker file, DNS callback, error side channel)"]
-  },
-  "cwe:CWE-287": {
-    "requires": ["access"],
-    "produces": ["impersonate", "access"],
-    "chain_next": ["impersonate", "escalate"],
-    "vectors": ["default/weak credentials, auth bypass via alternate login paths", "token lifecycle: fixation, predictable reset tokens, weak JWT secrets"],
-    "fp_guards": ["a login page existing is not weak auth: prove acceptance of a wrong/forged credential"]
-  },
-  "cwe:CWE-798": {
-    "requires": ["read"],
-    "produces": ["authenticate", "access"],
-    "chain_next": ["authenticate", "impersonate"],
-    "vectors": ["hard-coded credentials in JS bundles, mobile apps, firmware, repos", "shared service accounts across environments"],
-    "fp_guards": ["a string looking like a credential is not a finding: prove it authenticates"]
-  },
-  "cwe:CWE-611": {
-    "requires": ["upload", "access"],
-    "produces": ["read", "execute"],
-    "chain_next": ["read", "extract"],
-    "vectors": ["XML upload/SVG/SOAP parsers resolving external entities", "blind XXE via error or out-of-band channels"],
-    "fp_guards": ["DTD support alone is not XXE: prove entity expansion reads a local file or triggers a callback"]
-  },
-  "cwe:CWE-94": {
-    "requires": ["write", "access"],
-    "produces": ["execute"],
-    "chain_next": ["execute"],
-    "vectors": ["template engines rendering user input (SSTI), eval-like sinks", "expression languages in rules/filters exposed to users"],
-    "fp_guards": ["arithmetic evaluation in a calculator feature is intended: prove server-side code execution beyond the template sandbox"]
-  },
-  "cwe:CWE-327": {
-    "requires": ["read"],
-    "produces": ["decrypt", "read"],
-    "chain_next": ["decrypt", "impersonate"],
-    "vectors": ["broken ciphers/hashes for passwords, tokens, signed data", "ECB patterns, weak RNG for session ids"],
-    "fp_guards": ["MD5 present is not a vulnerability: show the weak primitive protects something forgeable/recoverable"]
-  },
-  "cwe:CWE-601": {
-    "requires": ["access"],
-    "produces": ["impersonate"],
-    "chain_next": ["impersonate"],
-    "vectors": ["open redirect on trusted domain chaining to phishing/token leakage", "redirect to javascript:/data: in legacy clients"],
-    "fp_guards": ["a redirect parameter is usually low alone: prove the chained impact (token steal, auth bypass) for higher severity"]
-  },
-  "cwe:CWE-639": {
-    "requires": ["authenticate"],
-    "produces": ["read", "write"],
-    "chain_next": ["read", "escalate"],
-    "vectors": ["direct object references in API ids, GraphQL node ids, websockets", "sequential ids are a hint, not the bug: missing ownership check is"],
-    "fp_guards": ["same two-account rule as CWE-863: prove cross-account access"]
-  },
-  "cwe:CWE-269": {
-    "requires": ["access"],
-    "produces": ["escalate", "administer"],
-    "chain_next": ["escalate", "control"],
-    "vectors": ["privilege fields mass-assignable at registration/profile update", "role checks only in UI, debug/admin endpoints reachable by low roles"],
-    "fp_guards": ["an admin-looking field is not priv-esc: prove a low-privilege account gained the privileged capability"]
-  },
-  "cwe:CWE-732": {
-    "requires": ["read"],
-    "produces": ["read", "write", "execute"],
-    "chain_next": ["read", "write"],
-    "vectors": ["world-readable files/dirs, permissive cloud buckets, exposed .git/env", "default file ACLs on created artifacts"],
-    "fp_guards": ["public by design is not permission error: prove the content was meant to be restricted (secrets, PII, other tenants)"]
-  },
-  "cwe:CWE-200": {
-    "requires": ["access"],
-    "produces": ["leak", "read"],
-    "chain_next": ["extract", "authenticate"],
-    "vectors": ["verbose errors, debug endpoints, stack traces with paths/queries", "backup/config files served statically"],
-    "fp_guards": ["a version banner is info-level: prove sensitive data exposure (credentials, tokens, PII, internal topology)"]
-  },
-  "cwe:CWE-120": {
-    "requires": ["write"],
-    "produces": ["execute", "control"],
-    "chain_next": ["execute"],
-    "vectors": ["length-controlled copies in native parsers (images, protocols, file formats)", "heap/stack overflow reachability from network input"],
-    "fp_guards": ["unsafe function present is not exploitable: prove attacker-controlled length overflows in a reachable path"]
-  },
-  "attack:T1190": {
-    "requires": ["access"],
-    "produces": ["execute", "write"],
-    "chain_next": ["execute", "pivot"],
-    "vectors": ["exploit public-facing applications: injection, upload, deserialization, auth bypass", "match fingerprints to known-vulnerable versions, then verify live"],
-    "fp_guards": ["version match is a hypothesis, not a finding: reproduce the exploit effect against a baseline"]
-  },
-  "attack:T1078": {
-    "requires": ["authenticate", "impersonate"],
-    "produces": ["access", "execute"],
-    "chain_next": ["access", "escalate"],
-    "vectors": ["valid accounts: default, leaked, or force-gained credentials", "cloud/console roles abused after initial access"],
-    "fp_guards": ["knowing a username is not a valid account: prove successful authentication"]
-  },
-  "wstg:WSTG-ATHZ-01": {
-    "requires": ["authenticate"],
-    "produces": ["read", "write"],
-    "chain_next": ["read", "escalate"],
-    "vectors": ["directory traversal of protected paths with low-privilege session", "forced browsing to admin functions"],
-    "fp_guards": ["a 200 on a public page is not authz bypass: prove the resource requires higher privilege"]
-  }
+ "attack:T1078": {
+  "chain_next": [
+   "access",
+   "escalate"
+  ],
+  "fp_guards": [
+   "knowing a username is not a valid account: prove successful authentication"
+  ],
+  "produces": [
+   "access",
+   "execute"
+  ],
+  "requires": [
+   "authenticate",
+   "impersonate"
+  ],
+  "vectors": [
+   "valid accounts: default, leaked, or force-gained credentials",
+   "cloud/console roles abused after initial access"
+  ]
+ },
+ "attack:T1190": {
+  "chain_next": [
+   "execute",
+   "pivot"
+  ],
+  "fp_guards": [
+   "version match is a hypothesis, not a finding: reproduce the exploit effect against a baseline"
+  ],
+  "produces": [
+   "execute",
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "exploit public-facing applications: injection, upload, deserialization, auth bypass",
+   "match fingerprints to known-vulnerable versions, then verify live"
+  ]
+ },
+ "cwe:CWE-1004": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a read path (XSS or shared device) that actually steals the session"
+  ],
+  "produces": [
+   "hijack"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "cookies without HttpOnly readable by JS (XSS steal)",
+   "cookie auth tokens exposed to client scripts"
+  ]
+ },
+ "cwe:CWE-1021": {
+  "chain_next": [
+   "write",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a click-jacking impact (state change or data entry from a framed victim)"
+  ],
+  "produces": [
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "missing frame-ancestors/X-Frame-Options on state-changing pages",
+   "frameable login/checkout with CSRF chaining"
+  ]
+ },
+ "cwe:CWE-113": {
+  "chain_next": [
+   "write",
+   "spoof"
+  ],
+  "fp_guards": [
+   "prove a new header/split response with a security effect"
+  ],
+  "produces": [
+   "write"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "CRLF injection in redirect/location headers or values",
+   "header injection into Set-Cookie / proxy headers"
+  ]
+ },
+ "cwe:CWE-120": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "unsafe function present is not exploitable: prove attacker-controlled length overflows in a reachable path"
+  ],
+  "produces": [
+   "execute",
+   "control"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "length-controlled copies in native parsers (images, protocols, file formats)",
+   "heap/stack overflow reachability from network input"
+  ]
+ },
+ "cwe:CWE-1236": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove a spreadsheet victim executes the formula"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "=,+,-,@,tab in fields exported to CSV/Excel",
+   "formula injection in imports/reports"
+  ]
+ },
+ "cwe:CWE-1321": {
+  "chain_next": [
+   "execute",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove a visible effect (privilege flag, gadget, DoS) \u2014 reflected keys alone are not the bug"
+  ],
+  "produces": [
+   "write",
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "__proto__/constructor/prototype keys merged into objects",
+   "client-side gadget chains (DOM XSS via template settings)"
+  ]
+ },
+ "cwe:CWE-1333": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove latency amplification with a modest payload and a measured baseline"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "catastrophic backtracking in user-supplied regex/validators",
+   "email/URL validators and search endpoints"
+  ]
+ },
+ "cwe:CWE-1336": {
+  "chain_next": [
+   "execute",
+   "pivot"
+  ],
+  "fp_guards": [
+   "prove server-side evaluation or RCE; a literal template echoed is not SSTI"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "SSTI in template engines via user input in renders/emails/PDFs",
+   "engine-specific arithmetic probes then sandbox escapes"
+  ]
+ },
+ "cwe:CWE-200": {
+  "chain_next": [
+   "extract",
+   "authenticate"
+  ],
+  "fp_guards": [
+   "a version banner is info-level: prove sensitive data exposure (credentials, tokens, PII, internal topology)"
+  ],
+  "produces": [
+   "leak",
+   "read"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "verbose errors, debug endpoints, stack traces with paths/queries",
+   "backup/config files served statically"
+  ]
+ },
+ "cwe:CWE-209": {
+  "chain_next": [
+   "extract"
+  ],
+  "fp_guards": [
+   "prove sensitive data exposure or an exploitable oracle, not just an error page"
+  ],
+  "produces": [
+   "leak"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "stack traces/SQL errors/debug pages with paths, queries, secrets",
+   "inconsistent error codes as existence oracles"
+  ]
+ },
+ "cwe:CWE-22": {
+  "chain_next": [
+   "read",
+   "execute"
+  ],
+  "fp_guards": [
+   "reading a file you already could access is not traversal: prove crossing the intended directory boundary"
+  ],
+  "produces": [
+   "read",
+   "execute"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "path traversal in file parameters, archives (zip slip), template paths",
+   "encoded/dot-segment variants: ..%2f, ....//, absolute paths"
+  ]
+ },
+ "cwe:CWE-269": {
+  "chain_next": [
+   "escalate",
+   "control"
+  ],
+  "fp_guards": [
+   "an admin-looking field is not priv-esc: prove a low-privilege account gained the privileged capability"
+  ],
+  "produces": [
+   "escalate",
+   "administer"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "privilege fields mass-assignable at registration/profile update",
+   "role checks only in UI, debug/admin endpoints reachable by low roles"
+  ]
+ },
+ "cwe:CWE-287": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "a login page existing is not weak auth: prove acceptance of a wrong/forged credential"
+  ],
+  "produces": [
+   "impersonate",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "default/weak credentials, auth bypass via alternate login paths",
+   "token lifecycle: fixation, predictable reset tokens, weak JWT secrets"
+  ]
+ },
+ "cwe:CWE-295": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a MITM succeeds (wrong cert accepted) against the real client"
+  ],
+  "produces": [
+   "impersonate",
+   "spoof"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "TLS certificate validation disabled/loose in clients (mobile/API)",
+   "pinning bypass and trust-all trust managers"
+  ]
+ },
+ "cwe:CWE-306": {
+  "chain_next": [
+   "read",
+   "administer"
+  ],
+  "fp_guards": [
+   "public-by-design data is not missing auth: prove protected data or a privileged state change"
+  ],
+  "produces": [
+   "read",
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "internal/API endpoints reachable without any session",
+   "missing auth on a single method or path variant"
+  ]
+ },
+ "cwe:CWE-307": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "brute force needs a feasible search space and proof of a hit"
+  ],
+  "produces": [
+   "authenticate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "unlimited login/OTP attempts without lockout or delay",
+   "enumeration oracles via response time/status"
+  ]
+ },
+ "cwe:CWE-327": {
+  "chain_next": [
+   "decrypt",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "MD5 present is not a vulnerability: show the weak primitive protects something forgeable/recoverable"
+  ],
+  "produces": [
+   "decrypt",
+   "read"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "broken ciphers/hashes for passwords, tokens, signed data",
+   "ECB patterns, weak RNG for session ids"
+  ]
+ },
+ "cwe:CWE-330": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove prediction (take a sample and derive the next valid value)"
+  ],
+  "produces": [
+   "forge",
+   "forge"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "predictable session/reset/coupon tokens from weak RNG/time/prng seeds",
+   "missing entropy in uuid/hash-derived values"
+  ]
+ },
+ "cwe:CWE-347": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove a forged token is accepted"
+  ],
+  "produces": [
+   "forge",
+   "impersonate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "JWT alg confusion/none, kid/jku injection, missing signature verification",
+   "claim trust without verification (role/email/sub)"
+  ]
+ },
+ "cwe:CWE-352": {
+  "chain_next": [
+   "write",
+   "execute"
+  ],
+  "fp_guards": [
+   "a POST without a token is not CSRF if SameSite=Lax/Strict actually blocks the cross-site send: test the real browser behaviour"
+  ],
+  "produces": [
+   "write",
+   "execute"
+  ],
+  "requires": [
+   "impersonate"
+  ],
+  "vectors": [
+   "state-changing GETs, missing token/origin checks, login CSRF",
+   "same-site but cross-origin subdomains"
+  ]
+ },
+ "cwe:CWE-362": {
+  "chain_next": [
+   "write",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove duplicate effect or state inconsistency; a 200 without side effect is not a race"
+  ],
+  "produces": [
+   "bypass",
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "parallel requests racing on coupon/transfer/vote/signup (TOCTOU)",
+   "race the file/upload/verification flows"
+  ]
+ },
+ "cwe:CWE-384": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a pre-auth session id becomes the authenticated session"
+  ],
+  "produces": [
+   "hijack"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "session id not rotated after login (fixation)",
+   "session adoption from URL/params"
+  ]
+ },
+ "cwe:CWE-400": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove measurable DoS with modest payloads"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "algorithmic complexity / zip bombs / recursive structures",
+   "expensive queries reachable unauthenticated"
+  ]
+ },
+ "cwe:CWE-434": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "storing a file is not RCE: prove the stored content executes or is included server-side"
+  ],
+  "produces": [
+   "execute",
+   "write"
+  ],
+  "requires": [
+   "upload"
+  ],
+  "vectors": [
+   "extension/mime confusion, double extensions, null-byte legacy paths",
+   "upload-to-include and stored-file-served-as-script"
+  ]
+ },
+ "cwe:CWE-436": {
+  "chain_next": [
+   "write",
+   "bypass"
+  ],
+  "fp_guards": [
+   "prove a concrete bypass or desync effect through the actual proxy"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "proxy/app HTTP parsing disagreement (headers, CL/TE, path encoding)",
+   "h2/h1 downgrade and normalization differentials"
+  ]
+ },
+ "cwe:CWE-441": {
+  "chain_next": [
+   "read",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove reach to internal data/effect through the deputy"
+  ],
+  "produces": [
+   "read",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "server acts as a proxy for attacker input (SSRF chain, callback, fetcher)",
+   "confused deputy via trusted internal service"
+  ]
+ },
+ "cwe:CWE-444": {
+  "chain_next": [
+   "write",
+   "read"
+  ],
+  "fp_guards": [
+   "prove a desync effect (poisoned response or smuggled request executed) with a second request"
+  ],
+  "produces": [
+   "bypass",
+   "write"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "CL/TE, TE/CL, TE/TE desync probes",
+   "HTTP/2 downgrade and header-parse differentials"
+  ]
+ },
+ "cwe:CWE-470": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove attacker-controlled dispatch caused a security effect"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "user-controlled class/function names, expression/config lookups",
+   "unsafe reflection in frameworks and plugin loaders"
+  ]
+ },
+ "cwe:CWE-502": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "a deserializer present is not exploitable: prove a gadget-triggered effect (marker file, DNS callback, error side channel)"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "untrusted serialized objects in cookies/body/queue payloads",
+   "gadget chains per stack (java/php/python/.net)"
+  ]
+ },
+ "cwe:CWE-522": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the credential is exposed or recoverable"
+  ],
+  "produces": [
+   "decrypt",
+   "impersonate"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "plaintext or reversible password storage, weak hashing, tokens in memory/localStorage",
+   "credential transmission over unencrypted channels"
+  ]
+ },
+ "cwe:CWE-532": {
+  "chain_next": [
+   "extract"
+  ],
+  "fp_guards": [
+   "prove sensitive values are logged and reachable"
+  ],
+  "produces": [
+   "leak"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "credentials/tokens in logs, error messages, analytics",
+   "log endpoints accessible externally"
+  ]
+ },
+ "cwe:CWE-538": {
+  "chain_next": [
+   "extract"
+  ],
+  "fp_guards": [
+   "prove the exposed file contains sensitive content (source, secrets, PII)"
+  ],
+  "produces": [
+   "leak",
+   "read"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "exposed .git/.svn/.hg, source maps, backups, upload dirs with listing",
+   "build/artifacts left in web root"
+  ]
+ },
+ "cwe:CWE-548": {
+  "chain_next": [
+   "extract"
+  ],
+  "fp_guards": [
+   "prove sensitive content is exposed (creds, source, PII), not just a listing"
+  ],
+  "produces": [
+   "read",
+   "leak"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "directory listing enabled, default files, .git/.svn/env exposed",
+   "backup files served statically"
+  ]
+ },
+ "cwe:CWE-598": {
+  "chain_next": [
+   "impersonate",
+   "read"
+  ],
+  "fp_guards": [
+   "prove exposure via logs/history/Referer to a third party"
+  ],
+  "produces": [
+   "leak"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "tokens/PII in GET query strings (logs, Referer, history)",
+   "session id in URLs"
+  ]
+ },
+ "cwe:CWE-601": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "a redirect parameter is usually low alone: prove the chained impact (token steal, auth bypass) for higher severity"
+  ],
+  "produces": [
+   "impersonate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "open redirect on trusted domain chaining to phishing/token leakage",
+   "redirect to javascript:/data: in legacy clients"
+  ]
+ },
+ "cwe:CWE-611": {
+  "chain_next": [
+   "read",
+   "extract"
+  ],
+  "fp_guards": [
+   "DTD support alone is not XXE: prove entity expansion reads a local file or triggers a callback"
+  ],
+  "produces": [
+   "read",
+   "execute"
+  ],
+  "requires": [
+   "upload",
+   "access"
+  ],
+  "vectors": [
+   "XML upload/SVG/SOAP parsers resolving external entities",
+   "blind XXE via error or out-of-band channels"
+  ]
+ },
+ "cwe:CWE-614": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a concrete leak/attack path (SSL-strip, network position)"
+  ],
+  "produces": [
+   "hijack"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "cookies without Secure sent over HTTP; network capture",
+   "mixed content leaking cookies"
+  ]
+ },
+ "cwe:CWE-639": {
+  "chain_next": [
+   "read",
+   "escalate"
+  ],
+  "fp_guards": [
+   "same two-account rule as CWE-863: prove cross-account access"
+  ],
+  "produces": [
+   "read",
+   "write"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "direct object references in API ids, GraphQL node ids, websockets",
+   "sequential ids are a hint, not the bug: missing ownership check is"
+  ]
+ },
+ "cwe:CWE-732": {
+  "chain_next": [
+   "read",
+   "write"
+  ],
+  "fp_guards": [
+   "public by design is not permission error: prove the content was meant to be restricted (secrets, PII, other tenants)"
+  ],
+  "produces": [
+   "read",
+   "write",
+   "execute"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "world-readable files/dirs, permissive cloud buckets, exposed .git/env",
+   "default file ACLs on created artifacts"
+  ]
+ },
+ "cwe:CWE-770": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove a resource-exhaustion effect at realistic attacker cost"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "unbounded resource allocation per request (bulk, upload, recursive JSON)",
+   "missing limits on expensive endpoints"
+  ]
+ },
+ "cwe:CWE-78": {
+  "chain_next": [
+   "execute",
+   "pivot"
+  ],
+  "fp_guards": [
+   "prove execution (sleep delta, callback, output) not just an error"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "shell metacharacters (;, |, $(), ``, &&) in parameters reaching OS commands",
+   "argument injection in CLIs (curl, git, ffmpeg) via leading dashes"
+  ]
+ },
+ "cwe:CWE-79": {
+  "chain_next": [
+   "impersonate",
+   "capture"
+  ],
+  "fp_guards": [
+   "reflection without execution context is not XSS: show the payload executes in a browser context",
+   "self-XSS only counts when a victim trigger path exists"
+  ],
+  "produces": [
+   "execute",
+   "impersonate"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "reflected, stored and DOM sinks",
+   "context break-out: html, attribute, js, url, svg/mathml"
+  ]
+ },
+ "cwe:CWE-798": {
+  "chain_next": [
+   "authenticate",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "a string looking like a credential is not a finding: prove it authenticates"
+  ],
+  "produces": [
+   "authenticate",
+   "access"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "hard-coded credentials in JS bundles, mobile apps, firmware, repos",
+   "shared service accounts across environments"
+  ]
+ },
+ "cwe:CWE-841": {
+  "chain_next": [
+   "escalate",
+   "write"
+  ],
+  "fp_guards": [
+   "prove a business effect that violates the intended process"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "skip workflow steps, replay step payloads, enter the flow late",
+   "price/quantity/approval logic tampering"
+  ]
+ },
+ "cwe:CWE-862": {
+  "chain_next": [
+   "read",
+   "escalate"
+  ],
+  "fp_guards": [
+   "compare against an authorized baseline account: same response as the owner is not missing authorization"
+  ],
+  "produces": [
+   "read",
+   "execute"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "missing authorization function checks on every endpoint/method variant",
+   "alternate paths reaching the same handler (trailing slash, case, method override)"
+  ]
+ },
+ "cwe:CWE-863": {
+  "chain_next": [
+   "read",
+   "write",
+   "escalate"
+  ],
+  "fp_guards": [
+   "use two controlled accounts; access to your own object is not a finding"
+  ],
+  "produces": [
+   "read",
+   "write",
+   "impersonate"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "IDOR/BOLA: swap object ids across accounts",
+   "role/tenancy headers, JWT claims and batch endpoints trusting client-supplied scope"
+  ]
+ },
+ "cwe:CWE-89": {
+  "chain_next": [
+   "extract",
+   "execute"
+  ],
+  "fp_guards": [
+   "a 500 on quote input alone is not SQLi: require differential behaviour vs a benign baseline",
+   "confirm with an independent channel (extracted row, time delta, out-of-band) before reporting"
+  ],
+  "produces": [
+   "read",
+   "extract",
+   "execute"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "error-based, boolean-based and time-based probes on every typed parameter",
+   "second-order: stored values later concatenated into queries"
+  ]
+ },
+ "cwe:CWE-90": {
+  "chain_next": [
+   "authenticate",
+   "extract"
+  ],
+  "fp_guards": [
+   "prove the injected filter changed the returned set or bypassed auth"
+  ],
+  "produces": [
+   "read",
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "LDAP filter injection in auth/search fields ('*)(|(objectClass=*))' style)",
+   "attribute/value injection to bypass password or enumerate"
+  ]
+ },
+ "cwe:CWE-915": {
+  "chain_next": [
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove the value persisted and changed an outcome"
+  ],
+  "produces": [
+   "write",
+   "escalate"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "extra privileged fields in create/update payloads; ORM-style binding",
+   "nested and array forms of the same field"
+  ]
+ },
+ "cwe:CWE-918": {
+  "chain_next": [
+   "read",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "fetching an attacker-controlled external URL is not SSRF: prove reach to an internal-only host or metadata endpoint"
+  ],
+  "produces": [
+   "read",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "URL parameters fetched server-side: hooks, imports, previews, PDF renderers",
+   "redirect chains and DNS rebinding to reach internal ranges"
+  ]
+ },
+ "cwe:CWE-94": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "arithmetic evaluation in a calculator feature is intended: prove server-side code execution beyond the template sandbox"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write",
+   "access"
+  ],
+  "vectors": [
+   "template engines rendering user input (SSTI), eval-like sinks",
+   "expression languages in rules/filters exposed to users"
+  ]
+ },
+ "cwe:CWE-942": {
+  "chain_next": [
+   "read",
+   "leak"
+  ],
+  "fp_guards": [
+   "prove sensitive data is readable cross-origin (credentials true + specific origin)"
+  ],
+  "produces": [
+   "leak",
+   "read"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "reflected/wildcard Origin with credentials, subdomain trust, null origin",
+   "missing Vary and loose pre-flight"
+  ]
+ },
+ "cwe:CWE-943": {
+  "chain_next": [
+   "extract",
+   "authenticate"
+  ],
+  "fp_guards": [
+   "prove a result difference (login bypass, extra records) vs the benign baseline"
+  ],
+  "produces": [
+   "read",
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "NoSQL operator injection ($gt, $ne, $regex, $where) in JSON login/search bodies",
+   "query/body type confusion (string\u2192object), array injection"
+  ]
+ },
+ "wstg:WSTG-APIT-01": {
+  "chain_next": [
+   "access",
+   "read"
+  ],
+  "fp_guards": [
+   "a documented endpoint is not a finding: the bug is missing enforcement or leaked data, not API existence"
+  ],
+  "produces": [
+   "discover",
+   "enumerate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "harvest OpenAPI/Swagger, GraphQL schemas, JS bundles and mobile traffic for undocumented endpoints and params",
+   "diff documented vs observed methods and versions (v1 vs v2) for shadow endpoints"
+  ]
+ },
+ "wstg:WSTG-APIT-02": {
+  "chain_next": [
+   "read",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove cross-account access with two controlled accounts: your own object answering 200 is not BOLA"
+  ],
+  "produces": [
+   "read",
+   "write"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "swap object ids in path/query/body across two accounts for every endpoint with an identifier",
+   "test array batching (ids[]=) and nested object references for missing per-item authorization"
+  ]
+ },
+ "wstg:WSTG-APIT-03": {
+  "chain_next": [
+   "extract",
+   "authenticate"
+  ],
+  "fp_guards": [
+   "extra fields are not excessive exposure unless they carry sensitive data or enable another attack (token, owner id, PII)"
+  ],
+  "produces": [
+   "leak",
+   "read"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "compare client-displayed fields with the raw response JSON for hidden attributes (roles, tokens, internal ids, PII)",
+   "inspect list endpoints for joined objects the UI hides"
+  ]
+ },
+ "wstg:WSTG-APIT-04": {
+  "chain_next": [
+   "escalate",
+   "administer"
+  ],
+  "fp_guards": [
+   "a 401/403 is a negative: prove a privileged action succeeded (effect visible server-side), not just a 2xx"
+  ],
+  "produces": [
+   "access",
+   "write"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "call admin/privileged endpoints with a low-privilege token and alternate verbs (GET/POST/PATCH/DELETE)",
+   "test function names from JS bundles and error hints against every role"
+  ]
+ },
+ "wstg:WSTG-APIT-05": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "rejecting a malformed token is correct behaviour: prove acceptance of a wrong/forged credential or cross-scope use"
+  ],
+  "produces": [
+   "authenticate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "test api keys vs tokens: alternate headers, query transport, revoked/expired tokens, scopes",
+   "swap credentials across tenants and roles"
+  ]
+ },
+ "wstg:WSTG-APIT-06": {
+  "chain_next": [
+   "execute",
+   "bypass"
+  ],
+  "fp_guards": [
+   "rate limiting existing is not a bug unless the limit can be bypassed or its absence causes real harm (abuse, cost, enumeration)"
+  ],
+  "produces": [
+   "run"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "burst the endpoint (race tool) to find missing per-user counters and quota resets",
+   "test per-key vs per-IP vs global limits and cost-bearing endpoints (SMS, email, AI)"
+  ]
+ },
+ "wstg:WSTG-APIT-07": {
+  "chain_next": [
+   "escalate"
+  ],
+  "fp_guards": [
+   "a field echoed back is not mass assignment unless it persisted and changed an outcome (role, price, ownership)"
+  ],
+  "produces": [
+   "write",
+   "escalate"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "add known server-side fields (role, is_admin, verified, balance, owner) to create/update bodies",
+   "try nested objects, arrays, and dotted/bracket key notation for the same fields"
+  ]
+ },
+ "wstg:WSTG-APIT-09": {
+  "chain_next": [
+   "impersonate",
+   "write"
+  ],
+  "fp_guards": [
+   "a webhook URL alone is not a finding: prove a forged or replayed event is accepted and has an effect"
+  ],
+  "produces": [
+   "write",
+   "spoof"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "find webhook receivers and test signature verification: missing check, timestamp replay, naive secret/comparison",
+   "replay a captured webhook and forge events from an attacker URL"
+  ]
+ },
+ "wstg:WSTG-APIT-10": {
+  "chain_next": [
+   "read",
+   "execute"
+  ],
+  "fp_guards": [
+   "a reachable gRPC method is not a bug: prove unauthorized cross-tenant read/write or an unauthenticated method"
+  ],
+  "produces": [
+   "probe",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "reflect the grpc-web / grpc service list and call methods directly without the UI",
+   "test missing auth on reflection, server-streaming and metadata headers"
+  ]
+ },
+ "wstg:WSTG-APIT-99": {
+  "chain_next": [
+   "read",
+   "escalate"
+  ],
+  "fp_guards": [
+   "introspection enabled is not itself a finding unless the schema enables a concrete attack"
+  ],
+  "produces": [
+   "read",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "introspect the schema (field suggestions, errors), then test alias/field-level authz and batching bypasses",
+   "inject into arguments, test depth/cost limits and custom scalars for IDOR and DoS"
+  ]
+ },
+ "wstg:WSTG-ATHN-01": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove the default credential actually authenticates; a 302 to login with a cookie is the signal, not a guess"
+  ],
+  "produces": [
+   "authenticate",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "test product-specific defaults: admin/admin, root/root, tomcat, jboss, postgres, sample apps",
+   "re-test after reset/bootstrap endpoints are exposed"
+  ]
+ },
+ "wstg:WSTG-ATHN-02": {
+  "chain_next": [
+   "authenticate",
+   "enumerate"
+  ],
+  "fp_guards": [
+   "a lockout existing is not a bug: prove an enumeration oracle or a bypass of the lockout"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "observe lockout thresholds and responses; test account enumeration via lockout differences",
+   "check whether lockout can be reset by attacker-controlled headers or parallel attempts"
+  ]
+ },
+ "wstg:WSTG-ATHN-03": {
+  "chain_next": [
+   "impersonate",
+   "access"
+  ],
+  "fp_guards": [
+   "a page rendering without a session is not bypass if the data is public: prove access to protected data or action"
+  ],
+  "produces": [
+   "authenticate",
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "forced browsing to authenticated routes, client-side-only auth checks, path normalization tricks",
+   "verb tampering (HEAD/OPTIONS/PATCH), alternate extensions, header-based role spoofing (X-Forwarded-*, X-Original-URL, X-Rewrite-URL)"
+  ]
+ },
+ "wstg:WSTG-ATHN-04": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "a long-lived cookie is not a bug: prove it survives logout/password change or is forgeable"
+  ],
+  "produces": [
+   "authenticate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "inspect remember-me cookies for guessable/static tokens, missing expiry, cross-device reuse",
+   "test logout invalidation of permanent cookies and token rotation"
+  ]
+ },
+ "wstg:WSTG-ATHN-05": {
+  "chain_next": [
+   "impersonate",
+   "read"
+  ],
+  "fp_guards": [
+   "missing cache headers are not a finding unless a shared cache can serve another user's response; prove cross-user exposure"
+  ],
+  "produces": [
+   "leak"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "check cache-control on pages behind login; browser back/forward after logout",
+   "shared cache/CDN caching of authenticated responses (Vary, Age, X-Cache)"
+  ]
+ },
+ "wstg:WSTG-ATHN-06": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the bypass grants a session or an authenticated action, not merely a redirect"
+  ],
+  "produces": [
+   "authenticate",
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "test MFA-off fallbacks, remember-device cookies, OTP reuse/replay, null/empty code, response swapping",
+   "check whether the auth step can be skipped by calling the post-login endpoint directly"
+  ]
+ },
+ "wstg:WSTG-ATHN-07": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove an account takeover via the weak recovery path"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "guessable security questions / answers exposed in public profiles and social media",
+   "question selection and answer reset flows"
+  ]
+ },
+ "wstg:WSTG-ATHN-08": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "a reset endpoint existing is not a finding: prove reset of another account or token prediction"
+  ],
+  "produces": [
+   "impersonate",
+   "impersonate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "reset token entropy, reuse, leak via Referer/host header, not bound to user",
+   "change-password flow without the current password; token in URL history/cache"
+  ]
+ },
+ "wstg:WSTG-ATHN-09": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a weaker channel yields access to the same protected data"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "legacy mobile/API/websocket endpoints with weaker auth; http vs https; alternate hostnames",
+   "older API versions or a separate admin port with poor checks"
+  ]
+ },
+ "wstg:WSTG-ATHN-10": {
+  "chain_next": [
+   "impersonate",
+   "access"
+  ],
+  "fp_guards": [
+   "a bypass must show a fully authenticated session or a privileged action without the second factor"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "enumerate MFA flows: response tampering, code brute force, backup code reuse, push fatigue, device-trust cookie forgery",
+   "test whether the session is authenticated after the first factor (endpoints accessible mid-flow)"
+  ]
+ },
+ "wstg:WSTG-ATHN-11": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove a forged assertion is accepted by the SP (access to an account) \u2014 a verbose SAML error is not the bug"
+  ],
+  "produces": [
+   "authenticate",
+   "impersonate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "signature-wrapping / XML signature confusion, comment injection into NameID, IdP-initiated flows",
+   "replay, audience/recipient mismatch, self-signed assertion accepted"
+  ]
+ },
+ "wstg:WSTG-ATHN-12": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a forged assertion or replayed challenge creates a session"
+  ],
+  "produces": [
+   "authenticate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "challenge tampering (origin/rpId/challenge), attestation not verified, sign-count/clone detection",
+   "user-verification flag trusted from the client"
+  ]
+ },
+ "wstg:WSTG-ATHN-13": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove the token swap or linking yields another user's session/account, not just a redirect"
+  ],
+  "produces": [
+   "authenticate",
+   "impersonate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "id_token signature/`alg:none`/, audience and nonce checks, redirect_uri matching, mix-up attacks, token leakage via Referer",
+   "test account-linking by email: register an attacker email to merge accounts"
+  ]
+ },
+ "wstg:WSTG-ATHZ-01": {
+  "chain_next": [
+   "read",
+   "escalate"
+  ],
+  "fp_guards": [
+   "a 200 on a public page is not authz bypass: prove the resource requires higher privilege"
+  ],
+  "produces": [
+   "read",
+   "write"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "directory traversal of protected paths with a low-privilege session",
+   "forced browsing to admin functions and encoded paths (%2e%2e, ;/)"
+  ]
+ },
+ "wstg:WSTG-ATHZ-02": {
+  "chain_next": [
+   "escalate",
+   "administer"
+  ],
+  "fp_guards": [
+   "prove the privileged effect happened (state change or restricted data), not merely a 200"
+  ],
+  "produces": [
+   "access",
+   "escalate"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "call the privileged function with a lower-privilege role; try alternate verbs, path case, trailing slashes",
+   "test authorization done only in the UI/my-account views vs the API"
+  ]
+ },
+ "wstg:WSTG-ATHZ-03": {
+  "chain_next": [
+   "escalate",
+   "administer"
+  ],
+  "fp_guards": [
+   "prove the gained capability is genuinely privileged (an action a lower role could not do)"
+  ],
+  "produces": [
+   "escalate"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "role/tenant parameter tampering, JWT claim edits, missing scope checks",
+   "api keys or tokens with broader scope than the UI shows"
+  ]
+ },
+ "wstg:WSTG-ATHZ-04": {
+  "chain_next": [
+   "read",
+   "escalate"
+  ],
+  "fp_guards": [
+   "two controlled accounts; a 200 with your own data is not IDOR"
+  ],
+  "produces": [
+   "read",
+   "write"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "swap ids (numeric, uuid, hashed), try sequential ranges, owner fields in create/update bodies",
+   "test every user-specific endpoint with another account's identifiers"
+  ]
+ },
+ "wstg:WSTG-ATHZ-05": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove a token for another user or an unauthorized scope was obtained and accepted"
+  ],
+  "produces": [
+   "impersonate",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "redirect_uri validation bypass (open redirect, path traversal, subdomain), missing state / CSRF on authorization",
+   "scope escalation: request more scopes, reuse a code twice, token swapping, PKCE downgrade"
+  ]
+ },
+ "wstg:WSTG-BUSL-01": {
+  "chain_next": [
+   "write",
+   "execute"
+  ],
+  "fp_guards": [
+   "a client-side validation message is not a bug: prove the server accepted and acted on the invalid value"
+  ],
+  "produces": [
+   "write",
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "negative/zero/huge amounts, unicode digits, missing server-side validation on client-checked fields",
+   "test every business field with boundary values and type confusion"
+  ]
+ },
+ "wstg:WSTG-BUSL-02": {
+  "chain_next": [
+   "write",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the client-sourced field is trusted by the server (change it and the outcome changes)"
+  ],
+  "produces": [
+   "spoof",
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "forge requests with hidden/undocumented parameters or alternate content types (JSON\u2192form, XML)",
+   "predictable order ids or tokens used to authorise a state change"
+  ]
+ },
+ "wstg:WSTG-BUSL-03": {
+  "chain_next": [
+   "write"
+  ],
+  "fp_guards": [
+   "prove the tampered value is accepted by the server, not rejected by re-validation"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "tamper signed/checked values: totals, prices, signatures, checksums sent with the request",
+   "replay a valid request with modified fields"
+  ]
+ },
+ "wstg:WSTG-BUSL-04": {
+  "chain_next": [
+   "write"
+  ],
+  "fp_guards": [
+   "prove the operation happened twice or outside the window; a 200 without duplicate effect is not a race"
+  ],
+  "produces": [
+   "bypass",
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "race conditions on coupon use, transfers, votes, signups (parallel requests, TOCTOU)",
+   "time-window checks against clock skew, expiring tokens/quotas"
+  ]
+ },
+ "wstg:WSTG-BUSL-05": {
+  "chain_next": [
+   "write"
+  ],
+  "fp_guards": [
+   "prove reuse beyond the limit with a measurable effect"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "reuse of one-time tokens/quotas by replay or parallel requests",
+   "per-user limits enforced client-side or per-session only"
+  ]
+ },
+ "wstg:WSTG-BUSL-06": {
+  "chain_next": [
+   "escalate",
+   "write"
+  ],
+  "fp_guards": [
+   "prove the skipped step's precondition is violated: state change achieved without the required steps"
+  ],
+  "produces": [
+   "bypass",
+   "escalate"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "skip steps of the flow (call step 3 directly), reorder steps, replay earlier step responses",
+   "enter the workflow at a later stage after partial completion"
+  ]
+ },
+ "wstg:WSTG-BUSL-07": {
+  "chain_next": [
+   "write"
+  ],
+  "fp_guards": [
+   "prove a concrete abuse outcome (duplicates, credits, enumeration), not just missing CAPTCHA"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "abuse anti-automation: CAPTCHA reuse/skip, rate-limit bypass via headers or account switching",
+   "reuse of disposable emails/phones to farm limits"
+  ]
+ },
+ "wstg:WSTG-BUSL-08": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "an accepted file is not a bug: prove execution, stored XSS or a security-relevant effect"
+  ],
+  "produces": [
+   "write",
+   "execute"
+  ],
+  "requires": [
+   "upload"
+  ],
+  "vectors": [
+   "upload unexpected types (HTML, SVG, XML, archive) and check storage/hosting behaviour",
+   "content-type/extensions mismatch, double extensions, case variation"
+  ]
+ },
+ "wstg:WSTG-BUSL-09": {
+  "chain_next": [
+   "execute",
+   "pivot"
+  ],
+  "fp_guards": [
+   "prove code execution or a server-side effect (callback/file read), not just successful upload"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "upload"
+  ],
+  "vectors": [
+   "malicious content in files processed server-side (images, PDFs, office, SVG, XML)",
+   "polyglots, metadata/EXIF payloads, path traversal in archive entries"
+  ]
+ },
+ "wstg:WSTG-BUSL-10": {
+  "chain_next": [
+   "extract",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove a financial discrepancy or free delivery of value; a 200 on a payment endpoint is not a bug"
+  ],
+  "produces": [
+   "write",
+   "escalate"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "amount/currency/rounding tampering, coupon stacking, negative amounts, refund abuse",
+   "race the payment/settlement endpoints"
+  ]
+ },
+ "wstg:WSTG-BUSL-11": {
+  "chain_next": [
+   "write"
+  ],
+  "fp_guards": [
+   "prove resource exhaustion or business impact with a measured effect"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "hold inventory without completing, mass reservation to exhaust stock",
+   "non-expiring carts/orders"
+  ]
+ },
+ "wstg:WSTG-CLNT-01": {
+  "chain_next": [
+   "execute",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "a payload present in the DOM is not DOM XSS unless it executes in the page context"
+  ],
+  "produces": [
+   "execute",
+   "capture"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "DOM sinks: innerHTML, document.write, eval, location, jQuery .html, postMessage handlers",
+   "test hash/query/url fragments and window.name as sources"
+  ]
+ },
+ "wstg:WSTG-CLNT-02": {
+  "chain_next": [
+   "capture",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove attacker-controlled data reaches the sink with an observable execution"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "unsafe eval/Function/setTimeout sinks fed by URL, hash, storage or API data",
+   "Dangerous JS APIs (postMessage, location) reachable from attacker input"
+  ]
+ },
+ "wstg:WSTG-CLNT-03": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "HTML injection without script execution is lower severity: state the concrete impact (phishing, defacement, CSRF-form hijack)"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "inject HTML into reflected/stored contexts and check for markup rendering",
+   "attribute injection, form action hijacking, email templates"
+  ]
+ },
+ "wstg:WSTG-CLNT-04": {
+  "chain_next": [
+   "impersonate",
+   "capture"
+  ],
+  "fp_guards": [
+   "an open redirect is low unless chained (token leak, OAuth redirect_uri, login redirect)"
+  ],
+  "produces": [
+   "impersonate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "client-side redirect params (next, url, returnUrl), hash-based redirects, router paths",
+   "bypass filters with //evil.com, backslashes, whitespace, @, encoded chars"
+  ]
+ },
+ "wstg:WSTG-CLNT-05": {
+  "chain_next": [
+   "capture"
+  ],
+  "fp_guards": [
+   "prove data exfiltration or UI spoofing with attacker CSS, not just reflected CSS"
+  ],
+  "produces": [
+   "leak",
+   "spoof"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "user CSS injection via style attributes/blocks; exfiltration with attribute selectors and background URLs",
+   "CSS-based XSS in legacy engines"
+  ]
+ },
+ "wstg:WSTG-CLNT-06": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove execution or data theft via the controlled resource"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "attacker-controlled src/href/script/widget URLs, CSS imports, iframes",
+   "JSONP and third-party widget inclusion"
+  ]
+ },
+ "wstg:WSTG-CLNT-07": {
+  "chain_next": [
+   "read",
+   "leak"
+  ],
+  "fp_guards": [
+   "a wildcard CORS header without Allow-Credentials or sensitive data is not a finding"
+  ],
+  "produces": [
+   "read",
+   "leak"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "test reflected Origin, null origin, subdomain trust, credentials true",
+   "pre-flight behaviour, Vary: Origin, and sensitive responses readable cross-origin"
+  ]
+ },
+ "wstg:WSTG-CLNT-08": {
+  "chain_next": [
+   "write",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "framing alone is not a bug with no sensitive action reachable; prove a click-jacking impact"
+  ],
+  "produces": [
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "missing frame-ancestors/X-Frame-Options; frameable state-changing pages",
+   "combine with CSRF to prove state change"
+  ]
+ },
+ "wstg:WSTG-CLNT-09": {
+  "chain_next": [
+   "access",
+   "write"
+  ],
+  "fp_guards": [
+   "prove cross-origin data access or a state change from the attacker page"
+  ],
+  "produces": [
+   "read",
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "test Origin check on WS handshake, token in query string, missing authz on server-side messages",
+   "CSWSH: cross-site websocket hijack with cookie auth"
+  ]
+ },
+ "wstg:WSTG-CLNT-10": {
+  "chain_next": [
+   "capture"
+  ],
+  "fp_guards": [
+   "prove a cross-origin page can trigger the handler effect (execution or data leakage)"
+  ],
+  "produces": [
+   "execute",
+   "read"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "postMessage handlers without origin checks; message data used in sinks (dom, eval, fetch)",
+   "wildcard targetOrigin leaking sensitive messages"
+  ]
+ },
+ "wstg:WSTG-CLNT-11": {
+  "chain_next": [
+   "extract",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "a token stored client-side is not a bug alone: prove an exploitable leak or XSS-read path"
+  ],
+  "produces": [
+   "leak",
+   "read"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "secrets (tokens, keys, PII) in localStorage/sessionStorage/IndexedDB",
+   "storage accessible from XSS or shared-device threat models"
+  ]
+ },
+ "wstg:WSTG-CLNT-14": {
+  "chain_next": [
+   "execute",
+   "capture"
+  ],
+  "fp_guards": [
+   "prove expression evaluation in the client template, not merely reflected input"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "client-side template injection into angular/vue/react rendering with user input",
+   "expression evaluation ({{7*7}}), constructor/sandbox escapes"
+  ]
+ },
+ "wstg:WSTG-CLNT-15": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove the clobbered reference changes app behaviour (not just an extra DOM node)"
+  ],
+  "produces": [
+   "bypass",
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "DOM clobbering via named elements/id attributes hijacking global lookups (config, form action)",
+   "script gadgets combining HTML injection with clobbering"
+  ]
+ },
+ "wstg:WSTG-CLNT-16": {
+  "chain_next": [
+   "extract"
+  ],
+  "fp_guards": [
+   "prove a reliable oracle that reveals a meaningful bit of another user's state"
+  ],
+  "produces": [
+   "leak"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "Cross-site leaks (XS-Leaks): timing, error events, frame counting to infer cross-origin state",
+   "ID/probe-based oracles against authenticated endpoints"
+  ]
+ },
+ "wstg:WSTG-CLNT-17": {
+  "chain_next": [
+   "read",
+   "access"
+  ],
+  "fp_guards": [
+   "prove the browser fetched a path it should not (different host/path) with a visible effect"
+  ],
+  "produces": [
+   "read"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "path params that build client-side fetch URLs (../api/...)",
+   "route params/encoded traversal in SPA routers"
+  ]
+ },
+ "wstg:WSTG-CLNT-18": {
+  "chain_next": [
+   "capture"
+  ],
+  "fp_guards": [
+   "prove attacker-controlled SW controls the victim origin and intercepts requests"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "Service worker scope takeover via uploaded JS or path scope confusion",
+   "untrusted service worker registration and cache poisoning"
+  ]
+ },
+ "wstg:WSTG-CLNT-19": {
+  "chain_next": [
+   "read",
+   "spoof"
+  ],
+  "fp_guards": [
+   "prove the browser made a request that reaches internal-only data"
+  ],
+  "produces": [
+   "access"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "DNS rebinding to bypass same-origin and hit internal services from the victim's browser",
+   "TTL tricks, host allow-list bypass"
+  ]
+ },
+ "wstg:WSTG-CONF-03": {
+  "chain_next": [
+   "extract",
+   "authenticate"
+  ],
+  "fp_guards": [
+   "a 404 is a negative; prove a real backup's content is sensitive (creds, source, PII)"
+  ],
+  "produces": [
+   "read",
+   "leak"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "old backups (.bak, .old, .zip, .sql, .git, .svn, .env) served or downloadable",
+   "directory listing and backup rotation paths; Wayback/CDX discovery"
+  ]
+ },
+ "wstg:WSTG-CONF-04": {
+  "chain_next": [
+   "administer",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove the interface grants privileged capability or leaks sensitive data unauthenticated"
+  ],
+  "produces": [
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "admin panels, debug consoles, actuator/swagger/phpinfo, /admin, /manager, /_debug",
+   "default credentials and IP-allowlist bypass via X-Forwarded-For"
+  ]
+ },
+ "wstg:WSTG-CONF-05": {
+  "chain_next": [
+   "write",
+   "bypass"
+  ],
+  "fp_guards": [
+   "prove the method performs a state change or bypasses auth, not just returns an allow header"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "PUT/DELETE/TRACE/OPTIONS reachable where UI only uses GET/POST",
+   "weird methods (FOO, HEAD) bypassing access controls; method override headers"
+  ]
+ },
+ "wstg:WSTG-CONF-06": {
+  "chain_next": [
+   "impersonate",
+   "read"
+  ],
+  "fp_guards": [
+   "HSTS missing is low without a scoped impact (cookie theft on HTTP) \u2014 chain with SSL-strip/network"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "HSTS missing/misconfigured, short max-age, no includeSubDomains/preload",
+   "http\u2192https redirect and cookie behaviour before HSTS"
+  ]
+ },
+ "wstg:WSTG-CONF-08": {
+  "chain_next": [
+   "execute",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "a parked provider page is not a takeover: prove you can host content on the target hostname"
+  ],
+  "produces": [
+   "write",
+   "spoof"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "dangling CNAME/A/NS pointing at unclaimed cloud (GitHub, S3, Azure, Heroku)",
+   "NXDOMAIN/SERVFAIL after third-party deprovisioning"
+  ]
+ },
+ "wstg:WSTG-CONF-09": {
+  "chain_next": [
+   "read",
+   "write"
+  ],
+  "fp_guards": [
+   "a bucket existing is not a finding: prove access to sensitive data or the ability to write"
+  ],
+  "produces": [
+   "read",
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "public buckets, predictable names, listing enabled, write permissions",
+   "CloudFront/CDN origin buckets and backup buckets"
+  ]
+ },
+ "wstg:WSTG-CONF-10": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "missing CSP is low without a demonstrated script injection; chain with an XSS sink"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "CSP missing/weak: unsafe-inline, wildcard, jsonp/angular bypasses, script gadgets",
+   "CSP report-only, meta vs header precedence"
+  ]
+ },
+ "wstg:WSTG-CONF-13": {
+  "chain_next": [
+   "administer"
+  ],
+  "fp_guards": [
+   "prove a security-relevant feature is gated only by a client-controlled flag"
+  ],
+  "produces": [
+   "bypass",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "feature-flag parameters/headers/cookies enabling hidden endpoints or admin features",
+   "old/new code paths reachable by toggling flags"
+  ]
+ },
+ "wstg:WSTG-CONF-14": {
+  "chain_next": [
+   "execute",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the poisoned response is served to another user (cache hit) with a security effect"
+  ],
+  "produces": [
+   "write",
+   "spoof"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "unkeyed headers (X-Forwarded-Host, X-Host, X-Original-URL), parameter cloaking for cache poisoning",
+   "cache deception: append .css/.js to authenticated routes; vary/cookie confusion"
+  ]
+ },
+ "wstg:WSTG-CRYP-01": {
+  "chain_next": [
+   "decrypt",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "weak protocol support alone is low unless data can be decrypted or downgraded in practice"
+  ],
+  "produces": [
+   "decrypt",
+   "read"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "protocols/ciphers (SSLv3/TLS1.0), weak curves, certificate validity/hostname, renegotiation",
+   "mixed content and downgrade points"
+  ]
+ },
+ "wstg:WSTG-CRYP-02": {
+  "chain_next": [
+   "decrypt",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove decryption/forgery of a protected value, not just an error difference"
+  ],
+  "produces": [
+   "decrypt"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "padding-oracle behaviour on CBC tokens/cookies (timing or different errors)",
+   "cookie/token decryption with distinguishable error responses"
+  ]
+ },
+ "wstg:WSTG-CRYP-03": {
+  "chain_next": [
+   "decrypt"
+  ],
+  "fp_guards": [
+   "prove sensitive data is exposed in cleartext (capturable), not just that HTTP exists"
+  ],
+  "produces": [
+   "leak"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "credentials/tokens/session data sent over plain HTTP or in query strings",
+   "insecure channels across redirects and subresources"
+  ]
+ },
+ "wstg:WSTG-CRYP-04": {
+  "chain_next": [
+   "decrypt",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a concrete break: recovered plaintext, forged token, or predictable value accepted by the server"
+  ],
+  "produces": [
+   "decrypt",
+   "forge"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "ECB patterns, static IV, weak AES/PBKDF, home-brew RNG for tokens",
+   "signature/hash comparison timing or length-extension"
+  ]
+ },
+ "wstg:WSTG-ERRH-01": {
+  "chain_next": [
+   "extract"
+  ],
+  "fp_guards": [
+   "an error page without sensitive data is low; prove exposure of paths, queries, secrets or an oracle"
+  ],
+  "produces": [
+   "leak"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "trigger stack traces/SQL errors/debug pages with malformed input",
+   "inconsistent error codes revealing object existence"
+  ]
+ },
+ "wstg:WSTG-IDNT-02": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove account takeover or duplicate-identity effect, not just that signup exists"
+  ],
+  "produces": [
+   "write",
+   "authenticate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "duplicate registration (case/unicode/email normalization), race on signup",
+   "invite codes, email verification bypass by direct API calls"
+  ]
+ },
+ "wstg:WSTG-IDNT-03": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a role or account was provisioned without the intended authorization"
+  ],
+  "produces": [
+   "access",
+   "write"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "provisioning/invite flows that assign roles from client input",
+   "approval/onboarding endpoints reachable without the approver"
+  ]
+ },
+ "wstg:WSTG-IDNT-04": {
+  "chain_next": [
+   "authenticate",
+   "authenticate"
+  ],
+  "fp_guards": [
+   "an enumeration oracle is low unless tied to a concrete attack (credential stuffing, PII, ATO)"
+  ],
+  "produces": [
+   "enumerate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "response/timing differences on login, signup, reset for existing users",
+   "registration 'email taken' oracles and password-reset uniform responses"
+  ]
+ },
+ "wstg:WSTG-IDNT-05": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a security-relevant gain (account binding, password reset to attacker email)"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "verified-email flag trusted from client or unverified accounts with features",
+   "email change without verifying the old address"
+  ]
+ },
+ "wstg:WSTG-INJT-01": {
+  "chain_next": [
+   "impersonate",
+   "capture"
+  ],
+  "fp_guards": [
+   "reflection without execution is not XSS; a valid CSP may block it \u2014 test a real browser execution"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "reflected XSS via every parameter (query, path, header, cookie) with context-specific payloads",
+   "encoding/filter context: html, attribute, js string, url, svg/mathml"
+  ]
+ },
+ "wstg:WSTG-INJT-02": {
+  "chain_next": [
+   "impersonate",
+   "capture"
+  ],
+  "fp_guards": [
+   "prove payload execution in the victim's browser context, not just reflection in HTML source"
+  ],
+  "produces": [
+   "execute",
+   "impersonate"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "stored XSS via profile fields, comments, filenames, support tickets",
+   "second-order sinks: admin panels, emails, PDF exports"
+  ]
+ },
+ "wstg:WSTG-INJT-03": {
+  "chain_next": [
+   "write"
+  ],
+  "fp_guards": [
+   "prove a security effect (filter bypass, value confusion), not just that the app echoes a param"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "duplicate parameters with different values for WAF/backend disagreement",
+   "parameter pollution to bypass rate limits, auth, or filters"
+  ]
+ },
+ "wstg:WSTG-INJT-04": {
+  "chain_next": [
+   "extract",
+   "execute"
+  ],
+  "fp_guards": [
+   "a DB error is not SQLi: require differential behaviour vs a benign baseline and an independent confirmation"
+  ],
+  "produces": [
+   "read",
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "error, boolean, time, and out-of-band payloads on every parameter and header",
+   "ORM/NoSQL/HQL injection in search, filters, sorting, and JSON bodies"
+  ]
+ },
+ "wstg:WSTG-INJT-05": {
+  "chain_next": [
+   "extract",
+   "authenticate"
+  ],
+  "fp_guards": [
+   "prove a filter match difference (login bypass, extra records) against a baseline"
+  ],
+  "produces": [
+   "read",
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "LDAP filter metacharacters (*, (), |, &) in login and search fields",
+   "attribute injection and blind boolean/time checks"
+  ]
+ },
+ "wstg:WSTG-INJT-06": {
+  "chain_next": [
+   "extract"
+  ],
+  "fp_guards": [
+   "a parser rejecting DTDs is a negative; prove content read or a callback"
+  ],
+  "produces": [
+   "read",
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "XML external entities, XInclude, and parameter entities in SOAP/XML uploads",
+   "XML bomb / billion laughs for DoS"
+  ]
+ },
+ "wstg:WSTG-INJT-07": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove the directive executed (command output or file include), not just that the input was reflected"
+  ],
+  "produces": [
+   "execute",
+   "read"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "SSI directives (<!--#exec cmd=-->, <!--#include virtual=-->) in pages with server-side includes enabled",
+   "test uploads and user-controlled templates"
+  ]
+ },
+ "wstg:WSTG-INJT-08": {
+  "chain_next": [
+   "extract",
+   "authenticate"
+  ],
+  "fp_guards": [
+   "prove a node-set difference vs the benign baseline (extra records, login bypass)"
+  ],
+  "produces": [
+   "read",
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "XPath metacharacters (', \", |, //, or 1=1) in XML-backed search/login",
+   "boolean/time XPath injection against an XML store"
+  ]
+ },
+ "wstg:WSTG-INJT-09": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove header injection or a sent mail to an attacker-controlled recipient"
+  ],
+  "produces": [
+   "spoof",
+   "read"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "CRLF and header injection in fields that are interpolated into mail subjects/commands",
+   "SMTP/IMAP command injection via address fields"
+  ]
+ },
+ "wstg:WSTG-INJT-10": {
+  "chain_next": [
+   "execute",
+   "pivot"
+  ],
+  "fp_guards": [
+   "prove code execution with a marker/callback, not a parser error"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "eval-like sinks: template engines, expression languages, script fields, post-processing",
+   "test user input reaching eval/exec in any language"
+  ]
+ },
+ "wstg:WSTG-INJT-11": {
+  "chain_next": [
+   "execute",
+   "pivot"
+  ],
+  "fp_guards": [
+   "prove OS command execution via time delta, callback or output \u2014 a quote error is not enough"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "shell metacharacters in params, headers, file names, filenames piped to commands",
+   "blind time-based (sleep) and OOB callbacks; argument injection into CLIs"
+  ]
+ },
+ "wstg:WSTG-INJT-12": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove a memory/leak effect or crash from a controlled format string, not just the literal echoed back"
+  ],
+  "produces": [
+   "read",
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "format specifiers (%s, %n, %x) in messages, filenames, log lines",
+   "printf-family sinks in C/Go/Java strings"
+  ]
+ },
+ "wstg:WSTG-INJT-13": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove the later execution actually happens and is attacker-controlled"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "payload stored now and rendered/executed by a later process (logs, cron, exports, admin view)",
+   "second-order injection across request boundaries"
+  ]
+ },
+ "wstg:WSTG-INJT-14": {
+  "chain_next": [
+   "write",
+   "spoof"
+  ],
+  "fp_guards": [
+   "prove the injected header or split response has a security effect"
+  ],
+  "produces": [
+   "write",
+   "write"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "CRLF in redirect/param values producing response splitting",
+   "header injection (Set-Cookie) via newline/encoded newline"
+  ]
+ },
+ "wstg:WSTG-INJT-15": {
+  "chain_next": [
+   "write",
+   "read"
+  ],
+  "fp_guards": [
+   "prove a desync effect (poisoned next request, kernel response) with timing or a second request"
+  ],
+  "produces": [
+   "bypass",
+   "enumerate"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "CL.TE / TE.CL / TE.TE desync probes through proxy/backend disagreement",
+   "HTTP/2 downgrade and header parsing differentials"
+  ]
+ },
+ "wstg:WSTG-INJT-16": {
+  "chain_next": [
+   "spoof",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the injected host changes server behaviour with a security outcome (reset link to attacker domain)"
+  ],
+  "produces": [
+   "spoof",
+   "write"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "Host header used in password-reset links, cache keys, routing",
+   "X-Forwarded-Host/absolute URL injection"
+  ]
+ },
+ "wstg:WSTG-INJT-17": {
+  "chain_next": [
+   "execute",
+   "pivot"
+  ],
+  "fp_guards": [
+   "prove server-side evaluation (result rendered, or command execution), not client-side rendering"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "template expressions ({{7*7}}, ${7*7}, <%= 7*7 %>) in names, comments, emails",
+   "SSTI sandbox escapes and engine-specific RCE payloads"
+  ]
+ },
+ "wstg:WSTG-INJT-18": {
+  "chain_next": [
+   "read",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "fetching an attacker external URL is not SSRF: prove reach to internal-only hosts or cloud metadata"
+  ],
+  "produces": [
+   "read",
+   "access"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "URL parameters fetched server-side: webhooks, imports, previews, avatar fetchers, PDF/file converters",
+   "metadata endpoints, redirect chains, DNS rebinding, IPv6/IPv4-mapped/octal bypasses"
+  ]
+ },
+ "wstg:WSTG-INJT-19": {
+  "chain_next": [
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove the field persisted and changed an outcome (privilege, ownership, price)"
+  ],
+  "produces": [
+   "write",
+   "escalate"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "privileged fields added to create/update payloads (role, is_admin, verified, account_id)",
+   "nested/array/dotted-key forms; fields accepted by ORM bind"
+  ]
+ },
+ "wstg:WSTG-INJT-20": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove a victim opens the exported file in a spreadsheet and executes the formula (or a stated client)"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "=, +, -, @, tab in fields that admins export to CSV/Excel",
+   "formula injection in imports and reports"
+  ]
+ },
+ "wstg:WSTG-INJT-21": {
+  "chain_next": [
+   "execute",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove an effect (privilege flag, template gadget, DoS) \u2014 a reflected __proto__ key alone is not the bug"
+  ],
+  "produces": [
+   "execute",
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "__proto__/constructor/prototype in JSON bodies merged into objects (config, filters, defaults)",
+   "client-side prototype pollution via URL params/JSON.parse"
+  ]
+ },
+ "wstg:WSTG-INJT-22": {
+  "chain_next": [
+   "execute",
+   "pivot"
+  ],
+  "fp_guards": [
+   "a deserializer present is not exploitable: prove a gadget-triggered effect"
+  ],
+  "produces": [
+   "execute"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "untrusted serialized objects (cookies, bodies, queues, session stores)",
+   "gadget chains per framework and language"
+  ]
+ },
+ "wstg:WSTG-INJT-23": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a security-relevant effect (token leak, auth flow redirect), a bare redirect is low"
+  ],
+  "produces": [
+   "impersonate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "server-side redirect params fetch/redirect to attacker URLs (oauth redirect, next=)",
+   "bypasses: //, \\, %2f, userinfo@, newline"
+  ]
+ },
+ "wstg:WSTG-INJT-24": {
+  "chain_next": [
+   "bypass"
+  ],
+  "fp_guards": [
+   "prove a filter/allow-list bypass with the normalized form, not merely an unusual string accepted"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "Unicode case-mapping/normalization tricks to bypass filters, allow-lists and duplicate checks",
+   "fullwidth, homoglyph, and combining-character forms"
+  ]
+ },
+ "wstg:WSTG-INJT-25": {
+  "chain_next": [
+   "bypass",
+   "write"
+  ],
+  "fp_guards": [
+   "prove the two parsers disagree and the bypassed check has an effect"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "write"
+  ],
+  "vectors": [
+   "duplicate keys, unicode/escape differences, type confusion (string vs number) parsed differently by proxy and app",
+   "JSON parsing differential leading to auth or filter bypass"
+  ]
+ },
+ "wstg:WSTG-INJT-26": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove a server-side effect (SSRF, local file read, code) from the rendered document"
+  ],
+  "produces": [
+   "execute",
+   "read"
+  ],
+  "requires": [
+   "upload",
+   "write"
+  ],
+  "vectors": [
+   "user content rendered to PDF/DOCX/spreadsheet server-side (headless browsers, libreoffice)",
+   "HTML/JS injection into document generators, file:// and internal URL fetches"
+  ]
+ },
+ "wstg:WSTG-INJT-27": {
+  "chain_next": [
+   "execute"
+  ],
+  "fp_guards": [
+   "prove measurable latency amplification on a modest payload, not just a slow regex"
+  ],
+  "produces": [
+   "bypass"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "catastrophic backtracking in user-supplied regex or input (ReDoS)",
+   "nested quantifiers, email/URL validators"
+  ]
+ },
+ "wstg:WSTG-SESS-01": {
+  "chain_next": [
+   "impersonate",
+   "hijack"
+  ],
+  "fp_guards": [
+   "prove prediction/reuse actually yields another user's session"
+  ],
+  "produces": [
+   "impersonate"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "token entropy/predictability, reuse across sessions, minted-by-server checks",
+   "session ids in URL, sequential values, encoding weakness"
+  ]
+ },
+ "wstg:WSTG-SESS-02": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "missing flags alone are low without an exploit path (XSS read, network capture, CSRF)"
+  ],
+  "produces": [
+   "hijack"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "cookie flags: HttpOnly, Secure, SameSite, domain/path scope",
+   "cookie scope crossing subdomains and http"
+  ]
+ },
+ "wstg:WSTG-SESS-03": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the pre-set id is the post-login authenticated session"
+  ],
+  "produces": [
+   "hijack",
+   "impersonate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "attacker sets a known session id before login; the app keeps it after auth",
+   "session adoption from URL/param/cookie"
+  ]
+ },
+ "wstg:WSTG-SESS-04": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the exposed value is usable (session/token, not a harmless id)"
+  ],
+  "produces": [
+   "leak"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "session variables exposed in URL, JS, HTML, error pages, logs",
+   "referer leakage to third parties/data URIs"
+  ]
+ },
+ "wstg:WSTG-SESS-05": {
+  "chain_next": [
+   "write",
+   "escalate"
+  ],
+  "fp_guards": [
+   "a POST without a token is not CSRF if SameSite actually blocks it: test the real browser behaviour"
+  ],
+  "produces": [
+   "write",
+   "execute"
+  ],
+  "requires": [
+   "impersonate"
+  ],
+  "vectors": [
+   "state-changing GETs, missing token/origin checks, login CSRF",
+   "same-site vs cross-origin with cookies"
+  ]
+ },
+ "wstg:WSTG-SESS-06": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a logged-out token still authenticates"
+  ],
+  "produces": [
+   "hijack"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "logout not invalidating server-side session; old cookies still valid",
+   "logout via GET/CSRF-logout"
+  ]
+ },
+ "wstg:WSTG-SESS-07": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the stale session grants access where it should have expired"
+  ],
+  "produces": [
+   "hijack"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "idle/absolute session expiry missing or long-lived",
+   "tokens valid after password change or role change"
+  ]
+ },
+ "wstg:WSTG-SESS-08": {
+  "chain_next": [
+   "escalate",
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove the confused value lets you act as a different user or role"
+  ],
+  "produces": [
+   "hijack",
+   "escalate"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "session values reused/persisted across features (session fixation/puzzling)",
+   "one session variable read by different modules with mismatched trust"
+  ]
+ },
+ "wstg:WSTG-SESS-09": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove a stolen/forged session token is accepted"
+  ],
+  "produces": [
+   "hijack"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "session hijack via XSS, MITM, predictable ids, no binding to client",
+   "cookie tossing / subdomain cookie injection"
+  ]
+ },
+ "wstg:WSTG-SESS-10": {
+  "chain_next": [
+   "impersonate",
+   "escalate"
+  ],
+  "fp_guards": [
+   "prove a forged or modified token is accepted by the target endpoint"
+  ],
+  "produces": [
+   "forge",
+   "impersonate"
+  ],
+  "requires": [
+   "authenticate"
+  ],
+  "vectors": [
+   "alg:none, weak secret, kid/jku injection, claim trust (role, email, sub) without verification",
+   "expired/not-before ignored, token accepted across audiences"
+  ]
+ },
+ "wstg:WSTG-SESS-11": {
+  "chain_next": [
+   "impersonate"
+  ],
+  "fp_guards": [
+   "prove an actual unauthorized access via the parallel/stale session"
+  ],
+  "produces": [
+   "hijack"
+  ],
+  "requires": [
+   "access"
+  ],
+  "vectors": [
+   "concurrent sessions not limited; old session survives password change",
+   "session table enumeration across users"
+  ]
+ },
+ "wstg:WSTG-WASM-03": {
+  "chain_next": [
+   "extract"
+  ],
+  "fp_guards": [
+   "prove the finding (secret works, auth bypass) \u2014 WASM presence is not itself a bug"
+  ],
+  "produces": [
+   "read",
+   "discover"
+  ],
+  "requires": [
+   "read"
+  ],
+  "vectors": [
+   "inspect WASM modules for hardcoded secrets, auth logic and crypto routines",
+   "dynamic analysis of WASM exports/imports with attacker-controlled inputs"
+  ]
+ }
 }

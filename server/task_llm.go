@@ -871,7 +871,10 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				}
 				stopAttempt()
 				endCall()
-				if stallCause != nil && streamErr == nil {
+				// The idle watchdog cancels attemptCtx, so the stream surfaces it as a
+				// bare context.Canceled. Replace that with the stall cause so the retry
+				// log and the error classification name the real reason.
+				if stallCause != nil && (streamErr == nil || errors.Is(streamErr, context.Canceled)) {
 					streamErr = stallCause
 				}
 				if hooks.recordHealth != nil {
@@ -1017,7 +1020,7 @@ const sameProviderStreamRetries = 2
 // slot forever: the attempt is cancelled and surfaces as a retryable error so
 // same-provider retry, profile failover or an agent rerun continues.
 var (
-	llmStreamIdleTimeout = envSecondsDuration("THREATX_LLM_STREAM_IDLE_SECONDS", 120*time.Second)
+	llmStreamIdleTimeout = envSecondsDuration("THREATX_LLM_STREAM_IDLE_SECONDS", 240*time.Second)
 	llmRequestTimeout    = envSecondsDuration("THREATX_LLM_REQUEST_TIMEOUT_SECONDS", 300*time.Second)
 )
 
@@ -1205,10 +1208,13 @@ func (s *Server) agentBindingProvider(agentKey string) (llm.Provider, agent.Conf
 }
 
 // fastCompactionProvider picks the healthy pool profile with the lowest EWMA
-// latency, skipping excluded, open, overloaded, and rate-limited members. Used
-// as the compactor fallback after a primary timeout. Returns nil when no
-// healthier alternative exists.
-func (s *Server) fastCompactionProvider(primary llm.Provider) llm.Provider {
+// latency, skipping excluded, open, overloaded, and rate-limited members, and the
+// profile the primary already resolves to (excludeProfileID): the fallback must be
+// a different profile than the one that just timed out, otherwise it burns the
+// whole compaction budget on the same slow endpoint. Used as the compactor
+// fallback after a primary timeout. Returns nil when no healthier alternative
+// exists.
+func (s *Server) fastCompactionProvider(primary llm.Provider, excludeProfileID int64) llm.Provider {
 	if s == nil || s.m == nil || s.m.pg == nil {
 		return nil
 	}
@@ -1220,7 +1226,7 @@ func (s *Server) fastCompactionProvider(primary llm.Provider) llm.Provider {
 	bestEWMA := time.Duration(1<<63 - 1)
 	bestInflight := int(^uint(0) >> 1)
 	for _, p := range profs {
-		if p == nil || p.PoolExclude {
+		if p == nil || p.PoolExclude || p.ID == excludeProfileID {
 			continue
 		}
 		if s.llmHealth != nil && s.llmHealth.IsOpen(p.ID) {
@@ -1394,7 +1400,14 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 			}
 		}
 	}
-	if fb := s.fastCompactionProvider(compactorProv); fb != nil {
+	// The chain head the planner/worker runtime resolves to right now: the
+	// fallback must not be that same profile (the pointer compare inside
+	// fastCompactionProvider can't see it because the primary is a task router).
+	var primaryProfileID int64
+	if t != nil && t.ActiveLLMProfileID != nil {
+		primaryProfileID = *t.ActiveLLMProfileID
+	}
+	if fb := s.fastCompactionProvider(compactorProv, primaryProfileID); fb != nil {
 		compactor.SetFallbackProvider(fb)
 	} else if compactorProv != plannerRuntime {
 		compactor.SetFallbackProvider(plannerRuntime)

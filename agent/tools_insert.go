@@ -759,7 +759,7 @@ func (t *ToolSet) WorkerTools() []actool.CoreTool {
 		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
 		t.memorySearchTool(), t.memoryRememberTool(),
 		t.credentialMatrix(), t.deadHostTool(), t.routeCatalogTool(), t.authMatrixTool(),
-		t.c2LabTool(), t.postexTool(), t.fofaQueryTool(), t.reconLookupTool(), t.publicRpcTool(), t.apkTool(), t.wechatTool(),
+		t.c2LabTool(), t.sliverC2Tool(), t.postexTool(), t.fofaQueryTool(), t.reconLookupTool(), t.publicRpcTool(), t.apkTool(), t.wechatTool(),
 		t.securityHeadersTool(), t.jwtInspectTool(), t.corsProbeTool(), t.redirectProbeTool(), t.takeoverCheckTool(),
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
 		t.retestRecordTool(), t.egressPlanTool(), t.browserCaptureTool(),
@@ -803,7 +803,7 @@ func (t *ToolSet) MainAgentTools() []actool.CoreTool {
 		t.memorySearchTool(), t.memoryRememberTool(),
 		t.credentialMatrix(), t.deadHostTool(), t.routeCatalogTool(), t.authMatrixTool(),
 		t.fofaQueryTool(), t.reconLookupTool(), t.publicRpcTool(), t.sastAuditTool(), t.vulndbTool(),
-		t.protocolProbeTool(), t.surfaceTool(), t.c2LabTool(), t.postexTool(),
+		t.protocolProbeTool(), t.surfaceTool(), t.c2LabTool(), t.sliverC2Tool(), t.postexTool(),
 		t.retestRecordTool(), t.egressPlanTool(), t.browserCaptureTool(), t.apkTool(), t.wechatTool(),
 		t.chainPlanTool(), t.nucleiScanTool(), t.diffFindingTool(), t.graphqlScanTool(), t.wsProbeTool(), t.http2ProbeTool(), t.grpcWebProbeTool(), t.aiRedTeamTool(), t.cloudPivotTool(), t.identityAuditTool(), t.web3InvariantTool(), t.adaptiveFetchTool(), t.swarmControlTool(), t.mobileDeepTool(), t.reportAssistantTool(), t.surfaceSchemaTool(),
 	}

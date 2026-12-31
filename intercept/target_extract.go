@@ -60,7 +60,7 @@ var noTargetTools = toolSet(
 	"http_login_check", "ssrf_probe", "dir_probe", "expand_cidr", "tcp_probe",
 	"security_headers", "cors_probe", "redirect_probe", "takeover_check", "jwt_inspect",
 	"oob_probe", "fingerprint_response", "attack_state", "failed_angles", "coverage_domains",
-	"credential_matrix", "dead_host", "route_catalog", "auth_matrix", "c2_lab", "postex_toolchain", "fofa_query", "apk_analyze",
+	"credential_matrix", "dead_host", "route_catalog", "auth_matrix", "c2_lab", "sliver_c2", "postex_toolchain", "fofa_query", "apk_analyze",
 	"wechat_pipeline", "vulndb_lookup", "protocol_probe", "surface_toolchain",
 	"sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "challenge_solve", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema", "jepa_hint", "set_task_mode",
 )
