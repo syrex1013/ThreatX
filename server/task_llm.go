@@ -1361,6 +1361,7 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl := agent.NewPlanner(plannerRuntime, "task-router", s.m.dir, tx, plannerRuntime.CompactionWindow(), s.agentMaxTurns("planner"))
 	pl.SetRunTimeout(time.Duration(plannerRunSeconds) * time.Second)
 	pl.SetWakeWorkers(t.NotifyWorkers)
+	pl.SetTaskWorkers(func() int { return s.m.Workers() })
 	pl.SetFindingRecorder(s.evidenceStore())
 	pl.SetTriageClient(s.triageClient()) // the planner registers findings too (wrap-up paths)
 	pl.SetFindingRecordedHook(s.onFindingRecorded)

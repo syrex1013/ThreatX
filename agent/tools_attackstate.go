@@ -105,6 +105,10 @@ func parseAnyList(raw string) ([]any, error) {
 // attackStateContext renders a compact per-host state block for planner and
 // worker prompts. Empty when the task has no recorded state.
 func attackStateContext(taskID int64, as *db.AssetStore) string {
+	return attackStateContextForHosts(taskID, as, nil)
+}
+
+func attackStateContextForHosts(taskID int64, as *db.AssetStore, hosts []string) string {
 	if taskID <= 0 || as == nil {
 		return ""
 	}
@@ -115,8 +119,14 @@ func attackStateContext(taskID int64, as *db.AssetStore) string {
 	var b strings.Builder
 	b.WriteString("### attack_state (proven pivot map)\n")
 	for _, st := range states {
+		if !hostMatches(st.Host, hosts) {
+			continue
+		}
 		fmt.Fprintf(&b, "- host %s: accesses=%d accounts=%d services=%d pivots=%d\n",
 			st.Host, len(st.Accesses), len(st.Accounts), len(st.Services), len(st.Pivots))
+	}
+	if b.Len() == len("### attack_state (proven pivot map)\n") {
+		return ""
 	}
 	return b.String()
 }

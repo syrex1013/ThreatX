@@ -241,6 +241,9 @@ ALTER TABLE exploration_nodes ADD COLUMN IF NOT EXISTS cold_since_round BIGINT;
 -- columns existed, which counts as expired.
 ALTER TABLE exploration_nodes ADD COLUMN IF NOT EXISTS last_heartbeat_at TIMESTAMPTZ;
 ALTER TABLE exploration_nodes ADD COLUMN IF NOT EXISTS unclaim_token     TEXT;
+-- Deterministic blocked-intent revive: count of engine revives of a blocked
+-- worker_error intent; reset to 0 when the intent settles done (0047).
+ALTER TABLE exploration_nodes ADD COLUMN IF NOT EXISTS revive_attempts SMALLINT NOT NULL DEFAULT 0;
 -- ck_node_kind: existing installs predate the 'digest' kind — recreate to allow it.
 DO $$
 BEGIN

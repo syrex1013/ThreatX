@@ -56,8 +56,12 @@ func TestNudgeIdleTurnCap(t *testing.T) {
 	empty := []llm.Message{assistantThinking("plan")}
 	nudges := &atomic.Int64{}
 	for i := 1; i <= DefaultIdleTurnNudges; i++ {
+		want := IdleTurnNudge
+		if i == DefaultIdleTurnNudges {
+			want = idleTurnWrapupNudge
+		}
 		got := NudgeIdleTurn(context.Background(), empty, nudges, DefaultIdleTurnNudges, "test")
-		if len(got) != 1 || got[0] != IdleTurnNudge {
+		if len(got) != 1 || got[0] != want {
 			t.Fatalf("nudge %d = %v", i, got)
 		}
 	}

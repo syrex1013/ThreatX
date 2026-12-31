@@ -107,8 +107,8 @@ func TestDiscoveryQualityGateTableDriven(t *testing.T) {
 		}
 	}`)
 	res, err = workerTS.recordCoverage().Call(t.Context(), partialCov, nil)
-	if err != nil || !res.IsError || !strings.Contains(res.Flatten(), "(b)") {
-		t.Fatalf("expected partial record_coverage rejected citing missing checks, got err=%v res=%s", err, res.Flatten())
+	if err != nil || res.IsError || !strings.Contains(res.Flatten(), "incomplete") {
+		t.Fatalf("expected partial record_coverage accepted with gap note, got err=%v res=%s", err, res.Flatten())
 	}
 
 	// 3. Complete 5-part record_coverage artifact succeeds and unlocks exhaustion claim.

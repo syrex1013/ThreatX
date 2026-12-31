@@ -129,6 +129,11 @@ func forwardUserPromptSubmit(inner harness.HookRunner, ctx context.Context, prom
 	return ""
 }
 
+// idleTurnWrapupNudge is injected on the last allowed continuation: the run is
+// about to end anyway, so the model must write back what it learned instead of
+// letting it stay stranded in thinking (B3).
+const idleTurnWrapupNudge = "[Idle-turn reminder] This is the final continuation before this run ends. Before anything else, write back what you have learned: record_fact calls for concrete observations, results, and negative results (with evidence), then state your conclusion. Do not start new exploration."
+
 // NudgeIdleTurn returns the reminder to inject, or nil when this turn should end.
 // nudges is the per-run counter. limit <= 0 disables the layer.
 func NudgeIdleTurn(ctx context.Context, messages []llm.Message, nudges *atomic.Int64, limit int, label string) []string {
@@ -143,6 +148,10 @@ func NudgeIdleTurn(ctx context.Context, messages []llm.Message, nudges *atomic.I
 	if n > int64(limit) {
 		log.Printf("[work %s] idle turns (thinking only, no body text, no tools) reached the rerun cap %d, letting it finish", label, limit)
 		return nil
+	}
+	if n == int64(limit) {
+		log.Printf("[work %s] idle turn reached the final rerun (%d/%d), injecting wrap-up instruction", label, n, limit)
+		return []string{idleTurnWrapupNudge}
 	}
 	log.Printf("[work %s] idle turn (thinking only, no body text, no tools), injecting rerun instruction (%d/%d)", label, n, limit)
 	return []string{IdleTurnNudge}

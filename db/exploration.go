@@ -439,11 +439,91 @@ WHERE exploration_id=$1 AND kind='intent' AND state='blocked'`, s.expID)
 	return n, nil
 }
 
+// ReviveBlockedIntents requeues this exploration's blocked worker_error intents back to
+// 'open' so a worker re-claims them from the saved transcript, instead of leaving them
+// stalled until a planner round re-opens them. Blocked llm_quota intents are left for
+// the planner: whether to burn more quota is the planner's decision. Revive is
+// rate-limited: only intents untouched for at least minAge, and only when the intent has
+// been revived fewer than maxAttempts times already (attempts exhausted = stays blocked
+// for the planner). The state flip and the attempt increment are one atomic UPDATE, so
+// a concurrent reviver cannot double-revive. Returns the reopened intent ids.
+func (s *ExplorationStore) ReviveBlockedIntents(minAge time.Duration, maxAttempts int) ([]int64, error) {
+	rows, err := s.db.Query(`WITH revivable AS (
+	SELECT id FROM exploration_nodes
+	WHERE exploration_id=$1 AND kind='intent' AND state='blocked'
+	  AND blocked_reason='worker_error'
+	  AND updated_at <= now() - ($2::double precision * INTERVAL '1 second')
+)
+UPDATE exploration_nodes n
+SET state='open', completed_at=NULL, blocked_reason=NULL,
+    revive_attempts = n.revive_attempts + 1, content_version = n.content_version + 1
+FROM revivable
+WHERE n.id = revivable.id AND n.revive_attempts < $3
+RETURNING n.id`, s.expID, minAge.Seconds(), maxAttempts)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// ExhaustedResumeCandidate is one exhausted intent eligible for a mechanical
+// resume dispatch (A2).
+type ExhaustedResumeCandidate struct {
+	ID      int64
+	Summary string
+}
+
+// ExhaustedResumableIntents lists this exploration's exhausted intents worth a
+// mechanical resume: they yielded at least one fact (the resume anchors there),
+// and no resume intent (any state, payload.resume_of=this id) exists yet — each
+// exhausted intent gets at most one free mechanical resume, ever; further
+// retries are the planner's call. First in first out, bounded by limit.
+func (s *ExplorationStore) ExhaustedResumableIntents(limit int) ([]ExhaustedResumeCandidate, error) {
+	if limit <= 0 {
+		return nil, nil
+	}
+	rows, err := s.db.Query(`SELECT n.id, COALESCE(n.payload->>'summary','')
+		FROM exploration_nodes n
+		WHERE n.exploration_id=$1 AND n.kind='intent' AND n.state='exhausted'
+		  AND (n.payload->>'resume_of') IS NULL
+		  AND EXISTS (
+			SELECT 1 FROM exploration_edges e
+			WHERE e.exploration_id=n.exploration_id AND e.src_id=n.id AND e.rel=$2)
+		  AND NOT EXISTS (
+			SELECT 1 FROM exploration_nodes r
+			WHERE r.exploration_id=n.exploration_id AND r.kind='intent'
+			  AND r.payload->>'resume_of' = n.id::text)
+		ORDER BY n.id
+		LIMIT $3`, s.expID, RelYields, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExhaustedResumeCandidate
+	for rows.Next() {
+		var c ExhaustedResumeCandidate
+		if err := rows.Scan(&c.ID, &c.Summary); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
 func (s *ExplorationStore) SetIntentState(id int64, state string) error {
 	// terminal states stamp completed_at; reopening (back to open/running) clears it.
 	terminal := state == "done" || state == "blocked" || state == "exhausted" || state == "stopped"
 	_, err := s.db.Exec(`UPDATE exploration_nodes
-SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $4 THEN now() ELSE NULL END
+SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $4 THEN now() ELSE NULL END, revive_attempts = CASE WHEN $1='done' THEN 0 ELSE revive_attempts END
 WHERE id=$2 AND exploration_id=$3 AND kind='intent'`, state, id, s.expID, terminal)
 	return err
 }
@@ -454,7 +534,7 @@ WHERE id=$2 AND exploration_id=$3 AND kind='intent'`, state, id, s.expID, termin
 func (s *ExplorationStore) CompareAndSetIntentState(id int64, expected, state string) (bool, error) {
 	terminal := state == "done" || state == "blocked" || state == "exhausted" || state == "stopped"
 	res, err := s.db.Exec(`UPDATE exploration_nodes
-SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $5 THEN now() ELSE NULL END
+SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $5 THEN now() ELSE NULL END, revive_attempts = CASE WHEN $1='done' THEN 0 ELSE revive_attempts END
 WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state=$4`, state, id, s.expID, expected, terminal)
 	if err != nil {
 		return false, err
@@ -1437,7 +1517,7 @@ func (s *ExplorationStore) SettleIntentClaim(id int64, token, state string) erro
 	// here would make every subsequently blocked intent uncitable. Preserve any
 	// existing reason; callers needing a specific reason use SettleIntentClaimBlocked.
 	res, err := s.db.Exec(`UPDATE exploration_nodes
-SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $5 THEN now() ELSE NULL END, unclaim_token=NULL
+SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $5 THEN now() ELSE NULL END, unclaim_token=NULL, revive_attempts = CASE WHEN $1='done' THEN 0 ELSE revive_attempts END
 WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state='running' AND unclaim_token=$4`, state, id, s.expID, token, terminal)
 	return s.settleIntentClaimResult(id, token, res, err)
 }
@@ -1464,7 +1544,8 @@ SET state=$1,
     payload=CASE WHEN $7<>'' THEN jsonb_set(COALESCE(payload,'{}'::jsonb), '{exhausted_reason}', to_jsonb($7::text), true) ELSE payload END,
     content_version=content_version+1,
     completed_at=CASE WHEN $5 THEN now() ELSE NULL END,
-    unclaim_token=NULL
+    unclaim_token=NULL,
+    revive_attempts = CASE WHEN $1='done' THEN 0 ELSE revive_attempts END
 WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state='running' AND unclaim_token=$4`,
 		state, id, s.expID, token, terminal, blockedReason, exhaustedReason)
 	return s.settleIntentClaimResult(id, token, res, err)

@@ -194,6 +194,23 @@ func (t *ToolSet) hypothesisOverview() (openList, closedList []map[string]any) {
 	if t.ts == nil {
 		return nil, nil
 	}
+	intentForHyp := map[int64]map[string]any{}
+	if intents, err := t.ts.ListByKind(db.KindIntent, 200); err == nil {
+		for _, in := range intents {
+			if in.State != "open" && in.State != "running" && in.State != "paused" {
+				continue
+			}
+			var p map[string]any
+			if json.Unmarshal(in.Payload, &p) != nil {
+				continue
+			}
+			hid := int64FromAny(p["hypothesis_id"])
+			if hid <= 0 {
+				continue
+			}
+			intentForHyp[hid] = map[string]any{"id": in.ID, "state": in.State}
+		}
+	}
 	nodes, err := t.ts.ListByKind(db.KindFact, 500)
 	if err != nil {
 		return nil, nil
@@ -209,6 +226,9 @@ func (t *ToolSet) hypothesisOverview() (openList, closedList []map[string]any) {
 		}
 		if p.Direction != "" {
 			m["direction"] = p.Direction
+		}
+		if linked, ok := intentForHyp[n.ID]; ok {
+			m["linked_intent"] = linked
 		}
 		if p.Status == "closed" {
 			m["close_reason"] = p.CloseReason

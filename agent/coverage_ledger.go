@@ -44,14 +44,13 @@ func (t *ToolSet) recordCoverage() actool.CoreTool {
 			e := raw.CoverageEntry
 			e.Outcome = strings.ToLower(strings.TrimSpace(e.Outcome))
 			e.Worker, e.IntentID = t.worker, t.ownerNode
+			var missingChecks []string
 			exhaustClaim := isRouteDiscoveryRiskArea(e.RiskArea) && (e.Outcome == db.OutcomeNoIssueFound || e.Outcome == db.OutcomeRuledOut)
 			if raw.DiscoveryArtifact != nil || exhaustClaim {
 				if raw.DiscoveryArtifact == nil {
 					return actool.Errorf(missingDiscoveryCoverageError(nil).Error()), nil
 				}
-				if missing := raw.DiscoveryArtifact.MissingChecks(); len(missing) > 0 {
-					return actool.Errorf("discovery_artifact incomplete; missing: " + strings.Join(missing, "; ")), nil
-				}
+				missingChecks = raw.DiscoveryArtifact.MissingChecks()
 				if strings.TrimSpace(e.Evidence) == "" {
 					e.Evidence = raw.DiscoveryArtifact.CompactSummary()
 				}
@@ -62,11 +61,15 @@ func (t *ToolSet) recordCoverage() actool.CoreTool {
 			if err := t.as.RecordCoverage(t.taskID, e); err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			gaps := db.BuildCoverageLedger([]db.CoverageEntry{e}, nil, db.CoverageCompleteness{}).Gaps
-			if len(gaps) > 0 {
-				return actool.Text("recorded, but counted as a gap: " + gaps[0].Kind), nil
+			msg := "recorded"
+			if len(missingChecks) > 0 {
+				msg = "recorded, discovery_artifact incomplete (missing: " + strings.Join(missingChecks, "; ") + "); counted as a gap"
 			}
-			return actool.Text("recorded"), nil
+			gaps := db.BuildCoverageLedger([]db.CoverageEntry{e}, nil, db.CoverageCompleteness{}).Gaps
+			if len(gaps) > 0 && len(missingChecks) == 0 {
+				msg = "recorded, but counted as a gap: " + gaps[0].Kind
+			}
+			return actool.Text(msg), nil
 		})
 }
 
@@ -170,6 +173,9 @@ func gapFollowUpIntents(l *db.CoverageLedger, limit int) []intentItem {
 		}
 	}
 	gaps := append([]db.CoverageGap(nil), l.Gaps...)
+	if surfGaps := surfaceRiskGaps(l.Entries, coverageSurfacesFromEntries(l.Entries), limit*2); len(surfGaps) > 0 {
+		gaps = append(gaps, surfGaps...)
+	}
 	sort.SliceStable(gaps, func(i, j int) bool { return rank(gaps[i].Kind) < rank(gaps[j].Kind) })
 	pri := map[string]int{db.GapNeedsFollowUp: 8, db.GapUnrecordedRiskClass: 6}
 	var out []intentItem

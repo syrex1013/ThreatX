@@ -3,6 +3,7 @@ package db
 import (
 	"fmt"
 	"testing"
+	"time"
 )
 
 func TestExplorationFlow(t *testing.T) {
@@ -292,5 +293,145 @@ func TestNodesPageQueryMatchesID(t *testing.T) {
 		t.Fatal(err)
 	} else if total != 0 || len(nodes) != 0 {
 		t.Fatalf("non-existent id: total=%d nodes=%+v, want empty", total, nodes)
+	}
+}
+
+func TestReviveBlockedIntents(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	defer d.Close()
+
+	expID, err := d.CreateExploration("revive-test", "goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID)
+	es := d.Exploration(expID)
+
+	backdate := func(id int64) {
+		t.Helper()
+		if _, err := d.Exec(`UPDATE exploration_nodes SET updated_at = now() - interval '10 minutes' WHERE id=$1`, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setBlocked := func(id int64, reason string) {
+		t.Helper()
+		if err := es.SetIntentState(id, "blocked"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec(`UPDATE exploration_nodes SET blocked_reason=$1 WHERE id=$2`, reason, id); err != nil {
+			t.Fatal(err)
+		}
+		backdate(id)
+	}
+
+	a, err := es.AddIntent(map[string]any{"summary": "flaky worker_error"}, 5, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	q, err := es.AddIntent(map[string]any{"summary": "quota starved"}, 5, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := es.AddIntent(map[string]any{"summary": "just blocked"}, 5, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	setBlocked(a, "worker_error")
+	setBlocked(q, "llm_quota_exhausted")
+	setBlocked(fresh, "worker_error") // updated_at stays recent
+
+	ids, err := es.ReviveBlockedIntents(5*time.Minute, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ids) != 1 || ids[0] != a {
+		t.Fatalf("want exactly the stale worker_error intent %d, got %v", a, ids)
+	}
+	n, err := es.GetNode(a)
+	if err != nil || n.State != "open" || n.BlockedReason != "" {
+		t.Fatalf("revived node state wrong: %+v err=%v", n, err)
+	}
+	var attempts int
+	if err := d.QueryRow(`SELECT revive_attempts FROM exploration_nodes WHERE id=$1`, a).Scan(&attempts); err != nil || attempts != 1 {
+		t.Fatalf("revive_attempts=%d err=%v, want 1", attempts, err)
+	}
+
+	// Done resets the counter, so a re-blocked intent revives from zero.
+	if err := es.SetIntentState(a, "done"); err != nil {
+		t.Fatal(err)
+	}
+	setBlocked(a, "worker_error")
+	ids, err = es.ReviveBlockedIntents(5*time.Minute, 3)
+	if err != nil || len(ids) != 1 || ids[0] != a {
+		t.Fatalf("revive after done reset: ids=%v err=%v", ids, err)
+	}
+
+	// Cap: three revives per block episode, then no more.
+	setBlocked(a, "worker_error")
+	if _, err := es.ReviveBlockedIntents(5*time.Minute, 3); err != nil {
+		t.Fatal(err)
+	}
+	setBlocked(a, "worker_error")
+	ids, err = es.ReviveBlockedIntents(5*time.Minute, 3)
+	if err != nil || len(ids) != 0 {
+		t.Fatalf("revive past cap must not return ids, got %v err=%v", ids, err)
+	}
+}
+
+func TestExhaustedResumableIntents(t *testing.T) {
+	d, err := Open(testDSN(t))
+	if err != nil {
+		SkipPGUnavailable(t, err)
+	}
+	defer d.Close()
+
+	expID, err := d.CreateExploration("resume-test", "goal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Exec(`DELETE FROM explorations WHERE id=$1`, expID)
+	es := d.Exploration(expID)
+
+	e, err := es.AddIntent(map[string]any{"summary": "ran out of turns"}, 5, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := es.SetIntentState(e, "exhausted"); err != nil {
+		t.Fatal(err)
+	}
+	fid, err := es.AddNode("fact", map[string]any{"text": "observed 500"}, 5, "done", "worker-1", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := es.Link(e, RelYields, fid); err != nil {
+		t.Fatal(err)
+	}
+	// An exhausted intent with no yields edge must not be a candidate.
+	ny, err := es.AddIntent(map[string]any{"summary": "exhausted with nothing yielded"}, 5, nil, "planner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := es.SetIntentState(ny, "exhausted"); err != nil {
+		t.Fatal(err)
+	}
+
+	cands, err := es.ExhaustedResumableIntents(10)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cands) != 1 || cands[0].ID != e {
+		t.Fatalf("want only the exhausted intent with a yields edge (%d), got %+v", e, cands)
+	}
+
+	// Once a resume intent exists, the origin drops out.
+	if _, err := es.AddIntent(map[string]any{"summary": "Resume: ran out of turns", "resume_of": fmt.Sprint(e)}, 6, nil, "planner"); err != nil {
+		t.Fatal(err)
+	}
+	cands, err = es.ExhaustedResumableIntents(10)
+	if err != nil || len(cands) != 0 {
+		t.Fatalf("resume_of suppresses the candidate: %v err=%v", cands, err)
 	}
 }

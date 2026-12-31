@@ -133,7 +133,7 @@ func (t *ToolSet) raceHTTP() actool.CoreTool {
 		obj(map[string]any{
 			"url":     str("request URL (must be in task scope)"),
 			"method":  str("HTTP method (default GET)"),
-			"headers": str("optional JSON object of request headers"),
+			"headers": jsonobj("optional JSON object of request headers"),
 			"body":    str("optional request body"),
 			"rounds":  intp("number of synchronized bursts, 1..25 (default 1)"),
 			"width":   intp("requests per burst, 2..50 (default 10)"),
@@ -435,7 +435,7 @@ func (t *ToolSet) fingerprintResponse() actool.CoreTool {
 	return readTool("fingerprint_response",
 		"Passively fingerprint a captured response (status, headers as JSON, body, optional service banner) for WAF and deception products. Sends NO network traffic.",
 		obj(map[string]any{
-			"headers": str("optional JSON object of response headers"),
+			"headers": jsonobj("optional JSON object of response headers"),
 			"body":    str("optional response body"),
 			"banner":  str("optional service banner"),
 		}),

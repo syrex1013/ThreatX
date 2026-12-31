@@ -125,7 +125,25 @@ func (t *ToolSet) authMatrixTool() actool.CoreTool {
 		})
 }
 
+func hostMatches(host string, hosts []string) bool {
+	if len(hosts) == 0 {
+		return true
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	for _, h := range hosts {
+		h = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
+		if h != "" && (host == h || strings.HasSuffix(host, "."+h)) {
+			return true
+		}
+	}
+	return false
+}
+
 func deadHostsContext(taskID int64, as *db.AssetStore) string {
+	return deadHostsContextForHosts(taskID, as, nil)
+}
+
+func deadHostsContextForHosts(taskID int64, as *db.AssetStore, hosts []string) string {
 	if taskID <= 0 || as == nil || as.DB() == nil {
 		return ""
 	}
@@ -136,39 +154,71 @@ func deadHostsContext(taskID int64, as *db.AssetStore) string {
 	var b strings.Builder
 	b.WriteString("### dead hosts (skip; do not retry)\n")
 	for _, h := range rows {
+		if !hostMatches(h.Host, hosts) {
+			continue
+		}
 		fmt.Fprintf(&b, "- %s (%s)\n", h.Host, h.Reason)
+	}
+	if b.Len() == len("### dead hosts (skip; do not retry)\n") {
+		return ""
 	}
 	return b.String()
 }
 
 func routeCatalogContext(taskID int64, as *db.AssetStore) string {
+	return routeCatalogContextForHosts(taskID, as, nil, 30)
+}
+
+func routeCatalogContextForHosts(taskID int64, as *db.AssetStore, hosts []string, limit int) string {
 	if taskID <= 0 || as == nil || as.DB() == nil {
 		return ""
 	}
-	rows, err := as.DB().ListRouteCatalog(taskID, 30)
+	if limit <= 0 {
+		limit = 30
+	}
+	rows, err := as.DB().ListRouteCatalog(taskID, limit)
 	if err != nil || len(rows) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("### route catalog (JS/OpenAPI/traffic; test these before inventing paths)\n")
 	for _, r := range rows {
+		if u, err := url.Parse(r.URL); err == nil && u.Hostname() != "" && !hostMatches(u.Hostname(), hosts) {
+			continue
+		}
 		fmt.Fprintf(&b, "- %s %s\n", r.Method, r.URL)
+	}
+	if b.Len() == len("### route catalog (JS/OpenAPI/traffic; test these before inventing paths)\n") {
+		return ""
 	}
 	return b.String()
 }
 
 func authMatrixContext(taskID int64, as *db.AssetStore) string {
+	return authMatrixContextForHosts(taskID, as, nil, 20)
+}
+
+func authMatrixContextForHosts(taskID int64, as *db.AssetStore, hosts []string, limit int) string {
 	if taskID <= 0 || as == nil || as.DB() == nil {
 		return ""
 	}
-	rows, err := as.DB().ListAuthChecks(taskID, 20)
+	if limit <= 0 {
+		limit = 20
+	}
+	rows, err := as.DB().ListAuthChecks(taskID, limit)
 	if err != nil || len(rows) == 0 {
 		return ""
 	}
 	var b strings.Builder
 	b.WriteString("### auth matrix (record each role/URL check with auth_matrix; do not repeat the same check blindly)\n")
 	for _, c := range rows {
+		if u, err := url.Parse(c.URL); err == nil && u.Hostname() != "" && !hostMatches(u.Hostname(), hosts) {
+			continue
+		}
 		fmt.Fprintf(&b, "- %s %s %s status=%d outcome=%s\n", c.RoleLabel, c.Method, c.URL, c.Status, c.Outcome)
+	}
+	if b.Len() == len("### auth matrix (record each role/URL check with auth_matrix; do not repeat the same check blindly)\n") {
+		return ""
 	}
 	return b.String()
 }

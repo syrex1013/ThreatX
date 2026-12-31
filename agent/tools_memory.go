@@ -21,12 +21,13 @@ func (t *ToolSet) memorySearchTool() actool.CoreTool {
 		"Hybrid memory recall for this task: ranked search over stored memories, exploration facts/findings/hints/digests and prior activity using full-text + fuzzy (+vector when available) ranking fused together. Use it to check what is already known before repeating work — e.g. 'dead subdomain', 'login bypass', 'API auth'. Returns ranked hits with source (memory/node/activity), kind, snippet and score. For paging raw facts use list_facts; for one node's full text use node_detail(id).",
 		obj(map[string]any{
 			"query": str("what to recall, e.g. 'subdomain takeover candidates' or 'tested /admin endpoints'"),
+			"q":     str("alias for query"),
 			"limit": intp("max hits, default 10, max 50"),
 			"kinds": map[string]any{"type": "array", "items": map[string]any{"type": "string"},
 				"description": "optional filter: memory kinds (episodic/semantic) or categories (fact, dead_end, credential_shape, ...)"},
 			"memory_only": map[string]any{"type": "boolean",
 				"description": "when true, search only stored memories (skip graph nodes and activity) — faster"},
-		}, "query"),
+		}),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				Query      string   `json:"query"`

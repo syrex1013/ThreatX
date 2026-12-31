@@ -163,6 +163,7 @@ type ToolSet struct {
 	strictGateConstant  *bool
 	worker              string
 	taskID              int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
+	taskWorkers         int  // engine worker concurrency; 0 = default frontier target only
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
 	// zero value (all existing ToolSet constructions) means ENABLED — matching the
 	// DB default (true). When true: graphOverviewData drops the coverage block, the
@@ -384,6 +385,11 @@ func (t *ToolSet) SetFactTraffic(FactTrafficLookup) {}
 // dual-write to the standalone findings table (which survives task deletion).
 func (t *ToolSet) SetTaskID(id int64) { t.taskID = id }
 
+// SetTaskWorkers sets engine worker concurrency for lane-aware mechanical dispatch.
+func (t *ToolSet) SetTaskWorkers(n int) { t.taskWorkers = n }
+
+func (t *ToolSet) frontierTarget() int { return frontierTarget(t.taskWorkers) }
+
 // SetStatefulGuard wires the per-engine stateful target guard so graph_overview
 // and lease_status can inspect live per-host mutation leases for this task.
 func (t *ToolSet) SetStatefulGuard(g *intercept.StatefulTargetGuard) { t.statefulGuard = g }
@@ -517,6 +523,14 @@ func obj(props map[string]any, required ...string) map[string]any {
 	return m
 }
 func str(desc string) map[string]any { return map[string]any{"type": "string", "description": desc} }
+
+// jsonobj declares a free-form JSON-object parameter (e.g. request headers).
+// Models frequently send objects for these, and a "string" type here rejected
+// the whole tool call with "headers: expected string" (10/round on the live
+// task) — so declare the shape the models actually send.
+func jsonobj(desc string) map[string]any {
+	return map[string]any{"type": "object", "description": desc}
+}
 func intp(desc string) map[string]any {
 	return map[string]any{"type": "integer", "description": desc}
 }
@@ -741,11 +755,13 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	// negative results) so the planner sees them in one call; full content
 	// via node_detail(id).
 	vulnNodes, _ := t.ts.ListByKind(db.KindFinding, 1000)
+	_ = t.ts.PopulateFindingTrafficIDs(vulnNodes)
 	factNodes, _ := t.ts.ListByKind(db.KindFact, 1000) // newest first
 	// findings_total is what goal judgment reads. A false_positive, duplicate,
 	// or ignored triage label is not an open finding, so it does not count.
 	// finding_list still shows those rows, with status, so the planner can see them.
-	out["findings_total"] = countActionableFindings(vulnNodes)
+	out["findings_total"] = countProvableFindings(vulnNodes)
+	out["findings_reported_total"] = countActionableFindings(vulnNodes)
 	out["facts"] = len(factNodes) // number of exploration facts/conclusions (including negative conclusions)
 	// Stagnation surfacing (#99): repeated finished directions with no findings
 	// since their first attempt. Self-describing payload — the instruction ships
@@ -779,6 +795,7 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 		if from := factFrom[n.ID]; from > 0 {
 			m["from_intent"] = from // which intent produced this finding
 		}
+		m["goal_provable"] = n.TrafficCount > 0 && !findingTriageBlocksGoal(findingPayloadStatus(n))
 		findingList = append(findingList, m)
 	}
 	out["finding_list"] = findingList
@@ -923,6 +940,11 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 	if creds := t.taskCredentialOverview(); creds != nil {
 		out["task_credentials"] = creds
 		out["task_credentials_note"] = "test accounts for this task; use the matching entry for authenticated testing instead of registering a new account; entries with an empty password mean you must register that account first (strong unique password) and record it via save_task_credential; ALWAYS record accounts you register via save_task_credential"
+	}
+	if planning {
+		t.attachCoveragePlannerBlocks(out)
+		out["frontier_target"] = t.frontierTarget()
+		out["free_lanes"] = t.plannerFreeLanes()
 	}
 	return out
 }
@@ -1316,6 +1338,20 @@ func countActionableFindings(nodes []*db.Node) int {
 	return n
 }
 
+func countProvableFindings(nodes []*db.Node) int {
+	n := 0
+	for _, node := range nodes {
+		if findingTriageBlocksGoal(findingPayloadStatus(node)) {
+			continue
+		}
+		if node.TrafficCount <= 0 {
+			continue
+		}
+		n++
+	}
+	return n
+}
+
 func (t *ToolSet) listFindings() actool.CoreTool {
 	return t.readExpTool("list_findings", "List the [confirmed findings] of this task and directly related tasks (compact: id+task_id+intent_id+vulnclass+severity+summary+state+status). Related-task entries carry source_task_id/inherited=true and are read-only. Only findings here; for ordinary exploration facts use list_facts, for details node_detail(id).",
 		obj(map[string]any{}),
@@ -1493,6 +1529,9 @@ type intentItem struct {
 	Gains        []json.RawMessage `json:"gains"`
 	Consumes     []json.RawMessage `json:"consumes"`
 	WaitForLease bool              `json:"wait_for_lease,omitempty"`
+	// resumeOf is engine-only (json:"-"): set by the mechanical resume emitter so
+	// the created intent carries payload.resume_of and can never be resumed again.
+	resumeOf int64 `json:"-"`
 }
 
 // addOneIntent creates one intent node, links its upstream lineage, and returns the id.
@@ -1714,6 +1753,9 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	}
 	if it.WaitForLease {
 		payload["wait_for_lease"] = true
+	}
+	if it.resumeOf > 0 {
+		payload[resumeOfKey] = strconv.FormatInt(it.resumeOf, 10)
 	}
 	if capWarn != "" {
 		payload["capability_shadow_warning"] = capWarn
@@ -2168,7 +2210,8 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				"evidence_status":              "duplicate_not_registered",
 				"note": fmt.Sprintf("Deterministic fingerprint (%s) matched already registered finding_id %d (exploration node %d), so no new finding was created. "+
 					"To extend that finding with new evidence, call update_finding_report with finding_id=%d (it addresses the NODE id, not the findings-table id). "+
-					"If the new evidence is in fact a distinct defect (different endpoint, parameter or root cause), call report_finding again with force_register=true.",
+					"If the new evidence is in fact a distinct defect (different endpoint, parameter or root cause), call report_finding again with force_register=true. "+
+					"If turns remain in this run, use them to strengthen this finding's evidence — do not end the run idle.",
 					dup.Fingerprint, dup.FindingID, dup.NodeID, dup.NodeID),
 			}
 			raw, _ := json.Marshal(res)
@@ -2181,7 +2224,8 @@ func (t *ToolSet) addFinding() actool.CoreTool {
 				"evidence_status":              "duplicate_not_registered",
 				"note": fmt.Sprintf("Triage matched this finding to already registered finding_id %d (exploration node %d), so no new finding was created. "+
 					"To extend that finding, call update_finding_report with finding_id=%d (it addresses the NODE id, not the findings-table id). "+
-					"If the new evidence is in fact a distinct defect (different endpoint, parameter or root cause), call report_finding again with force_register=true.",
+					"If the new evidence is in fact a distinct defect (different endpoint, parameter or root cause), call report_finding again with force_register=true. "+
+					"If turns remain in this run, use them to strengthen this finding's evidence — do not end the run idle.",
 					ans.DuplicateOf, ans.DuplicateOfNode, ans.DuplicateOfNode),
 			}
 			raw, _ := json.Marshal(res)

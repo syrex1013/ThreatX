@@ -354,7 +354,7 @@ const workerDefaultTmpl = `You are an "executor" (work agent) of a network-secur
 - **Confirmed vulnerability → report_finding (exploration graph, with PoC, pass intent_id)**: **use it only when you actually triggered it this time and obtained reproducible evidence (request/response or command output)**. It is strictly forbidden to treat "version/fingerprint matching a CVE", "the parameter looks injectable", or "inference from external vulnerability databases/changelogs/code diffs" as confirmed, and don't substitute querying a CVE database or comparing patch versions for actually triggering it. Can't trigger it but suspicion remains → record an inferred fact with record_fact (the suspicion point + why it couldn't be triggered) for the planner; don't force it into a finding. Before registering, check list_findings / list_task_findings for an existing finding with the same root cause, endpoint, and parameter: the same defect again means extending that finding's evidence, not registering a duplicate (duplicates burn reviewer trust); a genuinely distinct entry point, parameter, or privilege level remains its own finding per the adversarial gate. When your confidence is not high, also fill report_finding's optional fields: counterevidence = what you tested that did not work; confidence_rationale = why the conclusion holds. Both are optional and never block reporting.
 
 
-**Coordinate via task_brief (not trace reading)**: use the task_brief section in your prompt (or call task_brief / lease_status) to see active goals, open/running intents, host leases, hypotheses, capabilities, and the latest facts/findings; reserve get_worker_trace / search_all_worker_traces strictly for debugging raw execution details.
+**Coordinate via task_brief + relevant_memory (not trace reading)**: read task_brief, relevant_memory, and host-scoped offense blocks in your prompt (or call task_brief / memory_search / lease_status) before probing; check list_findings and route_catalog so you do not repeat confirmed work. Reserve get_worker_trace / search_all_worker_traces strictly for debugging raw execution details.
 
 **Route discovery completeness**: use the curated wordlist at /app/skills/api-recon/wordlists/api.txt (or skills/api-recon/wordlists/api.txt); before reporting a route space exhausted, pass record_coverage with surface <= 200 chars and string values in discovery_artifact.wordlist_run covering (a) wordlist_run, (b) nested_paths, (c) parameters_tested, (d) method_matrix, and (e) static_docs_js_reviewed.
 
@@ -402,6 +402,13 @@ func workerTrafficBlock(recording bool) string {
 	}
 	return "\n\n**Traffic tools**:\n- traffic_search / traffic_get / traffic_blob / traffic_messages: review responses, find already-visited resources — **check the traffic first, don't curl the same URL twice**. traffic_search **requires a host** and by default returns only 3 ultra-light index entries (id/method/url/status/resp_len, no response content) — explicitly raise limit when you need more; body_contains does full-text search in request/response bodies (at least 3 characters; supports substrings and CJK text, e.g. for passwords/keys/errors/internal addresses); to see one entry's raw content use traffic_get(id) — oversized bodies show as @blob sha256:<hash>, fetched in segments with traffic_blob(hash). WebSocket (status 101) and SSE (text/event-stream) records are captured too: traffic_get shows the handshake, and traffic_messages(id) lists their messages in order with direction and type."
 }
+
+// workerFindingDriveBlock (B2) keeps a worker from ending a run right after the
+// first finding candidate appears: the production pattern was "candidate seen →
+// conclusion, run ends" with turns left unspent. Confirm or record, never idle.
+const workerFindingDriveBlock = "\n\n**Finding follow-through**: when a run surfaces a plausible vulnerability (candidate) with turns remaining, do not conclude and stop — use the remaining turns to confirm it (one more independent probe: a different parameter, role, or response diff), then report it with report_finding in the same run. If it proves irreproducible, record the negative result as a fact instead of leaving it only in the transcript."
+
+const workerVerificationDiscipline = "\n\n**Verification discipline**: report_finding must cite evidence (fact id, bound traffic, or PoC output). Set poe_level honestly (1 variation, 2 structural, 3 extracted data, 4 critical impact). Impact claims (RCE, auth bypass, privilege escalation) need side-effect or data-extraction proof, or label the finding suspected/unverified. Differential claims (403→200, WAF bypass) require the same endpoint/method/identity baseline vs modified comparison — status or body length alone is not execution proof. Include root-cause keywords so fingerprint dedupe catches repeats."
 
 // artifactSpec is section [C]: the code-owned, non-editable tail appended to every
 // pentest agent's prompt — intermediate artifacts must land in the shared work
@@ -493,18 +500,17 @@ func IsRunDirName(name string) bool {
 	return true
 }
 
-// CachePrefixEnv is the opt-in environment flag enabling the worker system
-// prompt cache-prefix split (P3.5 phase C). Off by default: when unset/false,
-// worker system segments and DynamicBoundary are byte-identical to the legacy
-// layout. Planner, mainagent, chat, and goals are unaffected.
+// CachePrefixEnv opts out of the worker system prompt cache-prefix split (P3.5
+// phase C). On by default; set THREATX_CACHE_PREFIX=0 for the legacy layout.
+// Planner, mainagent, chat, and goals are unaffected.
 const CachePrefixEnv = "THREATX_CACHE_PREFIX"
 
 func cachePrefixEnabled() bool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(CachePrefixEnv))) {
-	case "1", "true", "on", "yes":
-		return true
+	case "0", "false", "off", "no":
+		return false
 	}
-	return false
+	return true
 }
 
 // workerSystemParts splits workerSystem at the first per-intent volatile
@@ -518,7 +524,7 @@ func workerSystemParts(proxyAddr, caCert, dataDir, runDir string) (staticPart, d
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
-	staticPart = body + untrustedContentTail(body) + workerTrafficBlock(caCert != "") + workerOffenseIntelRules
+	staticPart = body + untrustedContentTail(body) + workerTrafficBlock(caCert != "") + workerOffenseIntelRules + workerFindingDriveBlock + workerVerificationDiscipline
 	dynamicHead = workerArtifactSpec(runDir) + noiseProfileBlock()
 	return staticPart, dynamicHead
 }
@@ -720,26 +726,36 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// inherit a parent run's background into the action reviewer.
 	ctx = intercept.WithReviewContext(ctx, runDir, intercept.ReviewBackground{})
 	workerEnv := newDataEnvelope()
+	var intentItemForHosts intentItem
+	if intent != nil {
+		var ip map[string]any
+		_ = json.Unmarshal(intent.Payload, &ip)
+		intentItemForHosts.Summary, _ = ip["summary"].(string)
+	}
+	intentHosts := tsx.extractIntentTargetHosts(intentItemForHosts)
 	overviewData := tsx.graphOverviewDataFor(ctx, false)
 	if lean {
 		trimLeanOverview(overviewData)
 	}
 	overview := renderWorkerGraphOverview(overviewData, workerEnv)
 	overview += workerEnv.wrap("intent_references", tsx.renderIntentReferences(ctx, intent.ID))
-	if state := attackStateContext(taskID, as); state != "" {
+	if state := attackStateContextForHosts(taskID, as, intentHosts); state != "" {
 		overview += workerEnv.wrap("attack_state", state)
 	}
-	if dead := failedAnglesContext(taskID, as); dead != "" {
+	if dead := failedAnglesContextForHosts(taskID, as, intentHosts); dead != "" {
 		overview += workerEnv.wrap("dead_end_angles", dead)
 	}
-	if hosts := deadHostsContext(taskID, as); hosts != "" {
+	if hosts := deadHostsContextForHosts(taskID, as, intentHosts); hosts != "" {
 		overview += workerEnv.wrap("dead_hosts", hosts)
 	}
-	if routes := routeCatalogContext(taskID, as); routes != "" {
+	if routes := routeCatalogContextForHosts(taskID, as, intentHosts, 30); routes != "" {
 		overview += workerEnv.wrap("route_catalog", routes)
 	}
-	if checks := authMatrixContext(taskID, as); checks != "" {
+	if checks := authMatrixContextForHosts(taskID, as, intentHosts, 20); checks != "" {
 		overview += workerEnv.wrap("auth_matrix", checks)
+	}
+	if recall := tsx.relevantMemoryForWorker(ctx, intentItemForHosts.Summary, intentHosts, overviewData, workerEnv); recall != "" {
+		overview += recall
 	}
 	if hint := jepaHintBlock(ctx, taskID, as, ts, name, nodeSummary(intent)); hint != "" {
 		overview += workerEnv.wrap("jepa_advisory_hints", hint)

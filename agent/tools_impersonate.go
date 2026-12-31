@@ -21,7 +21,10 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 		obj(map[string]any{
 			"url":         str("http:// or https:// URL in task scope"),
 			"method":      str("HTTP method (default GET)"),
-			"headers":     obj(map[string]any{"header": "value"}),
+			"headers": map[string]any{
+				"description": "HTTP headers as a JSON object or a JSON-encoded object string",
+				"oneOf":       []any{map[string]any{"type": "object"}, map[string]any{"type": "string"}},
+			},
 			"cookies":     str("optional cookies: raw Cookie header string (\"cf_clearance=...; name=value\") or JSON object {name: value}"),
 			"user_agent":  str("optional User-Agent override (use the browser UA returned by challenge_solve)"),
 			"body":        str("optional request body"),

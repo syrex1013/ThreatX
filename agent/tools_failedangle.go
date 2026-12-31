@@ -58,6 +58,10 @@ func (t *ToolSet) failedAngleTool() actool.CoreTool {
 // failedAnglesContext renders a compact dead-end block for planner/worker
 // prompts. Empty when nothing was recorded.
 func failedAnglesContext(taskID int64, as *db.AssetStore) string {
+	return failedAnglesContextForHosts(taskID, as, nil)
+}
+
+func failedAnglesContextForHosts(taskID int64, as *db.AssetStore, hosts []string) string {
 	if taskID <= 0 || as == nil {
 		return ""
 	}
@@ -68,6 +72,9 @@ func failedAnglesContext(taskID int64, as *db.AssetStore) string {
 	var b strings.Builder
 	b.WriteString("### dead-end angles (already tried; do not repeat blindly)\n")
 	for _, f := range rows {
+		if f.Host != "" && !hostMatches(f.Host, hosts) {
+			continue
+		}
 		b.WriteString("- ")
 		if f.Host != "" {
 			b.WriteString(f.Host + ": ")

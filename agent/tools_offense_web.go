@@ -32,7 +32,7 @@ func (t *ToolSet) securityHeadersTool() actool.CoreTool {
 	return readTool("security_headers",
 		"Audit a captured HTTP response's headers (no request sent) for missing or weak protections: CSP, HSTS, X-Frame-Options/frame-ancestors, X-Content-Type-Options, Referrer-Policy, COOP, Permissions-Policy, and Set-Cookie flags (Secure/HttpOnly/SameSite). Reports each check's status: ok, missing, weak, or note. Use the response headers you already have from http_impersonate/httpx or similar.",
 		obj(map[string]any{
-			"headers": str("response headers as a JSON object (single values or arrays)"),
+			"headers": jsonobj("response headers as a JSON object (single values or arrays)"),
 			"url":     str("optional response URL, used for cookie context"),
 		}, "headers"),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {

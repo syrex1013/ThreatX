@@ -82,6 +82,33 @@ const (
 	workControlWaitTimeout = 30 * time.Second
 )
 
+// Deterministic blocked-intent revive cadence (A1): how often a blocked
+// worker_error intent is requeued to open, and how long an intent must have
+// sat blocked before a revive re-claims it. Each revive is counted; after
+// reviveAttemptsCap revives without a done settlement, the intent stays
+// blocked for the planner.
+const (
+	reviveBlockedEvery    = 2 * time.Minute
+	minReviveBlockedAfter = 5 * time.Minute
+	reviveAttemptsCap     = 3
+)
+
+// minRetryRunRemain is the smallest remaining wall-clock that must be left in a
+// run for a model_error retry to be worth attempting: the backoff plus enough
+// time for the fresh run to make real progress instead of dying at the hard
+// deadline and blocking the intent again. Runs without a deadline always retry.
+const minRetryRunRemain = 15 * time.Second
+
+// retryRunRemainOK reports whether the work run still has (backoff + min) left
+// before its hard deadline.
+func retryRunRemainOK(ctx context.Context, backoff time.Duration) bool {
+	dl, ok := ctx.Deadline()
+	if !ok {
+		return true
+	}
+	return time.Until(dl) > backoff+minRetryRunRemain
+}
+
 var errWorkControlConflict = errors.New("work control conflict")
 
 // retryableWorkerModelError excludes errors already handled by the task router.
@@ -969,7 +996,7 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 		t.Notify() // already running — just nudge a planning round
 		return
 	}
-	rt := e.registerTaskRoutines(ctx, t.ID, 2+workers)
+	rt := e.registerTaskRoutines(ctx, t.ID, 3+workers)
 	e.deleteMu.RUnlock()
 	if rt == nil {
 		e.started.Delete(t.ID)
@@ -985,6 +1012,7 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 	}()
 	runTaskRoutine(rt, func(loopCtx context.Context) { e.plannerLoop(loopCtx, t) })
 	runTaskRoutine(rt, func(loopCtx context.Context) { e.claimSweepLoop(loopCtx, t) })
+	runTaskRoutine(rt, func(loopCtx context.Context) { e.reviveBlockedLoop(loopCtx, t) })
 	for i := 0; i < workers; i++ {
 		name := fmt.Sprintf("work#%d", i+1)
 		runTaskRoutine(rt, func(loopCtx context.Context) { e.workerLoop(loopCtx, t, name) })
@@ -1387,6 +1415,42 @@ func startClaimHeartbeat(store *db.ExplorationStore, interval time.Duration, lab
 	return func() { close(quit); <-done }
 }
 
+// reviveBlockedLoop periodically requeues this task's blocked worker_error intents
+// back to 'open' so a worker re-claims them from the saved transcript, instead of
+// leaving them stalled until a planner round re-opens them. Each revive is backed
+// off by minReviveBlockedAfter (no churn while a run is still settling) and capped
+// at reviveAttemptsCap per intent; an exhausted cap leaves the intent for the
+// planner. llm_quota blocks are never revived: retrying quota is the planner's call.
+func (e *Engine) reviveBlockedLoop(ctx context.Context, t *Task) {
+	ticker := time.NewTicker(reviveBlockedEvery)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if e.IsPaused(t.ID) || e.IsDeleting(t.ID) || e.isSettling(t.ID) || isTerminalStatus(e.m.TaskStatus(t.ID)) {
+			continue
+		}
+		if !e.beginTaskOperation(t.ID) {
+			return
+		}
+		ids, err := t.Store.ReviveBlockedIntents(minReviveBlockedAfter, reviveAttemptsCap)
+		e.decInflight(t.ID)
+		if err != nil {
+			log.Printf("[engine] task %s blocked-intent revive failed: %v", t.ID, err)
+			continue
+		}
+		if len(ids) == 0 {
+			continue
+		}
+		log.Printf("[engine] task %s revived %d blocked worker_error intent(s) %v", t.ID, len(ids), ids)
+		t.NotifyWorkers()
+		t.Notify()
+	}
+}
+
 func (e *Engine) workerLoop(ctx context.Context, t *Task, name string) {
 	mode := e.taskExecutionMode(t)
 	idle := func(def time.Duration) time.Duration {
@@ -1496,14 +1560,19 @@ func (e *Engine) wakePlannerIfStarved(t *Task) {
 	if workers <= 0 {
 		return
 	}
-	if open, err := t.Store.CountReadyIntents(); err != nil || open > 0 {
+	open, err := t.Store.CountReadyIntents()
+	if err != nil {
 		return
 	}
 	running, err := t.Store.CountRunningIntents()
 	if err != nil {
 		return
 	}
-	if running > 0 && running < workers {
+	minOpen := 1
+	if spare := workers - running; spare > minOpen {
+		minOpen = spare
+	}
+	if open < minOpen && running > 0 && running < workers {
 		t.NotifyStarvation()
 	}
 }
@@ -1625,7 +1694,8 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	}
 	for attempt := 1; attempt <= maxRetries &&
 		retryableWorkerModelError(reason, err) &&
-		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID); attempt++ {
+		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID) &&
+		retryRunRemainOK(workCtx, retryBackoff); attempt++ {
 		log.Printf("[worker %s] task %s intent #%d finished with model_error, retrying after %v (%d/%d)",
 			name, t.ID, intent.ID, retryBackoff, attempt, maxRetries)
 		if sleepCtx(workCtx, retryBackoff) {
