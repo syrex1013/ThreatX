@@ -11,6 +11,7 @@ import (
 
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/knowledge"
 )
 
 var capabilityStrictOverride atomic.Int32 // 0=env, 1=shadow(false), 2=strict(true)
@@ -332,18 +333,27 @@ func (t *ToolSet) capabilityOverview() (held, required, closed []map[string]any)
 	return held, required, closed
 }
 
-// chainNextVerbs maps a held capability's base verb to the next capability
-// base verbs it plausibly enables. Deterministic chaining rules: the planner
-// turns held capabilities into follow-on intents instead of inventing chains
-// from prose each round.
-var chainNextVerbs = map[string][]string{
-	"read":         {"write", "execute", "access", "impersonate"},
-	"leak":         {"use", "access", "authenticate", "impersonate"},
-	"disclose":     {"use", "access", "impersonate"},
-	"extract":      {"use", "access", "execute"},
-	"capture":      {"use", "authenticate", "impersonate"},
-	"steal":        {"use", "impersonate", "access"},
-	"impersonate":  {"access", "read", "execute", "escalate"},
+// capabilityNextVerbs returns the successor capability base verbs for a held
+// capability verb. Derived from the knowledge pack's technique overlay
+// (produces -> chain_next) so there is a single source of truth; a small
+// built-in fallback covers the verbs the overlay does not name (so the chain
+// emitter still works when the pack is unavailable).
+func capabilityNextVerbs(base string) []string {
+	if pack, err := knowledge.Default(); err == nil && pack != nil {
+		if next := pack.NextVerbs(base); len(next) > 0 {
+			return next
+		}
+	}
+	return capabilityChainFallback[base]
+}
+
+// capabilityChainFallback is the minimal successor map used only when the
+// knowledge pack yields nothing for a verb.
+var capabilityChainFallback = map[string][]string{
+	"read":         {"write", "execute", "access"},
+	"leak":         {"access", "authenticate"},
+	"extract":      {"access", "execute"},
+	"impersonate":  {"access", "execute", "escalate"},
 	"authenticate": {"access", "read", "execute"},
 	"access":       {"read", "write", "execute", "escalate"},
 	"upload":       {"execute", "write"},
@@ -352,13 +362,6 @@ var chainNextVerbs = map[string][]string{
 	"escalate":     {"control", "administer", "execute"},
 	"execute":      {"read", "extract", "escalate", "pivot"},
 	"pivot":        {"access", "read", "execute"},
-	"lateral":      {"access", "read"},
-	"forge":        {"impersonate", "access"},
-	"spoof":        {"impersonate", "access"},
-	"mint":         {"impersonate", "execute"},
-	"sign":         {"impersonate", "execute"},
-	"decrypt":      {"read", "use"},
-	"control":      {"administer", "execute", "read"},
 }
 
 // chainReviewMarker prefixes auto-created chain-review intent summaries. The
@@ -402,7 +405,7 @@ func (t *ToolSet) emitChainIntents(limit int) int {
 		if !ok {
 			continue
 		}
-		for _, next := range chainNextVerbs[base] {
+		for _, next := range capabilityNextVerbs(base) {
 			if requiredBases[next] || next == base {
 				continue
 			}

@@ -3979,6 +3979,9 @@ func (s *Server) settingsPayload() map[string]any {
 		"notify_assets_max_shown":  limits.AssetsShown,
 		// Effective target noise profile (off by default): the stored setting, else THREATX_NOISE_PROFILE.
 		"noise_profile": egress.CurrentProfile().Name,
+		// Scheduled retest sweep: hours since the last completed retest before a
+		// verified finding is retested again (0 = sweep disabled, default 168).
+		"finding_retest_interval_hours": int(s.retestInterval() / time.Hour),
 	}
 }
 
@@ -4059,6 +4062,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		NoaCompaction *bool `json:"noa_compaction"`
 		// Vulnerability IM push global settings. The delivery engine re-reads all three every round, so changes
 		// take effect immediately with no agent rebuild or restart.
+		RetestIntervalHours *float64 `json:"finding_retest_interval_hours"` // 0 disables the scheduled retest sweep
 		NotifyEnabled    *bool   `json:"notify_enabled"`
 		NotifyBaseURL    *string `json:"notify_public_base_url"`
 		NotifyDigestMins *int    `json:"notify_digest_interval_min"`
@@ -4153,6 +4157,16 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// Push global settings: the delivery engine re-reads them every round, so they take effect immediately without a restart.
+	if req.RetestIntervalHours != nil {
+		if *req.RetestIntervalHours < 0 || *req.RetestIntervalHours > 24*365 {
+			writeErr(w, 400, "retest interval must be between 0 and 8760 hours (0 = off)")
+			return
+		}
+		if err := s.m.pg.SetSetting(settingRetestIntervalHours, strconv.FormatFloat(*req.RetestIntervalHours, 'f', -1, 64)); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
 	if req.NotifyEnabled != nil {
 		if err := s.m.pg.SetBool(settingNotifyEnabled, *req.NotifyEnabled); err != nil {
 			writeErr(w, 500, err.Error())

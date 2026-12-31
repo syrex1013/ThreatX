@@ -47,8 +47,9 @@ func (t *ToolSet) memorySearchTool() actool.CoreTool {
 				return actool.Errorf("query is required"), nil
 			}
 			mem := memory.New(t.ts.DB()).Scope(t.ts.ID())
+			companies, _ := t.ts.DB().TaskCompaniesForExploration(ctx, t.ts.ID())
 			hits, err := mem.Recall(ctx, memory.RecallQuery{
-				Text: a.Query, Limit: a.Limit, Kinds: a.Kinds, MemoryOnly: a.MemoryOnly,
+				Text: a.Query, Limit: a.Limit, Kinds: a.Kinds, MemoryOnly: a.MemoryOnly, CompanyIDs: companies,
 			})
 			if err != nil {
 				return actool.Errorf(err.Error()), nil

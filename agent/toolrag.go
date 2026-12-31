@@ -17,12 +17,15 @@ import (
 // Tool RAG: a lexical PROJECTION of an agent's already-bound tool list. It runs in
 // AugmentTools after ToolResolve (binding + enabled filters), so it only ever
 // removes tools from that list: it cannot add an unbound or disabled tool, never
-// rewrites a description or schema, and never reads the database. Off by default.
+// rewrites a description or schema, and never reads the database. On by default:
+// the worker catalog exceeds 90 tools and projecting to the top matches per
+// intent cuts prompt noise and wrong-tool picks. THREATX_TOOL_RAG=0/off/false
+// restores the whole catalog.
 
 const (
-	toolRAGEnv        = "THREATX_TOOL_RAG"      // "1"/"true"/"on"/"yes" enables; anything else (incl. unset) = off
+	toolRAGEnv        = "THREATX_TOOL_RAG"      // "0"/"false"/"off"/"no" disables; anything else (incl. unset) = on
 	toolRAGTopKEnv    = "THREATX_TOOL_RAG_TOPK" // non-core tools kept; default toolRAGDefaultK
-	toolRAGDefaultK   = 12
+	toolRAGDefaultK   = 14
 	toolRAGMinCatalog = 20 // smaller catalogs are passed through whole
 )
 
@@ -169,11 +172,10 @@ func toolRAGKeep(deferred []string) map[string]bool {
 	return keep
 }
 
-// applyToolRAG is the AugmentTools hook. Off unless THREATX_TOOL_RAG is enabled.
+// applyToolRAG is the AugmentTools hook. On by default; THREATX_TOOL_RAG=0 disables.
 func applyToolRAG(ctx context.Context, agentKey string, tools []actool.CoreTool, deferred []string, score ToolScorer) []actool.CoreTool {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(toolRAGEnv))) {
-	case "1", "true", "on", "yes":
-	default:
+	case "0", "false", "off", "no":
 		return tools
 	}
 	k, kerr := strconv.Atoi(strings.TrimSpace(os.Getenv(toolRAGTopKEnv)))

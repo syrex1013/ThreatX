@@ -15,7 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import type { SliverBeacon, SliverJob, SliverSession, SliverStatus } from "@/lib/types";
+import type { C2Build, C2SmokeStep, SliverBeacon, SliverJob, SliverSession, SliverStatus } from "@/lib/types";
 
 function fmtTime(unix: number | undefined): string {
   if (!unix) return "—";
@@ -50,6 +50,22 @@ function C2Workbench() {
   const [args, setArgs] = React.useState("");
   const [output, setOutput] = React.useState("");
   const [running, setRunning] = React.useState(false);
+  const [smoking, setSmoking] = React.useState(false);
+  const [smokeSteps, setSmokeSteps] = React.useState<C2SmokeStep[]>([]);
+
+  const smoke = async () => {
+    setSmoking(true);
+    try {
+      const r = await api.c2Smoke();
+      setSmokeSteps(r.steps ?? []);
+      if (r.ok) toast.success(t("Smoke test passed"));
+      else toast.error(r.error ?? t("Smoke test failed"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSmoking(false);
+    }
+  };
 
   const loadStatus = React.useCallback(() => {
     api
@@ -145,11 +161,26 @@ function C2Workbench() {
               : (status?.error ?? t("Sliver operator config not found"))}
           </CardDescription>
         </CardHeader>
-        <CardContent className="flex items-center gap-2 pt-0">
-          <Button type="button" variant="outline" size="sm" onClick={reload} disabled={loading}>
-            <RefreshCwIcon className={"size-3.5 " + (loading ? "animate-spin" : "")} />
-            {t("Refresh")}
-          </Button>
+        <CardContent className="flex flex-col gap-2 pt-0">
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" onClick={reload} disabled={loading}>
+              <RefreshCwIcon className={"size-3.5 " + (loading ? "animate-spin" : "")} />
+              {t("Refresh")}
+            </Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => void smoke()} disabled={smoking}>
+              {smoking ? t("Running smoke test…") : t("Run smoke test")}
+            </Button>
+          </div>
+          {smokeSteps.length > 0 ? (
+            <ul className="text-muted-foreground space-y-0.5 text-xs">
+              {smokeSteps.map((st) => (
+                <li key={st.name} className="font-mono">
+                  {st.ok ? "✓" : "✗"} {st.name}
+                  {st.detail ? ` · ${st.detail}` : ""}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </CardContent>
       </Card>
 
@@ -312,6 +343,7 @@ function BuildImplantCard() {
   };
 
   return (
+    <div className="space-y-4">
     <Card size="sm">
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-sm">
@@ -393,6 +425,81 @@ function BuildImplantCard() {
           </Button>
           {result ? <span className="text-muted-foreground font-mono text-xs">{result}</span> : null}
         </div>
+      </CardContent>
+    </Card>
+    <BuildsCard refreshKey={result} />
+    </div>
+  );
+}
+
+function BuildsCard({ refreshKey }: { refreshKey: string }) {
+  const [builds, setBuilds] = React.useState<C2Build[]>([]);
+  const [retention, setRetention] = React.useState(0);
+  const [loading, setLoading] = React.useState(false);
+
+  const load = React.useCallback(() => {
+    setLoading(true);
+    api
+      .c2Builds()
+      .then((r) => {
+        setBuilds(r.builds ?? []);
+        setRetention(r.retention ?? 0);
+      })
+      .catch((e: unknown) => toast.error(e instanceof Error ? e.message : String(e)))
+      .finally(() => setLoading(false));
+  }, []);
+
+  React.useEffect(() => {
+    load();
+  }, [load, refreshKey]);
+
+  return (
+    <Card size="sm">
+      <CardHeader>
+        <CardTitle className="flex items-center justify-between gap-2 text-sm">
+          <span>{t("Built artifacts")}</span>
+          <Button type="button" variant="outline" size="sm" onClick={load} disabled={loading}>
+            <RefreshCwIcon className={"size-3.5 " + (loading ? "animate-spin" : "")} />
+            {t("Refresh")}
+          </Button>
+        </CardTitle>
+        <CardDescription className="text-xs">
+          {retention > 0
+            ? t("The newest {n} artifacts are kept on disk; older builds are pruned automatically.", { n: retention })
+            : t("Artifacts saved on the server under the platform data directory.")}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="pt-0">
+        {builds.length === 0 ? (
+          <p className="text-muted-foreground text-xs">{t("No artifacts yet.")}</p>
+        ) : (
+          <div className="overflow-x-auto rounded-md border">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>{t("Name")}</TableHead>
+                  <TableHead>{t("Size")}</TableHead>
+                  <TableHead>{t("Built")}</TableHead>
+                  <TableHead className="text-right">{t("Download")}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {builds.map((b) => (
+                  <TableRow key={b.name}>
+                    <TableCell className="font-mono text-xs">{b.name}</TableCell>
+                    <TableCell className="font-mono text-xs">{b.size.toLocaleString()}</TableCell>
+                    <TableCell className="font-mono text-xs">{new Date(b.modified).toLocaleString()}</TableCell>
+                    <TableCell className="text-right">
+                      <a className="text-primary text-xs underline" href={api.c2BuildDownloadURL(b.name)} download={b.name}>
+                        {t("Download")}
+                      </a>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+        )}
       </CardContent>
     </Card>
   );

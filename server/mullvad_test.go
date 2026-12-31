@@ -1,9 +1,12 @@
 package server
 
 import (
+	"context"
+	"net"
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 const sampleWireproxyConf = `[Interface]
@@ -121,5 +124,67 @@ func TestWriteMullvadConfigPreservesMode(t *testing.T) {
 	raw, _ = os.ReadFile(path)
 	if !strings.Contains(string(raw), "NEWKEY=") {
 		t.Fatalf("second write lost content")
+	}
+}
+
+func TestProbeRelayLatencyOnLocalListener(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("cannot bind local listener: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	_, port, _ := net.SplitHostPort(ln.Addr().String())
+	ms, ok := probeRelayLatencyOn(context.Background(), "127.0.0.1", port)
+	if !ok {
+		t.Fatal("open local port must be reachable")
+	}
+	if ms < 0 || ms > 2*mullvadLatencyProbe.Milliseconds() {
+		t.Fatalf("unexpected latency %d ms", ms)
+	}
+}
+
+func TestFastestMullvadRelaysFiltersAndSorts(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("cannot bind local listener: %v", err)
+	}
+	defer ln.Close()
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			c.Close()
+		}
+	}()
+	// Seed the latency cache directly: 127.0.0.1 is reachable, the unroutable
+	// address is not.
+	mullvadMu.Lock()
+	mullvadLatency = map[string]latencySample{
+		"127.0.0.1": {ms: 12, at: time.Now(), ok: true},
+		"127.0.0.2": {ms: 3, at: time.Now(), ok: true},
+	}
+	mullvadMu.Unlock()
+	relays := []mullvadRelay{
+		{Hostname: "se-a", CountryCd: "SE", IPv4: "127.0.0.1", Endpoint: "127.0.0.1:51820"},
+		{Hostname: "se-b", CountryCd: "SE", IPv4: "127.0.0.2", Endpoint: "127.0.0.2:51820"},
+		{Hostname: "us-a", CountryCd: "US", IPv4: "127.0.0.3", Endpoint: "127.0.0.3:51820"},
+	}
+	out := fastestMullvadRelays(context.Background(), relays, "se", 5)
+	if len(out) != 2 {
+		t.Fatalf("got %d results, want 2: %+v", len(out), out)
+	}
+	if out[0].Hostname != "se-b" || out[1].Hostname != "se-a" {
+		t.Fatalf("order = %v, want se-b then se-a", out)
 	}
 }

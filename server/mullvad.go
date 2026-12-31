@@ -2,6 +2,10 @@ package server
 
 import (
 	"context"
+	"net"
+	"sort"
+	"strconv"
+	"syscall"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -26,6 +30,8 @@ const (
 
 	settingMullvadServer     = "mullvad_server"
 	settingMullvadPrevGlobal = "mullvad_prev_global_proxy"
+	settingMullvadLastUsed   = "mullvad_last_used"
+	settingMullvadLastUsedAt = "mullvad_last_used_at"
 
 	mullvadServerCacheTTL = 10 * time.Minute
 	mullvadProbeCacheTTL  = 20 * time.Second
@@ -98,8 +104,22 @@ type mullvadStatus struct {
 	Server        *mullvadRelay      `json:"server,omitempty"`
 	Endpoint      string             `json:"endpoint,omitempty"`
 	InterfaceAddr string             `json:"interface_address,omitempty"`
+	LastUsedHost  string             `json:"last_used_host,omitempty"`
+	LastUsedAt    string             `json:"last_used_at,omitempty"`
 	Live          mullvadProbeResult `json:"live"`
 	Error         string             `json:"error,omitempty"`
+}
+
+// mullvadFastestResult is one candidate from the latency probe.
+type mullvadFastestResult struct {
+	Hostname  string `json:"hostname"`
+	Country   string `json:"country"`
+	CountryCd string `json:"country_code"`
+	City      string `json:"city"`
+	LatencyMS int64  `json:"latency_ms"`
+	Owned     bool   `json:"owned"`
+	IPv4      string `json:"ipv4"`
+	Endpoint  string `json:"endpoint"`
 }
 
 var (
@@ -109,7 +129,114 @@ var (
 	mullvadCacheErr   string
 	mullvadProbeCache mullvadProbeResult
 	mullvadProbeAt    time.Time
+	mullvadLatency    = map[string]latencySample{}
 )
+
+type latencySample struct {
+	ms   int64
+	at   time.Time
+	ok   bool
+}
+
+const (
+	mullvadLatencyTTL   = 10 * time.Minute
+	mullvadLatencyProbe = 1500 * time.Millisecond
+	mullvadLatencyMax   = 24
+)
+
+// probeRelayLatency measures round-trip reachability to a relay with a TCP
+// connect. An immediate RST (connection refused) is still a valid RTT sample:
+// the relay host answered, which is all this ordering needs. Only a timeout
+// means unreachable.
+func probeRelayLatency(ctx context.Context, host string) (int64, bool) {
+	return probeRelayLatencyOn(ctx, host, "443")
+}
+
+func probeRelayLatencyOn(ctx context.Context, host, port string) (int64, bool) {
+	if strings.TrimSpace(host) == "" {
+		return 0, false
+	}
+	start := time.Now()
+	d := net.Dialer{Timeout: mullvadLatencyProbe}
+	conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, port))
+	ms := time.Since(start).Milliseconds()
+	if conn != nil {
+		conn.Close()
+		return ms, true
+	}
+	if err != nil && (errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET)) {
+		return ms, true
+	}
+	return ms, false
+}
+
+// cachedRelayLatency returns a recent sample or measures one.
+func cachedRelayLatency(ctx context.Context, ipv4 string) (int64, bool) {
+	mullvadMu.Lock()
+	s, ok := mullvadLatency[ipv4]
+	mullvadMu.Unlock()
+	if ok && time.Since(s.at) < mullvadLatencyTTL {
+		return s.ms, s.ok
+	}
+	ms, up := probeRelayLatency(ctx, ipv4)
+	mullvadMu.Lock()
+	mullvadLatency[ipv4] = latencySample{ms: ms, at: time.Now(), ok: up}
+	mullvadMu.Unlock()
+	return ms, up
+}
+
+// fastestMullvadRelays measures a bounded candidate set in parallel and
+// returns the reachable relays sorted by latency (fastest first). countryCd,
+// when set, filters candidates by two-letter country code.
+func fastestMullvadRelays(ctx context.Context, relays []mullvadRelay, countryCd string, limit int) []mullvadFastestResult {
+	if limit <= 0 || limit > mullvadLatencyMax {
+		limit = mullvadLatencyMax
+	}
+	want := strings.ToUpper(strings.TrimSpace(countryCd))
+	cands := make([]mullvadRelay, 0, limit)
+	// Prefer owned, higher port-speed relays first so the candidate cap is
+	// spent on the relays that are actually good choices.
+	sorted := make([]mullvadRelay, 0, len(relays))
+	for _, r := range relays {
+		if want != "" && !strings.EqualFold(r.CountryCd, want) {
+			continue
+		}
+		if r.IPv4 == "" {
+			continue
+		}
+		sorted = append(sorted, r)
+	}
+	sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Owned && !sorted[j].Owned })
+	if len(sorted) > limit {
+		sorted = sorted[:limit]
+	}
+	cands = sorted
+	results := make([]mullvadFastestResult, len(cands))
+	var wg sync.WaitGroup
+	for i, r := range cands {
+		wg.Add(1)
+		go func(i int, r mullvadRelay) {
+			defer wg.Done()
+			ms, up := cachedRelayLatency(ctx, r.IPv4)
+			if !up {
+				return
+			}
+			results[i] = mullvadFastestResult{
+				Hostname: r.Hostname, Country: r.Country, CountryCd: r.CountryCd, City: r.City,
+				LatencyMS: ms, Owned: r.Owned, IPv4: r.IPv4, Endpoint: r.Endpoint,
+			}
+		}(i, r)
+	}
+	wg.Wait()
+	out := make([]mullvadFastestResult, 0, len(results))
+	for _, r := range results {
+		if r.Hostname != "" {
+			out = append(out, r)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].LatencyMS < out[j].LatencyMS })
+	return out
+}
 
 // fetchMullvadRelays downloads and filters the Mullvad relay list (wireguard,
 // active). Served from a 10-minute cache; one failed refresh does not drop the
@@ -438,6 +565,10 @@ func (s *Server) mullvadStatusFor(ctx context.Context) mullvadStatus {
 	}
 	if s.m != nil {
 		st.GlobalEnabled = strings.EqualFold(strings.TrimSpace(s.m.GlobalProxy()), strings.TrimSpace(st.ProxyURL))
+		if s.m.pg != nil {
+			st.LastUsedHost, _, _ = s.m.pg.GetSetting(settingMullvadLastUsed)
+			st.LastUsedAt, _, _ = s.m.pg.GetSetting(settingMullvadLastUsedAt)
+		}
 	}
 	raw, err := os.ReadFile(st.ConfigPath)
 	if err != nil {
@@ -458,6 +589,10 @@ func (s *Server) mullvadStatusFor(ctx context.Context) mullvadStatus {
 
 func (s *Server) mullvadServers(w http.ResponseWriter, r *http.Request) {
 	relays, errMsg := fetchMullvadRelays(r.Context())
+	lastUsed := ""
+	if s.m != nil && s.m.pg != nil {
+		lastUsed, _, _ = s.m.pg.GetSetting(settingMullvadLastUsed)
+	}
 	type item struct {
 		Hostname  string `json:"hostname"`
 		Country   string `json:"country"`
@@ -467,16 +602,35 @@ func (s *Server) mullvadServers(w http.ResponseWriter, r *http.Request) {
 		Owned     bool   `json:"owned"`
 		IPv4      string `json:"ipv4"`
 		Endpoint  string `json:"endpoint"`
+		LastUsed  bool   `json:"last_used"`
 	}
 	items := make([]item, 0, len(relays))
 	for _, r := range relays {
-		items = append(items, item{r.Hostname, r.Country, r.CountryCd, r.City, r.CityCd, r.Owned, r.IPv4, r.Endpoint})
+		items = append(items, item{r.Hostname, r.Country, r.CountryCd, r.City, r.CityCd, r.Owned, r.IPv4, r.Endpoint, lastUsed != "" && r.Hostname == lastUsed})
 	}
 	writeJSON(w, 200, map[string]any{
 		"servers":    items,
 		"count":      len(items),
 		"error":      errMsg,
 		"fetched_at": time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+// mullvadFastest measures a bounded candidate set and returns them sorted by
+// latency. Optional query params: country=SE, limit=10.
+func (s *Server) mullvadFastest(w http.ResponseWriter, r *http.Request) {
+	relays, errMsg := fetchMullvadRelays(r.Context())
+	limit := mullvadLatencyMax
+	if v := strings.TrimSpace(r.URL.Query().Get("limit")); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	out := fastestMullvadRelays(r.Context(), relays, r.URL.Query().Get("country"), limit)
+	writeJSON(w, 200, map[string]any{
+		"servers": out,
+		"count":   len(out),
+		"error":   errMsg,
 	})
 }
 
@@ -533,6 +687,8 @@ func (s *Server) mullvadSetServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if s.m != nil && s.m.pg != nil {
 		_ = s.m.pg.SetSetting(settingMullvadServer, chosen.Hostname)
+		_ = s.m.pg.SetSetting(settingMullvadLastUsed, chosen.Hostname)
+		_ = s.m.pg.SetSetting(settingMullvadLastUsedAt, time.Now().UTC().Format(time.RFC3339))
 	}
 	// A server change invalidates the cached probe.
 	mullvadMu.Lock()
@@ -582,6 +738,7 @@ func (s *Server) mullvadSetEnabled(w http.ResponseWriter, r *http.Request) {
 func (s *Server) registerMullvadRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/mullvad/servers", s.mullvadServers)
 	mux.HandleFunc("GET /api/mullvad/status", s.mullvadStatus)
+	mux.HandleFunc("GET /api/mullvad/fastest", s.mullvadFastest)
 	mux.HandleFunc("PUT /api/mullvad/server", s.mullvadSetServer)
 	mux.HandleFunc("PUT /api/mullvad/enabled", s.mullvadSetEnabled)
 }

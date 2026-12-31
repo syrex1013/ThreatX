@@ -77,3 +77,67 @@ func TestSynthesizeEmpty(t *testing.T) {
 		t.Fatalf("expected no chains, got %+v", got)
 	}
 }
+
+// A probe whose oracle matches on a benign control request is an app error page,
+// not the class: the fp-guard differential must reject it.
+func TestVerifyProbeRejectsControlMatch(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Every request (benign or mutated) gets the same "SQL syntax" page.
+		_, _ = io.WriteString(w, "You have an error in your SQL syntax near ...")
+	}))
+	defer srv.Close()
+	p := &Probe{
+		Method: "GET", URL: srv.URL + "/search?q=1%27",
+		ExpectStatus: []int{200},
+		BodyRegex:    `(?i)sql syntax`,
+		Baseline:     &Probe{Method: "GET", URL: srv.URL + "/search?q=1"},
+	}
+	ok, ev := verifyProbe(context.Background(), srv.Client(), p)
+	if ok {
+		t.Fatalf("control-matched oracle accepted: %s", ev)
+	}
+	if !strings.Contains(ev, "fp-guard") {
+		t.Errorf("evidence lacks fp-guard note: %s", ev)
+	}
+}
+
+// A probe that fails the primary payload but matches a payload variant must
+// verify via the curated menu retry.
+func TestVerifyProbeRetriesPayloadVariant(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.RawQuery
+		if strings.Contains(q, "OR") || strings.Contains(q, "%27") || strings.Contains(q, "'") {
+			_, _ = io.WriteString(w, "sql syntax error")
+			return
+		}
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer srv.Close()
+	p := &Probe{
+		Method: "GET", URL: srv.URL + "/search?q=nothing",
+		ExpectStatus: []int{200, 500},
+		BodyRegex:    `(?i)sql syntax`,
+		Payloads:     []string{"1' OR '1'='1"},
+		Baseline:     &Probe{Method: "GET", URL: srv.URL + "/search?q=1"},
+	}
+	ok, ev := verifyProbe(context.Background(), srv.Client(), p)
+	if !ok {
+		t.Fatalf("payload variant did not verify: %s", ev)
+	}
+}
+
+func TestProbeForUsesKnowledgeMenuAndGuards(t *testing.T) {
+	p := probeFor("sqli", "https://example.test/search?q=test", "GET")
+	if p == nil {
+		t.Fatal("no probe generated")
+	}
+	if len(p.Payloads) == 0 {
+		t.Errorf("expected curated payload menu variants, got none")
+	}
+	if len(p.FpGuards) == 0 {
+		t.Errorf("expected class fp guards attached from the knowledge pack")
+	}
+	if p.Baseline == nil || p.Baseline.URL == p.URL {
+		t.Errorf("expected a distinct baseline control URL: %+v", p.Baseline)
+	}
+}

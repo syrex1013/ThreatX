@@ -243,3 +243,50 @@ func TestTechniquesOverlayVocabulary(t *testing.T) {
 		}
 	}
 }
+
+func TestNextVerbsFromOverlay(t *testing.T) {
+	p, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for base, want := range map[string]string{
+		"read": "write", "access": "read", "execute": "extract",
+		"impersonate": "escalate", "upload": "execute", "sqli": "",
+	} {
+		got := p.NextVerbs(base)
+		found := false
+		for _, v := range got {
+			if v == base {
+				t.Errorf("NextVerbs(%s) includes itself: %v", base, got)
+			}
+			if v == want {
+				found = true
+			}
+		}
+		if want != "" && !found {
+			t.Errorf("NextVerbs(%s) missing %s: %v", base, want, got)
+		}
+		if want == "" && len(got) != 0 {
+			t.Errorf("NextVerbs(%s) expected empty, got %v", base, got)
+		}
+	}
+}
+
+func TestPayloadMenuCurated(t *testing.T) {
+	p, err := Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, kind := range []string{"sqli", "xss", "ssrf", "ssti", "xxe"} {
+		menu := p.PayloadMenu(kind)
+		if len(menu) == 0 {
+			t.Errorf("PayloadMenu(%s) empty", kind)
+		}
+	}
+	if got := p.PayloadMenu("no-such-kind"); len(got) != 0 {
+		t.Errorf("unknown kind returned %v", got)
+	}
+	if kinds := p.PayloadKinds(); len(kinds) < 8 {
+		t.Errorf("PayloadKinds = %v", kinds)
+	}
+}

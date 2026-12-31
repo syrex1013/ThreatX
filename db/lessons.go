@@ -95,6 +95,32 @@ ORDER BY id`, taskID)
 	return out, rows.Err()
 }
 
+// TaskCompaniesForExploration maps a task's exploration onto its company ids
+// (0..N; empty when the task has no company scope). Used by cross-task recall
+// to include company-scoped memories for this task's company.
+func (d *DB) TaskCompaniesForExploration(ctx context.Context, expID int64) ([]int64, error) {
+	rows, err := d.QueryContext(ctx, `
+SELECT DISTINCT ts.company_id
+FROM task_scope ts
+JOIN tasks t ON t.id = ts.task_id
+WHERE t.exploration_id = $1 AND ts.kind='company' AND ts.company_id IS NOT NULL
+  AND ts.approved_by_operator = true AND t.deleted_at IS NULL
+ORDER BY ts.company_id`, expID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out = append(out, id)
+	}
+	return out, rows.Err()
+}
+
 func taskLessonScopeQ(ctx context.Context, q sqlExecQuerier, taskID int64) (categoryID int64, companyIDs []int64, err error) {
 	var cat sql.NullInt64
 	err = q.QueryRowContext(ctx,

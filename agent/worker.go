@@ -646,6 +646,28 @@ func (w *Worker) Execute(ctx context.Context, name string, taskID int64, as *db.
 // human-authored message. The HTTP handler does not edit the transcript;
 // agentcore records the message as a normal user turn when this Worker starts.
 // This keeps Worker continuation identical to the regular agent chat flow.
+// workerToolQuery builds the Tool RAG query for a worker run: the intent's own
+// summary, the anchor hosts/paths it names (so host- and path-specific tools
+// like browser/nuclei/ffuf surface), and the task's vulnclass goals (so e.g. an
+// xss goal ranks xss tools even when the intent text is terse). Recent tool
+// errors are not included: the RAG query only ranks, it must not amplify a
+// failure loop.
+func workerToolQuery(intent *db.Node, ts *db.ExplorationStore) string {
+	parts := []string{nodeSummary(intent)}
+	if intent != nil {
+		var p map[string]any
+		if json.Unmarshal(intent.Payload, &p) == nil {
+			for _, k := range []string{"target", "url", "host", "path", "vulnclass", "technique"} {
+				if v, ok := p[k].(string); ok && v != "" {
+					parts = append(parts, v)
+				}
+			}
+		}
+	}
+	parts = append(parts, goalVulnclasses(ts)...)
+	return strings.Join(parts, " ")
+}
+
 func (w *Worker) ExecuteWithMessage(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, string, string, error) {
 	return w.execute(ctx, name, taskID, as, ts, intent, hooks, emit, enr, notifyFinding, strings.TrimSpace(requestID), strings.TrimSpace(message))
 }
@@ -696,7 +718,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 			return RecordGateConstantFact(ts, intent.ID, gRec)
 		},
 	})
-	tools, def, cleanup := AugmentTools(WithToolQuery(ctx, nodeSummary(intent)), "worker", base)
+	tools, def, cleanup := AugmentTools(WithToolQuery(ctx, workerToolQuery(intent, ts)), "worker", base)
 	defer cleanup()
 	if lean {
 		// Whitelist applies after augmentation too: skills/MCP tools not named in

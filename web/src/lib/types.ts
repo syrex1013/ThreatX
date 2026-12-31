@@ -2101,6 +2101,18 @@ export interface MullvadRelay {
   owned: boolean;
   ipv4: string;
   endpoint: string;
+  last_used?: boolean;
+}
+
+export interface MullvadFastest {
+  hostname: string;
+  country: string;
+  country_code: string;
+  city: string;
+  latency_ms: number;
+  owned: boolean;
+  ipv4: string;
+  endpoint: string;
 }
 
 export interface MullvadProbe {
@@ -2123,8 +2135,22 @@ export interface MullvadStatus {
   server?: MullvadRelay | null;
   endpoint?: string;
   interface_address?: string;
+  last_used_host?: string;
+  last_used_at?: string;
   live: MullvadProbe;
   error?: string;
+}
+
+export interface C2Build {
+  name: string;
+  size: number;
+  modified: string;
+}
+
+export interface C2SmokeStep {
+  name: string;
+  ok: boolean;
+  detail?: string;
 }
 
 // ---- C2 / Sliver ----

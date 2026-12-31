@@ -13,7 +13,7 @@ import (
 	"sync"
 )
 
-//go:embed data/attack.json data/wstg.json data/cwe.json data/techniques.json
+//go:embed data/attack.json data/wstg.json data/cwe.json data/techniques.json data/payloads.json
 var dataFS embed.FS
 
 // Entry is one taxonomy record. Descriptions are capped by the build script;
@@ -417,4 +417,96 @@ func techniqueTokens(query string, extra []string) map[string]bool {
 		add(e)
 	}
 	return tokens
+}
+
+// NextVerbs returns the successor capability base verbs a held capability base
+// verb enables, derived from the technique overlay's produces -> chain_next
+// pairs (one source of truth; the old hardcoded Go map duplicated this and
+// drifted). The result is deduplicated, deterministic, and excludes the input
+// verb itself.
+func (p *Pack) NextVerbs(base string) []string {
+	if p == nil {
+		return nil
+	}
+	base = strings.ToLower(strings.TrimSpace(base))
+	if base == "" {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	// Iterate sources/entries in a stable order so the output is deterministic.
+	for _, name := range p.names {
+		s, ok := p.sources[name]
+		if !ok {
+			continue
+		}
+		for i := range s.entries {
+			e := &s.entries[i]
+			has := false
+			for _, pr := range e.Produces {
+				if verbBase(pr) == base {
+					has = true
+					break
+				}
+			}
+			if !has {
+				continue
+			}
+			for _, cn := range e.ChainNext {
+				v := verbBase(cn)
+				if v == "" || v == base || seen[v] {
+					continue
+				}
+				seen[v] = true
+				out = append(out, v)
+			}
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+func verbBase(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if i := strings.IndexByte(v, '_'); i > 0 {
+		return v[:i]
+	}
+	return v
+}
+
+// PayloadMenu returns the curated payload variants for a probe kind (sqli, xss,
+// ssrf, idor, auth, open_redirect, ssti, cmdi, lfi, xxe). Unknown kinds return
+// nil so callers can keep their own fallback.
+func (p *Pack) PayloadMenu(kind string) []string {
+	kind = strings.ToLower(strings.TrimSpace(kind))
+	if kind == "" {
+		return nil
+	}
+	raw, err := dataFS.ReadFile("data/payloads.json")
+	if err != nil {
+		return nil
+	}
+	var m map[string][]string
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	return append([]string(nil), m[kind]...)
+}
+
+// PayloadKinds lists the kinds that have a curated payload menu.
+func (p *Pack) PayloadKinds() []string {
+	raw, err := dataFS.ReadFile("data/payloads.json")
+	if err != nil {
+		return nil
+	}
+	var m map[string][]string
+	if json.Unmarshal(raw, &m) != nil {
+		return nil
+	}
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
 }

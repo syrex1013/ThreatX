@@ -131,7 +131,20 @@ func (s *Server) listFindingRetests(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	writeJSON(w, 200, map[string]any{"retests": items})
+	// items are newest-first; attach the verdict diff against the previous retest.
+	type retestWithDiff struct {
+		*db.FindingRetest
+		Diff string `json:"diff,omitempty"`
+	}
+	out := make([]retestWithDiff, 0, len(items))
+	for i, it := range items {
+		var prev *db.FindingRetest
+		if i+1 < len(items) {
+			prev = items[i+1]
+		}
+		out = append(out, retestWithDiff{FindingRetest: it, Diff: db.RetestDiff(prev, it)})
+	}
+	writeJSON(w, 200, map[string]any{"retests": out})
 }
 
 func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
@@ -224,33 +237,40 @@ func (s *Server) autoRetestRecordedFinding(findingID int64, severity string) {
 	if sev != db.SeverityCritical && sev != db.SeverityHigh {
 		return
 	}
+	s.queueFindingRetest(findingID, "auto-retest: queued at record time for "+sev+" finding")
+}
+
+// queueFindingRetest enqueues (and starts) one retest conversation for a finding
+// when the retester agent and its tools are available and no retest is active.
+// Shared by auto-retest at record time, the manual API and the scheduled sweep.
+func (s *Server) queueFindingRetest(findingID int64, notes string) bool {
 	pg := s.m.PG()
 	if pg == nil {
-		return
+		return false
 	}
 	a, err := pg.GetAgentByKey(db.FindingRetestAgentKey)
 	if err != nil || a == nil || !a.Enabled {
-		log.Printf("[retest] auto-retest skipped for finding %d: retest agent unavailable (%v)", findingID, err)
-		return
+		log.Printf("[retest] retest skipped for finding %d: retest agent unavailable (%v)", findingID, err)
+		return false
 	}
 	for _, key := range []string{"get_finding_retest_context", "record_finding_retest_result"} {
 		t, err := pg.GetTool(key)
 		if err != nil || t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
-			log.Printf("[retest] auto-retest skipped for finding %d: tool %s not bound (%v)", findingID, key, err)
-			return
+			log.Printf("[retest] retest skipped for finding %d: tool %s not bound (%v)", findingID, key, err)
+			return false
 		}
 	}
 	if s.resolveChatAgent(&db.Conversation{AgentKey: a.Key}) == nil {
-		log.Printf("[retest] auto-retest skipped for finding %d: chat agent unavailable", findingID)
-		return
+		log.Printf("[retest] retest skipped for finding %d: chat agent unavailable", findingID)
+		return false
 	}
 	if s.ctx.Err() != nil {
-		return
+		return false
 	}
-	retest, conv, created, err := pg.CreateFindingRetest(s.ctx, findingID, "auto-retest: queued at record time for "+sev+" finding")
+	retest, conv, created, err := pg.CreateFindingRetest(s.ctx, findingID, notes)
 	if err != nil {
-		log.Printf("[retest] auto-retest queue failed for finding %d: %v", findingID, err)
-		return
+		log.Printf("[retest] retest queue failed for finding %d: %v", findingID, err)
+		return false
 	}
 	if created && conv != nil {
 		busyKey := s.convBusyKey(conv.ID)
@@ -258,6 +278,50 @@ func (s *Server) autoRetestRecordedFinding(findingID int64, severity string) {
 		s.chatBusy[busyKey] = true
 		s.chatMu.Unlock()
 		s.runConversation(conv, retest.InitialMessage(), busyKey)
+	}
+	return created
+}
+
+// settingRetestIntervalHours controls the scheduled retest sweep: hours after a
+// finding's last completed retest (or registration) before a retest is queued
+// again. 0 disables the sweep (default 168h = weekly).
+const settingRetestIntervalHours = "finding_retest_interval_hours"
+
+func (s *Server) retestInterval() time.Duration {
+	if s.m == nil || s.m.pg == nil {
+		return 0
+	}
+	raw, ok, _ := s.m.pg.GetSetting(settingRetestIntervalHours)
+	if !ok || strings.TrimSpace(raw) == "" {
+		raw = strings.TrimSpace(os.Getenv("THREATX_RETEST_INTERVAL_HOURS"))
+	}
+	if strings.TrimSpace(raw) == "" {
+		return 168 * time.Hour
+	}
+	hours, err := strconv.ParseFloat(strings.TrimSpace(raw), 64)
+	if err != nil || hours <= 0 {
+		return 0
+	}
+	return time.Duration(hours * float64(time.Hour))
+}
+
+// sweepDueRetests queues retests for verified findings whose last retest is
+// older than the configured interval. Bounded per tick so one sweep cannot
+// start many conversations at once.
+func (s *Server) sweepDueRetests() {
+	interval := s.retestInterval()
+	if interval <= 0 || s.m == nil || s.m.pg == nil {
+		return
+	}
+	ids, err := s.m.pg.FindingRetestsDue(interval, 3)
+	if err != nil {
+		log.Printf("[retest] scheduled sweep query failed: %v", err)
+		return
+	}
+	for _, id := range ids {
+		if s.queueFindingRetest(id, "scheduled retest: last check older than "+interval.String()) {
+			log.Printf("[retest] scheduled retest queued for finding %d", id)
+		}
 	}
 }
 

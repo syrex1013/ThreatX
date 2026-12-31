@@ -25,6 +25,7 @@ import (
 	"github.com/syrex1013/ThreatX/enrich"
 	"github.com/syrex1013/ThreatX/guard"
 	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/memory"
 	"github.com/syrex1013/ThreatX/traffic"
 	"github.com/syrex1013/ThreatX/traffic/rewrite"
 )
@@ -1779,6 +1780,14 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 func (m *Manager) extractLessons(taskID int64) {
 	if _, err := m.pg.ExtractLessonsForTask(context.Background(), taskID); err != nil {
 		log.Printf("[rsi] lesson extraction failed for task %d: %v", taskID, err)
+	}
+	// Cross-task memory: promote the task's durable knowledge (semantic
+	// memories + verified findings) into the company-scoped memory pool so
+	// later tasks on the same estate start from it. Best-effort.
+	if n, err := memory.DistillTask(context.Background(), m.pg, taskID); err != nil {
+		log.Printf("[memory] cross-task distill failed for task %d: %v", taskID, err)
+	} else if n > 0 {
+		log.Printf("[memory] distilled %d company-scoped memories from task %d", n, taskID)
 	}
 }
 

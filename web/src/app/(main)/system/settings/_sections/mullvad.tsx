@@ -12,7 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { t } from "@/i18n";
 import { api } from "@/lib/api";
-import type { MullvadRelay, MullvadStatus } from "@/lib/types";
+import type { MullvadFastest, MullvadRelay, MullvadStatus } from "@/lib/types";
 
 // Mullvad egress card: fetch the Mullvad relay list, switch the wireproxy
 // sidecar to another relay, and toggle the sidecar as the global proxy. The
@@ -25,6 +25,8 @@ export function MullvadSection() {
   const [selected, setSelected] = React.useState("");
   const [loadingServers, setLoadingServers] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const [fastest, setFastest] = React.useState<MullvadFastest[]>([]);
+  const [probing, setProbing] = React.useState(false);
 
   const loadStatus = React.useCallback(async () => {
     try {
@@ -55,17 +57,32 @@ export function MullvadSection() {
     void loadServers();
   }, [loadStatus, loadServers]);
 
-  const apply = async () => {
-    if (!selected) return;
+  const apply = async (hostname?: string) => {
+    const target = hostname ?? selected;
+    if (!target) return;
     setBusy(true);
     try {
-      const st = await api.mullvadSetServer(selected);
+      const st = await api.mullvadSetServer(target);
       setStatus(st);
+      setSelected(target);
       toast.success(t("Mullvad server switched"));
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const findFastest = async () => {
+    setProbing(true);
+    try {
+      const r = await api.mullvadFastest({ country: status?.server?.country_code, limit: 12 });
+      setFastest(r.servers ?? []);
+      if ((r.servers ?? []).length === 0) toast.error(r.error ?? t("No reachable relay found"));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setProbing(false);
     }
   };
 
@@ -147,8 +164,17 @@ export function MullvadSection() {
               ))}
             </SelectContent>
           </Select>
-          <Button type="button" className="min-h-11 shrink-0" onClick={apply} disabled={busy || !selected}>
+          <Button type="button" className="min-h-11 shrink-0" onClick={() => void apply()} disabled={busy || !selected}>
             {t("Apply")}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            className="min-h-11 shrink-0"
+            onClick={() => void findFastest()}
+            disabled={probing || busy}
+          >
+            {probing ? t("Probing…") : t("Fastest relay")}
           </Button>
           <Button
             type="button"
@@ -162,6 +188,30 @@ export function MullvadSection() {
           </Button>
         </div>
         {serverNote ? <p className="text-muted-foreground text-xs">{serverNote}</p> : null}
+        {status?.last_used_host ? (
+          <p className="text-muted-foreground text-xs">
+            {t("Last used relay")}: <span className="font-mono">{status.last_used_host}</span>
+            {status.last_used_at ? ` · ${new Date(status.last_used_at).toLocaleString()}` : ""}
+          </p>
+        ) : null}
+        {fastest.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {fastest.map((f) => (
+              <Button
+                key={f.hostname}
+                type="button"
+                variant="outline"
+                size="sm"
+                className="font-mono text-xs"
+                disabled={busy || f.hostname === status?.server?.hostname}
+                onClick={() => void apply(f.hostname)}
+                title={`${f.city}, ${f.country}`}
+              >
+                {f.hostname} · {f.latency_ms} ms
+              </Button>
+            ))}
+          </div>
+        ) : null}
         <div className="flex items-center justify-between gap-3 rounded-md border px-3 py-2">
           <div className="min-w-0">
             <Label htmlFor="mullvad-global-proxy" className="text-sm font-normal">

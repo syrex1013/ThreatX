@@ -7,6 +7,7 @@ import (
 	"log"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/syrex1013/ThreatX/agent"
@@ -24,6 +25,9 @@ type Scheduler struct {
 	s    *Server
 	pg   *db.DB
 	tick time.Duration
+
+	retestMu        sync.Mutex
+	lastRetestSweep time.Time
 }
 
 const (
@@ -55,6 +59,23 @@ func (sc *Scheduler) Run(ctx context.Context) {
 			sc.step()
 		}
 	}
+}
+
+// retestSweepEvery throttles the scheduled retest sweep (the scheduler ticks
+// every few seconds; the sweep should run at most every few minutes).
+const retestSweepEvery = 5 * time.Minute
+
+// sweepRetests runs the due-retest sweep at most once per retestSweepEvery.
+func (sc *Scheduler) sweepRetests() {
+	now := time.Now()
+	sc.retestMu.Lock()
+	if !sc.lastRetestSweep.IsZero() && now.Sub(sc.lastRetestSweep) < retestSweepEvery {
+		sc.retestMu.Unlock()
+		return
+	}
+	sc.lastRetestSweep = now
+	sc.retestMu.Unlock()
+	sc.s.sweepDueRetests()
 }
 
 // init seeds the watermarks on first run so pre-existing findings/goals don't all
@@ -114,6 +135,10 @@ func (sc *Scheduler) init() {
 }
 
 func (sc *Scheduler) step() {
+	// Scheduled finding retests run on their own clock, independent of custom
+	// agent triggers (bounded internal throttle, no persisted state needed
+	// beyond the finding's last retest timestamp).
+	sc.sweepRetests()
 	triggers, err := sc.pg.ListEnabledTriggers()
 	if err != nil {
 		return

@@ -320,3 +320,61 @@ func (d *DB) RecoverFindingRetests() error {
 	_, err := d.Exec(`UPDATE finding_retests SET status='stopped', error='Server restarted; the retest was interrupted, please start it again', finished_at=now() WHERE status IN ('pending','running')`)
 	return err
 }
+
+// FindingRetestsDue returns findings due for a scheduled retest: verified,
+// still open (not fixed / false_positive / duplicate / ignored / resolved), no
+// active retest, and the last completed retest (or registration) older than the
+// interval. findings with an in-flight retest are skipped so the schedule never
+// piles up.
+func (d *DB) FindingRetestsDue(interval time.Duration, limit int) ([]int64, error) {
+	if interval <= 0 {
+		return nil, nil
+	}
+	if limit <= 0 || limit > 50 {
+		limit = 5
+	}
+	rows, err := d.QueryContext(context.Background(), `
+SELECT f.id
+FROM findings f
+WHERE f.task_id IS NOT NULL
+  AND f.verification_status = 'verified'
+  AND f.status NOT IN ('fixed','false_positive','duplicate','ignored','resolved','risk_accepted')
+  AND NOT EXISTS (
+      SELECT 1 FROM finding_retests r
+      WHERE r.finding_id = f.id AND r.status IN ('pending','running'))
+  AND COALESCE(
+      (SELECT max(r.finished_at) FROM finding_retests r WHERE r.finding_id = f.id AND r.status = 'completed'),
+      f.created_at
+  ) < now() - ($1::double precision * INTERVAL '1 second')
+ORDER BY f.id
+LIMIT $2`, interval.Seconds(), limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// RetestDiff summarizes the change between the previous and the current retest
+// verdict (e.g. "reproduced → fixed"), or the first verdict when there is no
+// previous one. Empty when the current retest carries no verdict yet.
+func RetestDiff(prev, cur *FindingRetest) string {
+	if cur == nil || cur.Verdict == "" {
+		return ""
+	}
+	if prev == nil || prev.Verdict == "" {
+		return "first verdict: " + cur.Verdict
+	}
+	if prev.Verdict == cur.Verdict {
+		return "unchanged: " + cur.Verdict
+	}
+	return prev.Verdict + " → " + cur.Verdict
+}

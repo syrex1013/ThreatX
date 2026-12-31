@@ -67,7 +67,11 @@ func (t *ToolSet) relevantMemoryForWorker(ctx context.Context, intentSummary str
 func hybridRecall(ctx context.Context, ts *db.ExplorationStore, query string, limit int, memoryOnly bool) ([]memory.Hit, time.Duration, error) {
 	start := time.Now()
 	mem := memory.New(ts.DB()).Scope(ts.ID())
-	hits, err := mem.Recall(ctx, memory.RecallQuery{Text: query, Limit: limit, MemoryOnly: memoryOnly})
+	// Cross-task: memories scoped to this task's company are recalled too, so a
+	// confirmed dead end / bypass from an earlier task on the same estate is
+	// visible here instead of being re-derived.
+	companies, _ := ts.DB().TaskCompaniesForExploration(ctx, ts.ID())
+	hits, err := mem.Recall(ctx, memory.RecallQuery{Text: query, Limit: limit, MemoryOnly: memoryOnly, CompanyIDs: companies})
 	return hits, time.Since(start), err
 }
 

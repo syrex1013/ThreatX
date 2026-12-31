@@ -263,8 +263,13 @@ func NewExecuteExtraTool(reg *Registry, unlock *UnlockSet) CoreTool {
 			if len(params) == 0 {
 				params = json.RawMessage("{}")
 			}
+			params = CoerceInput(t.InputSchema(), params)
 			if err := ValidateInput(t.InputSchema(), params); err != nil {
-				return Errorf("Error: invalid params for " + args.ToolName + ": " + err.Error()), nil
+				msg := "Error: invalid params for " + args.ToolName + ": " + err.Error()
+				if hint := SchemaHint(t.InputSchema()); hint != "" {
+					msg += ". Expected arguments — " + hint + ". Fix the arguments and retry once."
+				}
+				return Errorf(msg), nil
 			}
 			return t.Call(ctx, params, tc)
 		},

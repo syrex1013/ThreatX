@@ -106,6 +106,10 @@ type RecallQuery struct {
 	Kinds      []string
 	Embedding  []float32 // optional; used only when pgvector is present
 	MemoryOnly bool      // skip node/activity channels (entry table only)
+	// CompanyIDs widens the memory channels to also include company-scoped
+	// memories (cross-task): each company contributes its own FTS/trigram
+	// channel, fused with the rest.
+	CompanyIDs []int64
 }
 
 // hash normalizes content before hashing so trivial whitespace/case variants
@@ -392,6 +396,15 @@ func (m *Memory) Recall(ctx context.Context, q RecallQuery) ([]Hit, error) {
 
 	run(func() ([]Hit, error) { return m.recallMemoryFTS(ctx, text, q.Kinds, channelLimit) })
 	run(func() ([]Hit, error) { return m.recallMemoryTrgm(ctx, text, q.Kinds, channelLimit) })
+	for _, cid := range q.CompanyIDs {
+		if cid <= 0 {
+			continue
+		}
+		cid := cid
+		run(func() ([]Hit, error) {
+			return m.st.Company(cid).Recall(ctx, RecallQuery{Text: text, Limit: channelLimit, Kinds: q.Kinds})
+		})
+	}
 	if len(q.Embedding) > 0 {
 		run(func() ([]Hit, error) { return m.recallMemoryVector(ctx, q.Embedding, q.Kinds, channelLimit) })
 	}
@@ -603,4 +616,145 @@ LIMIT $3`, m.expID, text, limit)
 		out = append(out, h)
 	}
 	return out, rows.Err()
+}
+
+// CompanyScope returns a handle bound to one company: every write/recall goes
+// through the company_id scope instead of the exploration scope. Cross-task
+// memory: what one task's worker confirms (a dead end, a working bypass, a
+// credential shape) is visible to every later task of the same company.
+type Company struct {
+	st        *Store
+	companyID int64
+}
+
+// Company returns the company-scoped memory handle.
+func (s *Store) Company(companyID int64) *Company {
+	return &Company{st: s, companyID: companyID}
+}
+
+// Remember writes e into the company scope, deduplicating on
+// (company_id, category, content_hash). Returns the row id and whether it was new.
+func (c *Company) Remember(ctx context.Context, e Entry) (int64, bool, error) {
+	if c.st == nil || c.st.db == nil {
+		return 0, false, errNoDB
+	}
+	if c.companyID <= 0 {
+		return 0, false, errors.New("memory: company id is required")
+	}
+	content := strings.TrimSpace(e.Content)
+	if content == "" {
+		return 0, false, errors.New("memory: content is required")
+	}
+	kind := orDefault(e.Kind, KindSemantic)
+	if kind != KindEpisodic && kind != KindSemantic {
+		return 0, false, fmt.Errorf("memory: invalid kind %q", kind)
+	}
+	var expires any
+	if e.TTL != 0 {
+		expires = time.Now().Add(e.TTL)
+	}
+	var id int64
+	var inserted bool
+	err := c.st.db.QueryRowContext(ctx, `
+INSERT INTO memory_entries
+    (exploration_id, company_id, kind, category, title, content, content_hash, expires_at)
+VALUES (NULL, $1, $2, $3, $4, $5, $6, $7)
+ON CONFLICT (company_id, category, content_hash) WHERE company_id IS NOT NULL DO UPDATE SET
+    refs = memory_entries.refs + 1,
+    last_seen_at = now(),
+    kind = EXCLUDED.kind,
+    title = EXCLUDED.title,
+    content = EXCLUDED.content,
+    expires_at = COALESCE(EXCLUDED.expires_at, memory_entries.expires_at)
+RETURNING id, (xmax = 0)`,
+		c.companyID, kind, orDefault(e.Category, "note"), e.Title, content, hash(content), expires).Scan(&id, &inserted)
+	if err != nil {
+		return 0, false, err
+	}
+	return id, inserted, nil
+}
+
+// Recall runs FTS + trigram recall over the company's active memory entries,
+// fused with RRF (same math as Memory.Recall's memory channels).
+func (c *Company) Recall(ctx context.Context, q RecallQuery) ([]Hit, error) {
+	if c.st == nil || c.st.db == nil {
+		return nil, errNoDB
+	}
+	if c.companyID <= 0 {
+		return nil, errors.New("memory: company id is required")
+	}
+	text := strings.TrimSpace(q.Text)
+	if text == "" {
+		return nil, errors.New("memory: query text is required")
+	}
+	limit := q.Limit
+	if limit <= 0 {
+		limit = 8
+	}
+	if limit > 50 {
+		limit = 50
+	}
+	frag, kargs := kindFilter(q.Kinds, 4)
+	run := func(sqlText string) ([]Hit, error) {
+		args := []any{c.companyID, text, limit}
+		args = append(args, kargs...)
+		rows, err := c.st.db.QueryContext(ctx, sqlText, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		return scanMemoryRows(rows, SourceMemory)
+	}
+	fts, errFts := run(`
+SELECT id, kind, category, title, left(content, 300), refs, created_at
+FROM memory_entries
+WHERE company_id=$1 AND status='active'
+  AND (expires_at IS NULL OR expires_at > now())
+  AND search @@ websearch_to_tsquery('english', $2)` + frag + `
+ORDER BY ts_rank_cd(search, websearch_to_tsquery('english', $2)) DESC, last_seen_at DESC
+LIMIT $3`)
+	trgm, errTrgm := run(`
+SELECT id, kind, category, title, left(content, 300), refs, created_at
+FROM memory_entries
+WHERE company_id=$1 AND status='active'
+  AND (expires_at IS NULL OR expires_at > now())
+  AND (title || ' ' || content) % $2` + frag + `
+ORDER BY similarity(title || ' ' || content, $2) DESC, last_seen_at DESC
+LIMIT $3`)
+	if errFts != nil && errTrgm != nil {
+		return nil, errFts
+	}
+	type key struct {
+		src string
+		id  int64
+	}
+	fused := map[key]*Hit{}
+	add := func(hits []Hit) {
+		for i, h := range hits {
+			k := key{h.Source, h.ID}
+			cur, ok := fused[k]
+			if !ok {
+				cp := h
+				cur = &cp
+				fused[k] = cur
+			}
+			cur.Score += 1.0 / float64(rrfK+i+1)
+		}
+	}
+	add(fts)
+	add(trgm)
+	out := make([]Hit, 0, len(fused))
+	for _, h := range fused {
+		out = append(out, *h)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Score != out[j].Score {
+			return out[i].Score > out[j].Score
+		}
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	if len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
 }

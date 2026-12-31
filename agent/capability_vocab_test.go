@@ -54,19 +54,19 @@ func TestChainNextVerbsRules(t *testing.T) {
 	}
 	for base, want := range cases {
 		found := false
-		for _, n := range chainNextVerbs[base] {
+		for _, n := range capabilityNextVerbs(base) {
 			if n == want {
 				found = true
 			}
 			if _, ok := capabilityBaseVerb(n); !ok {
-				t.Fatalf("chainNextVerbs[%s] contains non-vocab verb %q", base, n)
+				t.Fatalf("capabilityNextVerbs(%s) contains non-vocab verb %q", base, n)
 			}
 		}
 		if !found {
-			t.Fatalf("chainNextVerbs[%s] missing %s: %v", base, want, chainNextVerbs[base])
+			t.Fatalf("capabilityNextVerbs(%s) missing %s: %v", base, want, capabilityNextVerbs(base))
 		}
 	}
-	if got := chainNextVerbs["frobnicate"]; got != nil {
+	if got := capabilityNextVerbs("frobnicate"); got != nil {
 		t.Fatalf("unknown base must have no rules, got %v", got)
 	}
 }

@@ -39,8 +39,18 @@ func (l *loop) execOne(use llm.ContentBlock, emitProgress func(tool.ProgressInfo
 	// here, where the only possible answer is a generic error. The schema is
 	// still advertised to the model either way — see tool.Spec.RawInput.
 	if !acceptsRawInput(t) {
+		// Pre-flight coercion: repair cheap, unambiguous type mismatches (numeric
+		// strings for integers, "true" for booleans, a single value for an array,
+		// a JSON string for an object and vice versa) before validating.
+		input = tool.CoerceInput(t.InputSchema(), input)
 		if err := tool.ValidateInput(t.InputSchema(), input); err != nil {
-			return llm.ToolResultText(use.ID, "Error: invalid tool input: "+err.Error(), true), nil
+			// One-shot repair prompt: the error carries the expected shape so the
+			// model can fix the call in a single retry instead of guessing.
+			msg := "Error: invalid tool input: " + err.Error()
+			if hint := tool.SchemaHint(t.InputSchema()); hint != "" {
+				msg += ". Expected arguments — " + hint + ". Fix the arguments and retry once."
+			}
+			return llm.ToolResultText(use.ID, msg, true), nil
 		}
 	}
 

@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/syrex1013/ThreatX/knowledge"
 )
 
 // Finding is the minimal finding view needed to synthesize a chain.
@@ -36,6 +39,18 @@ type Probe struct {
 	ExpectStatus []int             `json:"expect_status,omitempty"`
 	BodyContains []string          `json:"body_contains,omitempty"`
 	BodyRegex    string            `json:"body_regex,omitempty"`
+	// Baseline is the benign control request for a differential check: the same
+	// endpoint without the mutation. When set and the probe matches, the control
+	// must NOT match the same oracle — otherwise the signal is an app error page
+	// (false-positive guard) and the step stays unverified.
+	Baseline *Probe `json:"baseline,omitempty"`
+	// FpGuards carries the class false-positive guards (knowledge pack) the
+	// verification must record: a match still proves the class only when the
+	// guard's differential condition holds.
+	FpGuards []string `json:"fp_guards,omitempty"`
+	// Payloads are alternative class payloads to retry when the primary URL
+	// does not match the oracle (curated menu from the knowledge pack).
+	Payloads []string `json:"payloads,omitempty"`
 }
 
 // Step is one edge/action in a chain.
@@ -264,22 +279,139 @@ func probeFor(kind, rawURL string, method string) *Probe {
 	}
 	u := mutatedURL(rawURL, kind)
 	p := &Probe{Method: method, URL: u}
+	if pack, err := knowledge.Default(); err == nil && pack != nil {
+		// Curated payload menu for the class: the primary payload replaces the
+		// hard-coded default; the remaining variants are kept as ordered
+		// alternatives the verifier retries.
+		if menu := pack.PayloadMenu(kind); len(menu) > 0 && kind != "idor" {
+			p.URL = payloadURL(rawURL, kind, menu[0])
+			if len(menu) > 1 {
+				p.Payloads = append([]string(nil), menu[1:]...)
+			}
+		}
+		// Class false-positive guards from the technique overlay are attached so
+		// the verification result records which guards the evidence satisfies.
+		if entryKind := classKnowledgeID(kind); entryKind[0] != "" {
+			if e, ok := pack.Lookup(entryKind[0], entryKind[1]); ok {
+				p.FpGuards = append([]string(nil), e.FpGuards...)
+			}
+		}
+	}
 	switch kind {
 	case "sqli":
 		p.ExpectStatus = []int{200, 500}
 		p.BodyRegex = `(?i)(sql syntax|sqlstate|syntax error|ora-[0-9]{5}|mysql_|postgresql|sqlite error|unclosed quotation)`
+		p.Baseline = &Probe{Method: method, URL: baselineURL(rawURL)}
 	case "xss":
 		p.ExpectStatus = []int{200}
 		p.BodyContains = []string{"<script>alert(1)</script>"}
 	case "idor":
 		p.ExpectStatus = []int{200}
+		p.Baseline = &Probe{Method: method, URL: baselineURL(rawURL)}
 	case "ssrf":
 		p.ExpectStatus = []int{200, 301, 302, 403}
 		p.BodyRegex = `(?i)(ami-id|instance-id|metadata|accesskeyid|security-credentials|computeMetadata)`
+		p.Baseline = &Probe{Method: method, URL: baselineURL(rawURL)}
 	case "auth":
 		p.ExpectStatus = []int{200, 302}
 	}
 	return p
+}
+
+// baselineURL strips the probe mutation from a URL so a differential control
+// request can be compared against the probe (the same endpoint with benign
+// input). When the URL has no mutation the baseline simply repeats it.
+// classKnowledgeID maps a chain class kind onto a knowledge-pack source+id whose
+// technique overlay supplies the class vectors and false-positive guards.
+func classKnowledgeID(kind string) [2]string {
+	switch kind {
+	case "sqli":
+		return [2]string{"cwe", "CWE-89"}
+	case "xss":
+		return [2]string{"cwe", "CWE-79"}
+	case "ssrf":
+		return [2]string{"cwe", "CWE-918"}
+	case "idor":
+		return [2]string{"cwe", "CWE-639"}
+	case "auth":
+		return [2]string{"cwe", "CWE-287"}
+	case "exec":
+		return [2]string{"cwe", "CWE-94"}
+	}
+	return [2]string{}
+}
+
+// payloadURL rewrites the probe URL using one concrete class payload (query
+// parameter insertion keeps the observed request shape).
+func payloadURL(rawURL, kind, payload string) string {
+	if rawURL == "" || payload == "" {
+		return rawURL
+	}
+	base, frag, hasFrag := strings.Cut(rawURL, "#")
+	urlPart, query, hasQuery := strings.Cut(base, "?")
+	if kind == "idor" {
+		return rawURL // the numeric id mutation is the payload for idor
+	}
+	esc := url.QueryEscape(payload)
+	if !hasQuery {
+		query = "q=" + esc
+		hasQuery = true
+	} else {
+		parts := strings.Split(query, "&")
+		mutated := false
+		for i, p := range parts {
+			k, v, ok := strings.Cut(p, "=")
+			if !ok || v == "" {
+				continue
+			}
+			parts[i] = k + "=" + esc
+			mutated = true
+			break
+		}
+		if !mutated {
+			parts = append(parts, "probe="+esc)
+		}
+		query = strings.Join(parts, "&")
+	}
+	out := urlPart
+	if hasQuery {
+		out += "?" + query
+	}
+	if hasFrag {
+		out += "#" + frag
+	}
+	return out
+}
+
+func baselineURL(rawURL string) string {
+	if rawURL == "" {
+		return ""
+	}
+	base, frag, hasFrag := strings.Cut(rawURL, "#")
+	urlPart, query, hasQuery := strings.Cut(base, "?")
+	if hasQuery {
+		parts := strings.Split(query, "&")
+		out := parts[:0]
+		for _, p := range parts {
+			k, v, ok := strings.Cut(p, "=")
+			if !ok || v == "" {
+				continue
+			}
+			if proxied, _, ok := strings.Cut(v, ":"); ok && proxied != "" {
+				_ = proxied
+			}
+			out = append(out, k+"=1")
+		}
+		query = strings.Join(out, "&")
+	}
+	res := urlPart
+	if hasQuery && query != "" {
+		res += "?" + query
+	}
+	if hasFrag {
+		res += "#" + frag
+	}
+	return res
 }
 
 type template struct {
@@ -531,7 +663,7 @@ func Verify(ctx context.Context, client *http.Client, c Chain) (Chain, error) {
 			}
 			continue
 		}
-		verified, evidence := runProbe(ctx, client, st.Probe)
+		verified, evidence := verifyProbe(ctx, client, st.Probe)
 		st.Verified = verified
 		st.Evidence = evidence
 		if verified {
@@ -543,6 +675,83 @@ func Verify(ctx context.Context, client *http.Client, c Chain) (Chain, error) {
 	c.Confidence = confidence(c)
 	c.Complete = c.Confidence == 100
 	return c, nil
+}
+
+// verifyProbe runs the primary probe, retries the class's alternative payloads
+// when it does not match, and enforces the false-positive differential guard:
+// a match that also matches the benign baseline control is not a finding (the
+// app's error page, not the vulnerability).
+func verifyProbe(ctx context.Context, client *http.Client, p *Probe) (bool, string) {
+	ok, evidence := runProbe(ctx, client, p)
+	if !ok {
+		// Retry the class payload variants with the same oracle and baseline.
+		for _, payload := range p.Payloads {
+			retry := *p
+			retry.Payloads = nil
+			// Put the variant into the same query parameter the primary used.
+			retry.URL = replaceProbePayload(p.URL, payload)
+			if fok, fev := runProbe(ctx, client, &retry); fok {
+				ok, evidence = true, fev+" (payload variant)"
+				break
+			}
+		}
+	}
+	if ok && p.Baseline != nil && strings.TrimSpace(p.Baseline.URL) != "" && p.Baseline.URL != p.URL {
+		// Control request: same endpoint, benign value, SAME oracle. If the
+		// control also matches, the signal is an app-level error page (fp guard).
+		control := *p
+		control.URL = p.Baseline.URL
+		control.Baseline = nil
+		control.Payloads = nil
+		if bok, _ := runProbe(ctx, client, &control); bok {
+			return false, "fp-guard: control request matched the same oracle; signal is not class-specific (" + evidence + ")"
+		}
+	}
+	if ok && len(p.FpGuards) > 0 {
+		evidence += " · fp_guards: " + strings.Join(clipGuards(p.FpGuards, 3), " | ")
+	}
+	return ok, evidence
+}
+
+func clipGuards(guards []string, n int) []string {
+	if len(guards) <= n {
+		return guards
+	}
+	return guards[:n]
+}
+
+// replaceProbePayload swaps the payload value inside a probe URL's query string
+// (the last "=" value of the first parameter) so a payload variant reuses the
+// exact request shape the primary probe used.
+func replaceProbePayload(probeURL, payload string) string {
+	if probeURL == "" || payload == "" {
+		return probeURL
+	}
+	base, frag, hasFrag := strings.Cut(probeURL, "#")
+	urlPart, query, hasQuery := strings.Cut(base, "?")
+	if !hasQuery {
+		return probeURL
+	}
+	esc := url.QueryEscape(payload)
+	parts := strings.Split(query, "&")
+	done := false
+	for i, p := range parts {
+		k, _, ok := strings.Cut(p, "=")
+		if !ok {
+			continue
+		}
+		parts[i] = k + "=" + esc
+		done = true
+		break
+	}
+	if !done {
+		parts = append(parts, "probe="+esc)
+	}
+	out := urlPart + "?" + strings.Join(parts, "&")
+	if hasFrag {
+		out += "#" + frag
+	}
+	return out
 }
 
 func runProbe(ctx context.Context, client *http.Client, p *Probe) (bool, string) {

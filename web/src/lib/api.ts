@@ -70,6 +70,9 @@ import type {
   MCPServer,
   MCPTool,
   MissingSkill,
+  C2Build,
+  C2SmokeStep,
+  MullvadFastest,
   MullvadRelay,
   MullvadStatus,
   SliverBeacon,
@@ -499,6 +502,13 @@ export const api = {
   mullvadServers: () =>
     get<{ servers: MullvadRelay[]; count: number; error?: string }>("/mullvad/servers"),
   mullvadSetServer: (hostname: string) => put<MullvadStatus>("/mullvad/server", { hostname }),
+  mullvadFastest: (input?: { country?: string; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (input?.country) q.set("country", input.country);
+    if (input?.limit) q.set("limit", String(input.limit));
+    const qs = q.toString();
+    return get<{ servers: MullvadFastest[]; count: number; error?: string }>(`/mullvad/fastest${qs ? `?${qs}` : ""}`);
+  },
   mullvadSetEnabled: (enabled: boolean) => put<MullvadStatus>("/mullvad/enabled", { enabled }),
 
   // ---- c2 (Sliver) ----
@@ -525,6 +535,9 @@ export const api = {
   c2StartHTTPListener: (input: { host: string; port: number; domain?: string }) =>
     post<{ ok: boolean; job_id?: number; type?: string; error?: string }>("/c2/listener/http", input),
   c2KillJob: (id: number) => del<{ ok: boolean; error?: string }>(`/c2/jobs/${id}`),
+  c2Builds: () => get<{ builds: C2Build[]; retention: number }>("/c2/builds"),
+  c2BuildDownloadURL: (name: string) => `/api/c2/builds/${encodeURIComponent(name)}`,
+  c2Smoke: () => post<{ ok: boolean; steps: C2SmokeStep[]; error?: string }>("/c2/smoke", {}),
   addTaskCredential: (id: string, input: TaskCredentialInput) =>
     post<TaskCredential>(`/tasks/${id}/credentials`, input),
   deleteTaskCredential: (id: string, cid: number) => del(`/tasks/${id}/credentials/${cid}`),
