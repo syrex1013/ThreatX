@@ -4,6 +4,21 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+## [0.13.8] - 2026-12-31
+
+### Added
+
+- **Technique vectors in probes** — knowledge-pack `Vectors` / `FpGuards` drive `chains` probe payloads and finding verification guards.
+- **Cross-task memory** — optional company-scoped `memory_entries` (migration `0048_memory_company_scope.sql`) for portable lessons across tasks.
+- **Scheduled finding retests** — configurable interval sweep plus auto-retest for high/critical findings; verdict diff in API and finding retest panel.
+- **Hybrid tool RAG** — semantic + BM25 retrieval; tool argument schema coercion at the norma boundary.
+- **C2 / Mullvad UI** — Sliver build listing, smoke test, relay `last_used` in operator settings.
+
+### Fixed
+
+- **Retest agent on non-reasoning models** — strip `reasoning_content` from chat history when the retester profile is not in thinking mode (avoids OpenAI 400).
+- **WAF differential false CMDi** — baseline-unblocked vs mutation-blocked counts as WAF working, not bypass; high-severity promotion gated without execution proof.
+
 ## [0.13.7] - 2026-12-30
 
 ### Changed
