@@ -882,6 +882,7 @@ export interface FindingRetest {
   created_at: string;
   started_at: string | null;
   finished_at: string | null;
+  diff?: string; // verdict change vs the previous retest, e.g. "reproduced → fixed"
 }
 
 export interface Conversation {

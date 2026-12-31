@@ -141,6 +141,9 @@ export function FindingRetestPanel({
                   <span className="text-muted-foreground text-xs">
                     #{item.id} · {new Date(item.created_at).toLocaleString(intlLocale)}
                   </span>
+                  {item.diff ? (
+                    <span className="text-muted-foreground font-mono text-xs">{item.diff}</span>
+                  ) : null}
                   {item.conversation_id != null ? (
                     <Button asChild variant="ghost" size="sm" className="ml-auto">
                       <Link href={`/chat?c=${item.conversation_id}`}>{t("View session")}</Link>
