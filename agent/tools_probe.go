@@ -96,19 +96,22 @@ func (t *ToolSet) CloseEgressProxies() {
 // loopback gate proxy so the route's proxy pool or SSH jump chain is used.
 func (t *ToolSet) probeHTTPClient(ctx context.Context, toolName string) *http.Client {
 	_, scoped := intercept.TargetScopeFromContext(ctx)
+	var client *http.Client
 	if gp := t.egressGate(ctx, toolName, scoped); gp != nil {
 		pu, _ := url.Parse(gp.URL())
-		return withCooldown(&http.Client{
+		client = &http.Client{
 			Timeout:       30 * time.Second,
 			Transport:     &http.Transport{Proxy: http.ProxyURL(pu)},
 			CheckRedirect: intercept.RedirectCheck(toolName),
-		}, t.taskID)
+		}
+	} else {
+		client = &http.Client{
+			Timeout:       30 * time.Second,
+			Transport:     &http.Transport{DialContext: t.probeBaseDial(ctx, toolName, scoped)},
+			CheckRedirect: intercept.RedirectCheck(toolName),
+		}
 	}
-	return withCooldown(&http.Client{
-		Timeout:       30 * time.Second,
-		Transport:     &http.Transport{DialContext: t.probeBaseDial(ctx, toolName, scoped)},
-		CheckRedirect: intercept.RedirectCheck(toolName),
-	}, t.taskID)
+	return withSessionAuth(withCooldown(client, t.taskID))
 }
 
 // probeDialer returns the TCP dialer for raw-wire and TCP probes: the target

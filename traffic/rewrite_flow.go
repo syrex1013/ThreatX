@@ -461,6 +461,11 @@ func (s *sink) Request(f *mproxy.Flow) {
 		s.bypass.Store(keyOf(f), struct{}{})
 		return
 	}
+	// Hot-swap known stale session credentials before rewrite rules run, so the
+	// rules (and the recorded exchange) see the credentials actually sent.
+	if as := s.t.authSessions.Load(); as != nil && f.Request.Method != http.MethodConnect {
+		as.ApplyRequest(f.Request.URL.Hostname(), f.Request.Header)
+	}
 	set := s.t.rewriteRules.Load()
 	hooks := s.t.tamperHooks.Load()
 	if set.Len(rewrite.PhaseRequest) == 0 && hooks.Len(rewrite.PhaseRequest) == 0 {
@@ -507,6 +512,11 @@ func (s *sink) Response(f *mproxy.Flow) {
 	if _, bypassed := s.bypass.LoadAndDelete(keyOf(f)); bypassed {
 		s.t.record(f)
 		return
+	}
+	// Feed the target's status into the auth-session spike detector. A replayed
+	// exchange bypasses the detector just like it bypasses rewrite rules.
+	if as := s.t.authSessions.Load(); as != nil && f.Request.URL != nil {
+		as.ObserveResponse(f.Request.URL.Hostname(), f.Response.StatusCode, f.Request.Header)
 	}
 	snap := s.t.snaps.take(keyOf(f))
 	set := s.t.rewriteRules.Load()

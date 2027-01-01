@@ -720,6 +720,10 @@ func (s *Server) runHTTPTool(ctx context.Context, key string, execRaw json.RawMe
 	for k, v := range spec.Headers {
 		req.Header.Set(k, renderTemplate(v, params, identity))
 	}
+	// Hot-swap known stale auth-session values for the target host.
+	if as := s.m.AuthSessions(); as != nil {
+		as.ApplyRequest(req.URL.Hostname(), req.Header)
+	}
 	client := &http.Client{Timeout: timeoutOr(spec.TimeoutMs, 30000)}
 	// Every redirect hop goes through the target gate, as the rendered URL did.
 	client.CheckRedirect = intercept.RedirectCheck(key)

@@ -83,6 +83,7 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 			if ua := strings.TrimSpace(a.UserAgent); ua != "" {
 				headers["User-Agent"] = ua
 			}
+			headers = applySessionAuthMap(u.Hostname(), headers)
 			timeout := time.Duration(a.TimeoutS) * time.Second
 			if a.TimeoutS <= 0 {
 				timeout = 30 * time.Second

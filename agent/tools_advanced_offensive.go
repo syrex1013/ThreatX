@@ -657,6 +657,7 @@ func (t *ToolSet) adaptiveFetchTool() actool.CoreTool {
 			if strings.TrimSpace(a.URL) == "" {
 				return actool.Errorf("url is required"), nil
 			}
+			a.Headers = applySessionAuthMap(hostFromURL(a.URL), a.Headers)
 			gp, err := t.ephemeralGate(ctx, "adaptive_fetch")
 			if err != nil {
 				return actool.Errorf("egress gate: " + err.Error()), nil

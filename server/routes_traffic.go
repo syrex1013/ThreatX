@@ -33,4 +33,12 @@ func (s *Server) registerTrafficRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/traffic/hooks/{id}/versions", s.tamperListHookVersions)
 	mux.HandleFunc("POST /api/traffic/hooks/{id}/rollback", s.tamperRollbackHook)
 	mux.HandleFunc("POST /api/traffic/hooks/dry-run", s.tamperDryRunHook)
+
+	// capture-proxy auto-refreshing auth sessions (operator-only; 401/403 spike monitor + refresh scripts)
+	mux.HandleFunc("GET /api/traffic/auth-sessions", s.authSessionList)
+	mux.HandleFunc("POST /api/traffic/auth-sessions", s.authSessionCreate)
+	mux.HandleFunc("PUT /api/traffic/auth-sessions/{id}", s.authSessionUpdate)
+	mux.HandleFunc("DELETE /api/traffic/auth-sessions/{id}", s.authSessionDelete)
+	mux.HandleFunc("POST /api/traffic/auth-sessions/{id}/toggle", s.authSessionToggle)
+	mux.HandleFunc("POST /api/traffic/auth-sessions/{id}/refresh", s.authSessionRefresh)
 }

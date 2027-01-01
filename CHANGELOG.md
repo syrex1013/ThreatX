@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Added
+
+- **Auto-refreshing auth & session manager.** Operator-defined sessions monitor the capture proxy for 401/403 spikes per host, run a user-defined Playwright/HTTP refresh script (migration `0049_traffic_auth_sessions.sql`), and hot-swap the fresh cookies/headers into active workers' proxied and probe requests. Value-scoped injection leaves other roles' cookies and unauthenticated probes untouched; see `docs/traffic-auth-sessions.md`.
+
 ### Fixed
 
 - **Test suite matches current gates.** Scope tests pin the default unapproved agent-scope policy. Gated GETs skip the egress response cache so a rebound name is dial-checked. Intent churn no longer treats the token `api` as a shared risk class. Compaction keeps active digests when no block is large enough to replace them. Tool-RAG keeps host-provided worker tools. Revive tests can backdate `updated_at` past the trigger. Unverified findings notify at the capped medium severity. Protocol artifact secret-guard tests accept rejection of either plaintext key.

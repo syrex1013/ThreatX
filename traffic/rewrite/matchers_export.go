@@ -51,6 +51,19 @@ func (cm *CompiledMatchers) MatchBody(req Request, resp Response) bool {
 // and returns its canonical form.
 func ValidateHeaderTarget(name string) (string, error) { return headerTarget(name) }
 
+// ValidateHost validates a host matcher (an exact host name or a *.suffix glob)
+// and returns its normalized form, the same syntax rewrite rules use.
+func ValidateHost(h string) (string, error) {
+	host, glob, err := compileHost(h)
+	if err != nil {
+		return "", err
+	}
+	if glob {
+		return "*" + host, nil // host keeps its leading dot
+	}
+	return host, nil
+}
+
 // ValidateHeaderValue rejects CRLF and NUL bytes in a header value.
 func ValidateHeaderValue(v string) error { return headerValue(v) }
 

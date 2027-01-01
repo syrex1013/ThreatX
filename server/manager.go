@@ -289,6 +289,11 @@ type Manager struct {
 	hookMu       sync.Mutex
 	hookSet      atomic.Pointer[traffic.HookSet]
 	hookLoadErrs map[int64]string
+	// Auto-refreshing auth sessions: the same set pointer lives on the traffic
+	// proxy and the agent probe clients; reloads update it in place.
+	authSessionMu sync.Mutex
+	authSessions  *traffic.AuthSessionSet
+	authRefresh   traffic.AuthRefreshFunc
 
 	companyMu sync.Mutex // serializes task/company-scope commits with live handle registration
 	// taskStateMu preserves commit order between PostgreSQL lifecycle writes and
@@ -496,6 +501,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	m := &Manager{
 		dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg),
 		taskUserAgents: cfg.TaskUserAgents,
+		authSessions:   traffic.NewAuthSessionSet(),
 	}
 	// Behind any proxy in the path (the recording proxy, the global egress proxy,
 	// or a custom tool's own proxy) the proxy chooses the address, so a target
@@ -531,6 +537,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			m.traffic = tr
 			m.reloadRewriteRules() // in place before the proxy accepts a connection
 			m.reloadTamperHooks()  // opt-in behind THREATX_TAMPER_HOOKS_ENABLED=1
+			tr.SetAuthSessions(m.authSessions)
 			if scfg, ok := traffic.SOCKS5ConfigFromEnv(); ok {
 				scfg.DialContext = m.interceptor.DialSOCKS5
 				scfg.ResolveUDP4 = m.interceptor.ResolveUDP4
@@ -558,6 +565,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			}()
 		}
 	}
+	m.reloadAuthSessions() // stored refresh rules; the runner is attached in Server.New
 	// Asset auto-completion engine (§5): HTTP probes routed through the recording
 	// proxy (via m.ProxyAddr, which honors the traffic-capture toggle).
 	m.trafficOn = pg.GetBool(settingTrafficCapture, false)

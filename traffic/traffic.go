@@ -287,6 +287,10 @@ type Traffic struct {
 	// replaced by SetTamperHooks. Nil when THREATX_TAMPER_HOOKS_ENABLED is off or
 	// no hooks are enabled.
 	tamperHooks atomic.Pointer[HookSet]
+	// authSessions holds the auto-refreshing auth sessions: stale session values
+	// are hot-swapped in the request phase and 401/403 responses feed the spike
+	// detector. Nil disables both (baseline fast path).
+	authSessions atomic.Pointer[AuthSessionSet]
 	// snaps keeps the original of each request a rule rewrote until its
 	// exchange is recorded (rewrite_flow.go). Nil on the zero value.
 	snaps *snapTable
@@ -548,6 +552,14 @@ func (t *Traffic) SetRewriteRules(s *rewrite.Set) { t.rewriteRules.Store(s) }
 
 // RewriteRules returns the snapshot last published, nil when there is none.
 func (t *Traffic) RewriteRules() *rewrite.Set { return t.rewriteRules.Load() }
+
+// SetAuthSessions publishes the auto-refreshing auth sessions. The pointer is
+// shared with the server, which updates the set in place (Update) when rules or
+// refreshed credentials change; nil disables injection and spike monitoring.
+func (t *Traffic) SetAuthSessions(s *AuthSessionSet) { t.authSessions.Store(s) }
+
+// AuthSessions returns the session set last published, nil when there is none.
+func (t *Traffic) AuthSessions() *AuthSessionSet { return t.authSessions.Load() }
 
 // ValidateProxyURL parses and checks a proxy URL (http/https/socks5, optional
 // user:pass), returning the parsed URL. Exposed so callers can validate a global
