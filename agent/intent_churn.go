@@ -22,7 +22,7 @@ var intentChurnBoilerplate = regexp.MustCompile(`(?i)^(resume|continue|re-dispat
 
 var intentChurnRiskTokens = []string{
 	"idor", "race", "subdomain", "wordpress", "posthog", "sqli", "rce", "signing-key", "signing", "xss", "ssrf",
-	"oauth", "jwt", "csrf", "auth", "api", "graphql", "lfi", "ssti", "smuggling", "cache", "invite", "signup",
+	"oauth", "jwt", "csrf", "auth", "graphql", "lfi", "ssti", "smuggling", "cache", "invite", "signup",
 }
 
 // normalizeIntentChurnSummary lowercases and collapses whitespace/punctuation

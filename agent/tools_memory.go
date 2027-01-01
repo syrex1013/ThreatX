@@ -18,7 +18,7 @@ import (
 // about X".
 func (t *ToolSet) memorySearchTool() actool.CoreTool {
 	return t.readExpTool("memory_search",
-		"Hybrid memory recall for this task: ranked search over stored memories, exploration facts/findings/hints/digests and prior activity using full-text + fuzzy (+vector when available) ranking fused together. Use it to check what is already known before repeating work — e.g. 'dead subdomain', 'login bypass', 'API auth'. Returns ranked hits with source (memory/node/activity), kind, snippet and score. For paging raw facts use list_facts; for one node's full text use node_detail(id).",
+		"Hybrid memory recall for this task: ranked search over stored memories, exploration facts/findings/hints/digests and prior activity using full-text + fuzzy (+vector when available) ranking fused together. Also searches semantic memory shared with this task's approved company scope. Use it to check what is already known before repeating work — e.g. 'dead subdomain', 'login bypass', 'API auth'. Returns ranked hits with source (memory/node/activity), kind, snippet and score. Hits tagged dead_end are already-tried work. For paging raw facts use list_facts; for one node's full text use node_detail(id).",
 		obj(map[string]any{
 			"query": str("what to recall, e.g. 'subdomain takeover candidates' or 'tested /admin endpoints'"),
 			"q":     str("alias for query"),
@@ -64,7 +64,7 @@ func (t *ToolSet) memorySearchTool() actool.CoreTool {
 // the hit id via supersedes_id.
 func (t *ToolSet) memoryRememberTool() actool.CoreTool {
 	return t.writeExpTool("memory_remember",
-		"Store durable reusable operational knowledge so later workers/planner do not re-derive it: working bypasses, credential shapes, auth quirks, target architecture notes, tested-surface summaries. kind=episodic for short-lived run context (set ttl_hours); kind=semantic for durable knowledge. Repeating identical content deduplicates. Division of labor: record_fact = positive graph evidence / verified observations anchoring downstream intents or goals; memory_remember = cross-cutting operational knowledge; failed_angles = dead ends / negative results future workers must not re-test without new evidence.",
+		"Store durable reusable operational knowledge so later workers/planner do not re-derive it: working bypasses, credential shapes, auth quirks, target architecture notes, tested-surface summaries. kind=episodic for short-lived run context (set ttl_hours); kind=semantic for durable knowledge. Semantic entries are also shared with this task's approved company scope so sibling and later tasks can reuse them. Repeating identical content deduplicates. Division of labor: record_fact = positive graph evidence / verified observations anchoring downstream intents or goals; memory_remember = cross-cutting operational knowledge; failed_angles = dead ends / negative results future workers must not re-test without new evidence.",
 		obj(map[string]any{
 			"kind":          str("episodic (TTL'd run context) or semantic (durable knowledge), default semantic"),
 			"category":      str("free-form tag, e.g. dead_end, bypass, credential_shape, endpoint, note"),
@@ -97,6 +97,10 @@ func (t *ToolSet) memoryRememberTool() actool.CoreTool {
 			entry := memory.Entry{
 				Kind: kind, Category: a.Category, Title: a.Title, Content: a.Content, TTL: ttl,
 			}
+			var old memory.Entry
+			if a.SupersedesID > 0 {
+				old, _ = mem.Entry(ctx, a.SupersedesID)
+			}
 			var id int64
 			var err error
 			var inserted bool
@@ -108,6 +112,11 @@ func (t *ToolSet) memoryRememberTool() actool.CoreTool {
 			}
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
+			}
+			if a.SupersedesID > 0 {
+				supersedeCompanySemantic(ctx, t.ts.DB(), t.ts.ID(), old, entry)
+			} else {
+				rememberCompanySemantic(ctx, t.ts.DB(), t.ts.ID(), entry)
 			}
 			return jsonResult(map[string]any{"id": id, "deduplicated": !inserted})
 		})

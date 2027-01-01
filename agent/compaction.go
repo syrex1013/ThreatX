@@ -267,6 +267,11 @@ func (c *Compactor) major(ctx context.Context, ts *db.ExplorationStore) {
 	hot := g.hotSet()
 	elig := g.eligibleCold(g.structuralCold(hot), stamps, round, c.params)
 	blocks := g.group(elig, c.params)
+	// Components smaller than K produce no replacement. Superseding the current
+	// digests in that case drops coverage and leaves nothing active.
+	if len(blocks) == 0 {
+		return
+	}
 
 	bySig := map[string]*db.Node{}
 	for _, d := range active {

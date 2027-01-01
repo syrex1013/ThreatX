@@ -10,7 +10,7 @@ func TestCompanyMemoryDedupAndRecall(t *testing.T) {
 	d := openMemoryTestDB(t)
 	ctx := context.Background()
 	var companyID int64
-	if err := d.QueryRowContext(ctx, `INSERT INTO companies(name) VALUES (md5(random()::text)) RETURNING id`).Scan(&companyID); err != nil {
+	if err := d.QueryRowContext(ctx, `INSERT INTO companies(name, nkey) VALUES (md5(random()::text), md5(random()::text)) RETURNING id`).Scan(&companyID); err != nil {
 		t.Skipf("companies insert unavailable: %v", err)
 	}
 	defer func() { _, _ = d.Exec(`DELETE FROM companies WHERE id=$1`, companyID) }()
@@ -46,10 +46,10 @@ func TestDistillTaskPromotesToCompanyScope(t *testing.T) {
 		t.Fatal(err)
 	}
 	var companyID, taskID int64
-	if err := d.QueryRowContext(ctx, `INSERT INTO companies(name) VALUES (md5(random()::text)) RETURNING id`).Scan(&companyID); err != nil {
+	if err := d.QueryRowContext(ctx, `INSERT INTO companies(name, nkey) VALUES (md5(random()::text), md5(random()::text)) RETURNING id`).Scan(&companyID); err != nil {
 		t.Skipf("companies insert unavailable: %v", err)
 	}
-	if err := d.QueryRowContext(ctx, `INSERT INTO tasks(name, exploration_id, status) VALUES ('distill', $1, 'running') RETURNING id`, expID).Scan(&taskID); err != nil {
+	if err := d.QueryRowContext(ctx, `INSERT INTO tasks(name, description, goal, exploration_id, status) VALUES ('distill', 'distill', 'test', $1, 'running') RETURNING id`, expID).Scan(&taskID); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {

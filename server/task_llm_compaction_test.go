@@ -14,7 +14,7 @@ func TestCompactionWindowUsesFirstHealthyProfileNotMinimum(t *testing.T) {
 	}
 	defer m.Close()
 	bigID, err := m.pg.SaveProfile(&db.LLMProfile{
-		Name: "big", Format: "openai", BaseURL: "http://127.0.0.1:9", Model: "big",
+		Name: "big", Format: "openai", BaseURL: "http://127.0.0.1:9", Model: "big", APIKey: "test",
 		ContextWindowK: 1024, Priority: 100, IsDefault: true,
 	})
 	if err != nil {
@@ -22,7 +22,7 @@ func TestCompactionWindowUsesFirstHealthyProfileNotMinimum(t *testing.T) {
 	}
 	defer m.pg.DeleteProfile(bigID)
 	smallID, err := m.pg.SaveProfile(&db.LLMProfile{
-		Name: "small", Format: "openai", BaseURL: "http://127.0.0.1:9", Model: "small",
+		Name: "small", Format: "openai", BaseURL: "http://127.0.0.1:9", Model: "small", APIKey: "test",
 		ContextWindowK: 128, Priority: 10,
 	})
 	if err != nil {

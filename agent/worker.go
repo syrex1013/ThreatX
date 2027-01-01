@@ -410,6 +410,10 @@ const workerFindingDriveBlock = "\n\n**Finding follow-through**: when a run surf
 
 const workerVerificationDiscipline = "\n\n**Verification discipline**: report_finding must cite evidence (fact id, bound traffic, or PoC output). Set poe_level honestly (1 variation, 2 structural, 3 extracted data, 4 critical impact). Impact claims (RCE, auth bypass, privilege escalation) need side-effect or data-extraction proof, or label the finding suspected/unverified. Differential claims (403→200, WAF bypass) require the same endpoint/method/identity baseline vs modified comparison — status or body length alone is not execution proof. Include root-cause keywords so fingerprint dedupe catches repeats."
 
+// workerMemoryDiscipline is code-owned so a DB prompt edit cannot drop the
+// already-tried / write-back rules that keep workers from repeating work.
+const workerMemoryDiscipline = "\n\n**Memory discipline**: relevant_memory entries tagged dead_end are already-tried work; do not repeat those probes unless this intent supplies new evidence or changed conditions. Check memory_search or failed_angles before unsure probes. Persist conclusions with record_fact, record_coverage, or memory_remember; text-only conclusions are lost."
+
 // artifactSpec is section [C]: the code-owned, non-editable tail appended to every
 // pentest agent's prompt — intermediate artifacts must land in the shared work
 // dir, never /tmp. Guaranteed present regardless of how the DB body is edited.
@@ -524,7 +528,7 @@ func workerSystemParts(proxyAddr, caCert, dataDir, runDir string) (staticPart, d
 	// caCert is present only when the recording MITM is on, which is exactly when
 	// the traffic_* tools are registered — so it gates the traffic-tool note.
 	// Optional finding guidance is added for every role after tool resolution.
-	staticPart = body + untrustedContentTail(body) + workerTrafficBlock(caCert != "") + workerOffenseIntelRules + workerFindingDriveBlock + workerVerificationDiscipline
+	staticPart = body + untrustedContentTail(body) + workerTrafficBlock(caCert != "") + workerOffenseIntelRules + workerFindingDriveBlock + workerVerificationDiscipline + workerMemoryDiscipline
 	dynamicHead = workerArtifactSpec(runDir) + noiseProfileBlock()
 	return staticPart, dynamicHead
 }
@@ -638,6 +642,26 @@ func writeIntentAutoScope(as *db.AssetStore, taskID int64, assets []*db.Asset, c
 // max_turns) and a per-kind breakdown of what was written back (so an intent that
 // explored but persisted nothing isn't mistaken for done, and the engine can log
 // facts/assets/findings separately instead of lumping them under "facts").
+
+// keepExtraTools restores host tools that tool-RAG dropped. Those tools are
+// not in the ranked catalog, so a short intent query would hide them.
+func keepExtraTools(tools, extra []actool.CoreTool) []actool.CoreTool {
+	if len(extra) == 0 {
+		return tools
+	}
+	have := make(map[string]bool, len(tools))
+	for _, t := range tools {
+		have[t.Name()] = true
+	}
+	for _, t := range extra {
+		if t != nil && !have[t.Name()] {
+			tools = append(tools, t)
+			have[t.Name()] = true
+		}
+	}
+	return tools
+}
+
 func (w *Worker) Execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string)) (harness.TerminalReason, WriteCounts, string, string, error) {
 	return w.execute(ctx, name, taskID, as, ts, intent, hooks, emit, enr, notifyFinding, "", "")
 }
@@ -720,6 +744,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	})
 	tools, def, cleanup := AugmentTools(WithToolQuery(ctx, workerToolQuery(intent, ts)), "worker", base)
 	defer cleanup()
+	tools = keepExtraTools(tools, w.extraTools)
 	if lean {
 		// Whitelist applies after augmentation too: skills/MCP tools not named in
 		// the lean whitelist stay unavailable, and deferred tools cannot reveal them.
@@ -911,6 +936,7 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	if _, wrapped := opts.Hooks.(idleTurnHooks); !wrapped {
 		opts.Hooks = WrapIdleTurnHooks(opts.Hooks, IdleTurnLimit(ctx), name)
 	}
+	opts.Hooks = WrapWriteBackHooks(opts.Hooks, name)
 	opts.Hooks = SpillHooks(opts.Hooks, opts.ToolOutputDir)
 	// The session id is the provider-side identity (session header, usage metering)
 	// with or without persistence; Norma only puts it on ctx when it writes a transcript.

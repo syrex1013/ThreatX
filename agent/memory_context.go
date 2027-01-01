@@ -129,13 +129,89 @@ func renderRecallHits(hits []memory.Hit, maxBytes int) string {
 	}
 	var b strings.Builder
 	for _, h := range hits {
-		line := fmt.Sprintf("- [%s/%s #%d score=%.3f] %s\n", h.Source, h.Kind, h.ID, h.Score, truncOutput(h.Snippet, 220))
+		label := h.Source + "/" + h.Kind
+		if cat := strings.TrimSpace(h.Category); cat != "" {
+			label += "/" + cat
+		}
+		line := fmt.Sprintf("- [%s #%d score=%.3f] %s\n", label, h.ID, h.Score, truncOutput(h.Snippet, 220))
 		if b.Len()+len(line) > maxBytes {
 			break
 		}
 		b.WriteString(line)
 	}
 	return strings.TrimSpace(b.String())
+}
+
+// rememberCompanySemantic copies one durable semantic entry into every
+// operator-approved company scope of this exploration. Dedup on
+// (company_id, category, content_hash) makes repeats no-ops. Episodic
+// entries stay task-only.
+func rememberCompanySemantic(ctx context.Context, pg *db.DB, explorationID int64, entry memory.Entry) {
+	if pg == nil || explorationID <= 0 {
+		return
+	}
+	if strings.TrimSpace(entry.Content) == "" {
+		return
+	}
+	kind := strings.TrimSpace(entry.Kind)
+	if kind == "" {
+		kind = memory.KindSemantic
+	}
+	if kind != memory.KindSemantic {
+		return
+	}
+	entry.Kind = memory.KindSemantic
+	companies, err := pg.TaskCompaniesForExploration(ctx, explorationID)
+	if err != nil || len(companies) == 0 {
+		return
+	}
+	store := memory.New(pg)
+	for _, cid := range companies {
+		if cid <= 0 {
+			continue
+		}
+		if _, _, err := store.Company(cid).Remember(ctx, entry); err != nil {
+			log.Printf("[memory] company promote failed company=%d: %v", cid, err)
+		}
+	}
+}
+
+// supersedeCompanySemantic retires the previous company copies of a corrected
+// semantic entry and writes the replacement into the same approved scopes.
+func supersedeCompanySemantic(ctx context.Context, pg *db.DB, explorationID int64, old, neu memory.Entry) {
+	if pg == nil || explorationID <= 0 {
+		return
+	}
+	oldKind := strings.TrimSpace(old.Kind)
+	if oldKind == "" {
+		oldKind = memory.KindSemantic
+	}
+	newKind := strings.TrimSpace(neu.Kind)
+	if newKind == "" {
+		newKind = memory.KindSemantic
+	}
+	if oldKind != memory.KindSemantic {
+		rememberCompanySemantic(ctx, pg, explorationID, neu)
+		return
+	}
+	companies, err := pg.TaskCompaniesForExploration(ctx, explorationID)
+	if err != nil || len(companies) == 0 {
+		return
+	}
+	if newKind != memory.KindSemantic {
+		neu.Content = ""
+	} else {
+		neu.Kind = memory.KindSemantic
+	}
+	store := memory.New(pg)
+	for _, cid := range companies {
+		if cid <= 0 {
+			continue
+		}
+		if err := store.Company(cid).SupersedeContent(ctx, old.Category, old.Content, neu); err != nil {
+			log.Printf("[memory] company supersede failed company=%d: %v", cid, err)
+		}
+	}
 }
 
 func coverageGapLabels(l *db.CoverageLedger, n int) []string {

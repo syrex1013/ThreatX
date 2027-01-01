@@ -1325,10 +1325,9 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 	}
 }
 
-// settleIfPlanningStopped transitions a task from running -> failed when the
-// planner has entered needs_attention (stopped scheduling retries) and there
-// are no runnable or running intents left. This prevents tasks from staying
-// stuck in "running" forever after all workers fail.
+// settleIfPlanningStopped notes when the planner has entered needs_attention
+// and there are no runnable or running intents left. The task stays resumable:
+// needs_attention is an operator pause, not a terminal failure.
 func (e *Engine) settleIfPlanningStopped(ctx context.Context, t *Task) {
 	if e.IsPaused(t.ID) || e.IsDeleting(t.ID) || isTerminalStatus(e.m.TaskStatus(t.ID)) {
 		return
@@ -1341,11 +1340,9 @@ func (e *Engine) settleIfPlanningStopped(ctx context.Context, t *Task) {
 	if err != nil || hasWork {
 		return
 	}
-	if err := e.m.SetTaskStatus(t.ID, "failed"); err != nil {
-		log.Printf("[engine] task %s failed to settle into failed state: %v", t.ID, err)
-		return
-	}
-	log.Printf("[engine] task %s transitioned running -> failed: no runnable/running intents and planning needs_attention (%s)", t.ID, state.Reason)
+	// needs_attention waits for an operator resume. Marking the task failed
+	// makes that resume impossible, because failed is terminal.
+	log.Printf("[engine] task %s planning needs_attention with no runnable intents (%s)", t.ID, state.Reason)
 }
 
 // staleHeartbeat reports whether a heartbeat tick fired before the last real

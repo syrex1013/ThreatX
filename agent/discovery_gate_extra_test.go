@@ -41,8 +41,8 @@ func TestDiscoveryCoverageCrossHostAndMinimumWordlist(t *testing.T) {
 		}
 	}`)
 	res, err := workerTS.recordCoverage().Call(t.Context(), tinyCov, nil)
-	if err != nil || !res.IsError || !strings.Contains(res.Flatten(), "(a)") {
-		t.Fatalf("expected tiny 1-entry wordlist run rejected for (a), got err=%v res=%s", err, res.Flatten())
+	if err != nil || res.IsError || !strings.Contains(res.Flatten(), "(a)") || !strings.Contains(res.Flatten(), "incomplete") {
+		t.Fatalf("expected tiny 1-entry wordlist run recorded as a gap for (a), got err=%v res=%s", err, res.Flatten())
 	}
 
 	// 2. Complete coverage on main.lab.local unlocks exhaustion on main.lab.local ONLY.

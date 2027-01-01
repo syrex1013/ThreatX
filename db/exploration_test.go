@@ -312,7 +312,20 @@ func TestReviveBlockedIntents(t *testing.T) {
 
 	backdate := func(id int64) {
 		t.Helper()
-		if _, err := d.Exec(`UPDATE exploration_nodes SET updated_at = now() - interval '10 minutes' WHERE id=$1`, id); err != nil {
+		tx, err := d.Begin()
+		if err != nil {
+			t.Fatal(err)
+		}
+		// The updated_at trigger would rewrite a plain backdate to now().
+		if _, err := tx.Exec(`SET LOCAL session_replication_role = replica`); err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+		if _, err := tx.Exec(`UPDATE exploration_nodes SET updated_at = now() - interval '10 minutes' WHERE id=$1`, id); err != nil {
+			_ = tx.Rollback()
+			t.Fatal(err)
+		}
+		if err := tx.Commit(); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -341,7 +354,12 @@ func TestReviveBlockedIntents(t *testing.T) {
 	}
 	setBlocked(a, "worker_error")
 	setBlocked(q, "llm_quota_exhausted")
-	setBlocked(fresh, "worker_error") // updated_at stays recent
+	if err := es.SetIntentState(fresh, "blocked"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.Exec(`UPDATE exploration_nodes SET blocked_reason=$1 WHERE id=$2`, "worker_error", fresh); err != nil {
+		t.Fatal(err)
+	}
 
 	ids, err := es.ReviveBlockedIntents(5*time.Minute, 3)
 	if err != nil {
@@ -370,9 +388,13 @@ func TestReviveBlockedIntents(t *testing.T) {
 	}
 
 	// Cap: three revives per block episode, then no more.
-	setBlocked(a, "worker_error")
-	if _, err := es.ReviveBlockedIntents(5*time.Minute, 3); err != nil {
-		t.Fatal(err)
+	// One revive already happened after the done reset.
+	for i := 0; i < 2; i++ {
+		setBlocked(a, "worker_error")
+		ids, err = es.ReviveBlockedIntents(5*time.Minute, 3)
+		if err != nil || len(ids) != 1 || ids[0] != a {
+			t.Fatalf("revive %d under cap: ids=%v err=%v", i+2, ids, err)
+		}
 	}
 	setBlocked(a, "worker_error")
 	ids, err = es.ReviveBlockedIntents(5*time.Minute, 3)
@@ -402,7 +424,7 @@ func TestExhaustedResumableIntents(t *testing.T) {
 	if err := es.SetIntentState(e, "exhausted"); err != nil {
 		t.Fatal(err)
 	}
-	fid, err := es.AddNode("fact", map[string]any{"text": "observed 500"}, 5, "done", "worker-1", nil)
+	fid, err := es.AddNode("fact", map[string]any{"text": "observed 500"}, 5, "confirmed", "worker-1", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -104,6 +104,7 @@ func TestCompactorMajorAbortsSwapOnBlockFailure(t *testing.T) {
 	prov := &failNthProvider{n: 2, err: errors.New("429 rate limit: plan credits")}
 	c := NewCompactor(prov, "test-model")
 	c.params.R = 1 // stamps at round 1, round_no=100 → eligible
+	c.params.K = 2 // each intent+fact pair is one block
 	c.major(context.Background(), ts)
 
 	after, err := ts.ActiveDigests()

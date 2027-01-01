@@ -272,6 +272,26 @@ func (m *Memory) Supersede(ctx context.Context, oldID int64, e Entry) (int64, er
 	return id, tx.Commit()
 }
 
+// Entry loads one exploration-scoped memory row by id. Used when a correction
+// must also retire the matching company-scoped copy.
+func (m *Memory) Entry(ctx context.Context, id int64) (Entry, error) {
+	if m.st == nil || m.st.db == nil {
+		return Entry{}, errNoDB
+	}
+	if id <= 0 {
+		return Entry{}, errors.New("memory: id is required")
+	}
+	var e Entry
+	err := m.st.db.QueryRowContext(ctx, `
+SELECT kind, category, title, content
+FROM memory_entries
+WHERE id=$1 AND exploration_id=$2`, id, m.expID).Scan(&e.Kind, &e.Category, &e.Title, &e.Content)
+	if err != nil {
+		return Entry{}, err
+	}
+	return e, nil
+}
+
 // rememberSQL / supersedeSQL pick the column list matching whether the
 // pgvector embedding column exists — deployments without the extension must
 // not name it at all.
@@ -689,13 +709,51 @@ ON CONFLICT (company_id, category, content_hash) WHERE company_id IS NOT NULL DO
     kind = EXCLUDED.kind,
     title = EXCLUDED.title,
     content = EXCLUDED.content,
-    expires_at = COALESCE(EXCLUDED.expires_at, memory_entries.expires_at)
+    expires_at = COALESCE(EXCLUDED.expires_at, memory_entries.expires_at),
+    status = 'active'
 RETURNING id, (xmax = 0)`,
 		c.companyID, kind, orDefault(e.Category, "note"), e.Title, content, hash(content), expires).Scan(&id, &inserted)
 	if err != nil {
 		return 0, false, err
 	}
 	return id, inserted, nil
+}
+
+// SupersedeContent retires the active company row matching oldCategory and
+// oldContent, then writes newEntry. Same-hash corrections update in place.
+func (c *Company) SupersedeContent(ctx context.Context, oldCategory, oldContent string, newEntry Entry) error {
+	if c.st == nil || c.st.db == nil {
+		return errNoDB
+	}
+	if c.companyID <= 0 {
+		return errors.New("memory: company id is required")
+	}
+	oldContent = strings.TrimSpace(oldContent)
+	newContent := strings.TrimSpace(newEntry.Content)
+	oldCategory = orDefault(oldCategory, "note")
+	if oldContent == "" {
+		if newContent == "" {
+			return nil
+		}
+		_, _, err := c.Remember(ctx, newEntry)
+		return err
+	}
+	newCategory := orDefault(newEntry.Category, "note")
+	if newContent != "" && oldCategory == newCategory && hash(oldContent) == hash(newContent) {
+		_, _, err := c.Remember(ctx, newEntry)
+		return err
+	}
+	if _, err := c.st.db.ExecContext(ctx, `
+UPDATE memory_entries SET status='superseded'
+WHERE company_id=$1 AND category=$2 AND content_hash=$3 AND status='active'`,
+		c.companyID, oldCategory, hash(oldContent)); err != nil {
+		return err
+	}
+	if newContent == "" || orDefault(newEntry.Kind, KindSemantic) != KindSemantic {
+		return nil
+	}
+	_, _, err := c.Remember(ctx, newEntry)
+	return err
 }
 
 // Recall runs FTS + trigram recall over the company's active memory entries,

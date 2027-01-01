@@ -476,7 +476,9 @@ func (t *transport) RoundTrip(req *http.Request) (*http.Response, error) {
 		req.Header.Set("User-Agent", ua)
 	}
 	task := taskKey(req.Context())
-	if task == "" || req.Method != http.MethodGet || (req.Body != nil && req.Body != http.NoBody) {
+	// A gated GET must dial again: the pin and the name's addresses can change
+	// between two identical URLs, and a cached body would skip that check.
+	if task == "" || req.Method != http.MethodGet || (req.Body != nil && req.Body != http.NoBody) || intercept.GateOn(req.Context()) {
 		return t.send(req)
 	}
 	// The key holds the headers: a request with other credentials is its own.

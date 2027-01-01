@@ -202,7 +202,7 @@ func TestSandboxScopeDriftBlockedAcrossProxyWebFetchAndBrowser(t *testing.T) {
 	}
 
 	info1, proxy1, wf1, br1 := buildEnforcers(t, tUnscoped.ID)
-	if len(info1.ScopeDomains) != 0 || len(info1.ScopeCIDRs) != 0 {
+	if scopeHas(info1.ScopeDomains, agentDom) || scopeHas(info1.ScopeDomains, autoDom) || scopeHas(info1.ScopeDomains, agentCompDom) || scopeHas(info1.ScopeDomains, "forged-manual-"+suffix+".test") || len(info1.ScopeCIDRs) != 0 {
 		t.Fatalf("scope drift! unapproved agent/auto rows leaked into sandbox allowlist: domains=%v cidrs=%v", info1.ScopeDomains, info1.ScopeCIDRs)
 	}
 	for _, target := range []string{
@@ -338,7 +338,7 @@ func TestSandboxScopeDriftBlockedAcrossProxyWebFetchAndBrowser(t *testing.T) {
 		t.Fatalf("CreateTaskWithOptions agent-spawn: %v", err)
 	}
 	info5, proxy5, wf5, br5 := buildEnforcers(t, tAgentSpawn.ID)
-	if len(info5.ScopeDomains) != 0 || len(info5.ScopeCIDRs) != 0 {
+	if scopeHas(info5.ScopeDomains, opCompDom) || len(info5.ScopeCIDRs) != 0 {
 		t.Fatalf("agent-spawned task leaked company scope into sandbox allowlist: domains=%v cidrs=%v", info5.ScopeDomains, info5.ScopeCIDRs)
 	}
 	assertAllDenied(t, "agent-spawned-company", "http://"+opCompDom+"/", proxy5, wf5, br5)

@@ -37,6 +37,8 @@ func TestMain(m *testing.M) {
 	// contending on shared tables and the advisory lock below stops
 	// serializing go test ./... across packages.
 	db.SuffixTestDatabase("agent")
+	// Scope tests assert the default policy: agent rows stay unapproved.
+	os.Setenv("THREATX_AGENT_SCOPE_AUTO_APPROVE", "false")
 	dsn, _, err := db.DSN()
 	if err != nil {
 		os.Exit(run())

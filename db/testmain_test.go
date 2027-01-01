@@ -18,6 +18,7 @@ func TestMain(m *testing.M) {
 	// contending on shared tables and the advisory lock below stops
 	// serializing go test ./... across packages.
 	SuffixTestDatabase("db")
+	os.Setenv("THREATX_AGENT_SCOPE_AUTO_APPROVE", "false")
 	box, _ := newSecretBox(testSecretKey)
 	activeSecretBox.Store(box)
 	dsn, _, err := DSN()

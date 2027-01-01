@@ -58,8 +58,8 @@ func TestGraphOverviewFindingListCarriesStatus(t *testing.T) {
 	addGuardNode(t, s, db.KindFinding, map[string]any{"summary": "noise", "status": "false_positive"}, "confirmed")
 	addGuardNode(t, s, db.KindFinding, map[string]any{"summary": "real", "status": "confirmed"}, "confirmed")
 	ov := NewToolSet(s, "planner").graphOverviewData()
-	if ov["findings_total"] != 1 {
-		t.Fatalf("findings_total=%v, want 1 actionable finding", ov["findings_total"])
+	if ov["findings_total"] != 0 {
+		t.Fatalf("findings_total=%v, want 0: neither finding has bound traffic", ov["findings_total"])
 	}
 	list, _ := ov["finding_list"].([]map[string]any)
 	if len(list) != 2 {

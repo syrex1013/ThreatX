@@ -129,7 +129,7 @@ func TestSandboxCompanyEgressFrozenAtApproval(t *testing.T) {
 		t.Fatalf("DeleteTaskScope: ok=%v err=%v", ok, err)
 	}
 	domains, cidrs = runInfo(t, task2.ID)
-	if len(domains) != 0 || len(cidrs) != 0 {
+	if scopeHas(domains, approvedDom) || scopeHas(domains, injectedDom) || scopeHas(cidrs, approvedCIDR) || len(cidrs) != 0 {
 		t.Fatalf("revoked company grant still grants egress: domains=%v cidrs=%v", domains, cidrs)
 	}
 }

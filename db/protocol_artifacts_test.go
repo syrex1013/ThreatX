@@ -61,7 +61,7 @@ func TestProtocolArtifactsValidationAndSecretGuard(t *testing.T) {
 	}
 	if _, err := as.CreateProtocolArtifact(taskID, 0, "wechat", "", map[string]any{
 		"app_secret": "plaintext-value", "api_key": "LTAI123",
-	}); err == nil || !strings.Contains(err.Error(), "app_secret") {
+	}); err == nil || !strings.Contains(err.Error(), "plaintext secret") {
 		t.Fatalf("plaintext secret metadata accepted: err=%v", err)
 	}
 	if _, err := as.CreateProtocolArtifact(taskID, 0, "wechat", "", map[string]any{

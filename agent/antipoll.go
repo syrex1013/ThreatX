@@ -32,16 +32,26 @@ var (
 	untrustedFenceRe = regexp.MustCompile(`(?m)^<<<(?:END_)?UNTRUSTED_OUTPUT [^\r\n]+>>>>\r?\n?`)
 )
 
+// readOnlyProbeTools are bounded read-only probes whose identical repeats
+// are treated as polling, same as Bash/WebFetch.
+var readOnlyProbeTools = map[string]bool{
+	"dir_probe": true, "nuclei_scan": true, "ssrf_probe": true, "tcp_probe": true,
+	"sql_probe": true, "raw_http": true, "waf_probe": true, "waf_differential": true,
+}
+
+type pollStreak struct {
+	respHash string
+	repeats  int
+}
+
 type pollLoopDetector struct {
-	pending      map[string]string // toolUseID -> canonical read-only poll signature
-	lastSig      string
-	lastRespHash string
-	sawSleep     bool
-	repeats      int
+	pending  map[string]string // toolUseID -> canonical read-only poll signature
+	streaks  map[string]*pollStreak
+	sawSleep bool
 }
 
 func newPollLoopDetector() *pollLoopDetector {
-	return &pollLoopDetector{pending: map[string]string{}}
+	return &pollLoopDetector{pending: map[string]string{}, streaks: map[string]*pollStreak{}}
 }
 
 func (d *pollLoopDetector) onToolUse(toolUseID, toolName, inputJSON string) {
@@ -85,14 +95,58 @@ func (d *pollLoopDetector) onToolUse(toolUseID, toolName, inputJSON string) {
 		d.pending[toolUseID] = "WebFetch:" + strings.TrimSpace(in.URL)
 		return
 	}
-	// Other tools (e.g. ask_operator, record_fact) reset polling streak unless pure read.
+	if toolName == "http_request" {
+		var in struct {
+			Method string `json:"method"`
+		}
+		_ = json.Unmarshal([]byte(inputJSON), &in)
+		m := strings.ToUpper(strings.TrimSpace(in.Method))
+		if m != "" && m != "GET" && m != "HEAD" && m != "OPTIONS" {
+			d.reset()
+			return
+		}
+		d.pending[toolUseID] = "http_request:" + canonicalJSON(inputJSON)
+		return
+	}
+	if readOnlyProbeTools[toolName] {
+		d.pending[toolUseID] = toolName + ":" + canonicalJSON(inputJSON)
+		return
+	}
+	if pollPreserveTool(toolName) {
+		return
+	}
 	d.reset()
+}
+
+func pollPreserveTool(name string) bool {
+	switch name {
+	case "memory_search", "node_detail", "graph_overview", "task_brief", "lease_status", "wait_for_lease":
+		return true
+	}
+	return strings.HasPrefix(name, "list_") || strings.HasPrefix(name, "get_")
+}
+
+func canonicalJSON(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	var v any
+	if err := json.Unmarshal([]byte(s), &v); err != nil {
+		return s
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return s
+	}
+	return string(b)
 }
 
 // onToolResult returns true when the finished call is the last of a degenerate
 // streak: identical call signatures returning identical output. The streak
 // count covers both the sleep-gated pattern (call, sleep, call, ...) and the
-// fast back-to-back pattern with no sleeps at all.
+// fast back-to-back pattern with no sleeps at all. Streaks are kept per
+// signature so a different probe or a control call does not hide a repeat.
 func (d *pollLoopDetector) onToolResult(toolUseID, output string, isError bool) bool {
 	if d == nil {
 		return false
@@ -105,25 +159,22 @@ func (d *pollLoopDetector) onToolResult(toolUseID, output string, isError bool) 
 	normOut := strings.TrimSpace(untrustedFenceRe.ReplaceAllString(output, ""))
 	h := sha256.Sum256([]byte(normOut))
 	respHash := hex.EncodeToString(h[:])
-	if sig == d.lastSig && respHash == d.lastRespHash {
-		d.repeats++
+	st := d.streaks[sig]
+	if st != nil && st.respHash == respHash {
+		st.repeats++
 		threshold := pollLoopRepeatThresholdNoSleep
 		if d.sawSleep {
 			threshold = pollLoopRepeatThreshold
 			d.sawSleep = false
 		}
-		return d.repeats >= threshold
+		return st.repeats >= threshold
 	}
-	d.lastSig = sig
-	d.lastRespHash = respHash
-	d.repeats = 1
+	d.streaks[sig] = &pollStreak{respHash: respHash, repeats: 1}
 	d.sawSleep = false
 	return false
 }
 
 func (d *pollLoopDetector) reset() {
-	d.lastSig = ""
-	d.lastRespHash = ""
-	d.repeats = 0
+	d.streaks = map[string]*pollStreak{}
 	d.sawSleep = false
 }

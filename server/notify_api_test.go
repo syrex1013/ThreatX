@@ -263,7 +263,8 @@ func TestNotifyEndToEndRealtimeDelivery(t *testing.T) {
 		t.Fatalf("expected 1 message sent, got %d", hook.count())
 	}
 	text := markdownText(t, hook.last(t))
-	for _, want := range []string{"SQL injection", "High", "Summary"} {
+	// Registration caps an unverified high finding to medium.
+	for _, want := range []string{"SQL injection", "Medium", "Summary"} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("message body is missing %q:\n%s", want, text)
 		}

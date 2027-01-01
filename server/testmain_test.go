@@ -40,6 +40,7 @@ func TestMain(m *testing.M) {
 	// contending on shared tables and the advisory lock below stops
 	// serializing go test ./... across packages.
 	db.SuffixTestDatabase("server")
+	os.Setenv("THREATX_AGENT_SCOPE_AUTO_APPROVE", "false")
 	// Fixed test key via env: NewManager's InitSecrets then writes no key file.
 	// Not in the sealed-environment helper process (envseal_linux_test.go): it must see
 	// the empty THREATX_SECRET_KEY the parent test set.

@@ -61,12 +61,15 @@ func HarvestIntentMemory(ctx context.Context, ts *db.ExplorationStore, as *db.As
 	_, _ = as.AddFailedAngle(in.TaskID, in.WorkerName, host, in.IntentSummary, summary)
 	if pg != nil {
 		mem := memory.New(pg).Scope(in.ExplorationID)
-		_, _, _ = mem.Remember(ctx, memory.Entry{
+		entry := memory.Entry{
 			Kind:     memory.KindSemantic,
 			Category: "dead_end",
 			Title:    clipSkillDesc(in.IntentSummary),
 			Content:  summary,
-		})
+		}
+		if _, _, err := mem.Remember(ctx, entry); err == nil {
+			rememberCompanySemantic(ctx, pg, in.ExplorationID, entry)
+		}
 	}
 	if pg != nil {
 		for _, h := range intentHarvestDeadHosts(trace) {

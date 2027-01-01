@@ -6,6 +6,8 @@ All notable changes to this project are documented in this file. The format is b
 
 ### Fixed
 
+- **Test suite matches current gates.** Scope tests pin the default unapproved agent-scope policy. Gated GETs skip the egress response cache so a rebound name is dial-checked. Intent churn no longer treats the token `api` as a shared risk class. Compaction keeps active digests when no block is large enough to replace them. Tool-RAG keeps host-provided worker tools. Revive tests can backdate `updated_at` past the trigger. Unverified findings notify at the capped medium severity. Protocol artifact secret-guard tests accept rejection of either plaintext key.
+- **Workers persist progress and reuse durable memory.** Semantic `memory_remember` and auto-harvested dead ends promote immediately into the task's approved company scope. Recall labels include memory category so `dead_end` entries are visible. Duplicate read-only probes are tracked per signature across control calls. A worker that probes and stops with nothing persisted gets one write-back reminder.
 - **Workers keep durable memory across long runs.** Tool-RAG now always keeps `memory_remember`, `memory_search`, `failed_angles`, `attack_state`, `record_coverage`, `route_catalog`, and `dead_host`. Session resets checkpoint the dying transcript into memory and inject it on retry. Settled intents with no findings auto-record dead ends and dead hosts. Intent churn rejects paraphrased respawns. Compaction uses the first healthy chain profile instead of the smallest fallback window. Restart immediately reopens leftover `running` claims.
 
 ## [0.13.8] - 2026-12-31
