@@ -808,6 +808,9 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	// carry target-influenced fields (PageTitle, Description, etc.) and go into
 	// the launch user message inside workerEnv's data envelope (#124).
 	dynamicTail += renderIntentTask(intent)
+	if block := PriorAttemptCheckpointBlock(ctx, ts, intent.ID); block != "" {
+		dynamicTail += block
+	}
 	dynamicTail += skillRoutingBlockForWorker(def.SkillEntries, intent, ts)
 	dynamicTail += techniqueBlockForWorker(intent, ts)
 	if as != nil {

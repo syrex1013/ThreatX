@@ -34,6 +34,8 @@ var toolRAGCore = map[string]bool{
 	"record_fact": true, "insert_assets": true, "report_finding": true, "list_findings": true,
 	"graph_overview": true, "node_detail": true, "add_intent": true, "steer_work": true,
 	"ask_operator": true, "prove_goal": true, "goal_met": true, "list_assets": true, "lease_status": true, "wait_for_lease": true, "task_brief": true,
+	"memory_remember": true, "memory_search": true, "failed_angles": true, "attack_state": true,
+	"record_coverage": true, "route_catalog": true, "dead_host": true,
 }
 
 type toolQueryKey struct{}

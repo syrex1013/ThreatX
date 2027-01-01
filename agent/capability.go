@@ -368,6 +368,9 @@ var capabilityChainFallback = map[string][]string{
 // prove_goal gate matches this prefix + the finding node id.
 const chainReviewMarker = "Chain review finding #"
 
+// IntentSummaryOf returns the intent summary payload field for engine hooks.
+func IntentSummaryOf(n *db.Node) string { return intentSummaryOf(n) }
+
 func intentSummaryOf(n *db.Node) string {
 	var p struct {
 		Summary string `json:"summary"`

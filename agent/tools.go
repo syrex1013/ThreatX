@@ -6,12 +6,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
-	"unicode"
 
 	acperm "github.com/Autumn-27/norma/permission"
 	actool "github.com/Autumn-27/norma/tool"
@@ -163,7 +161,7 @@ type ToolSet struct {
 	strictGateConstant  *bool
 	worker              string
 	taskID              int64 // PG tasks.id; 0 when unknown (tests / orchestrator cross-task reads)
-	taskWorkers         int  // engine worker concurrency; 0 = default frontier target only
+	taskWorkers         int   // engine worker concurrency; 0 = default frontier target only
 	// coverageDisabled mirrors tasks.coverage_enabled=false. Stored inverted so the
 	// zero value (all existing ToolSet constructions) means ENABLED — matching the
 	// DB default (true). When true: graphOverviewData drops the coverage block, the
@@ -1540,114 +1538,9 @@ type intentItem struct {
 // parent_ids empty for a top-level brand-new direction; it falls back to the origin
 // fact. This enforces at the creation path that "every intent links to a fact node and
 // is finding-driven rather than planned out of thin air".
-// intentChurnPrefixMin is the minimum shared normalized-summary prefix that
-// counts as a near-duplicate respawn of the same probe line.
-const intentChurnPrefixMin = 80
-
-// normalizeIntentChurnSummary lowercases and collapses whitespace/punctuation
-// so planner rephrasings of the same probe fingerprint identically.
-func normalizeIntentChurnSummary(s string) string {
-	var b strings.Builder
-	prevSpace := false
-	for _, r := range strings.ToLower(s) {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) {
-			b.WriteRune(r)
-			prevSpace = false
-			continue
-		}
-		if !prevSpace {
-			b.WriteByte(' ')
-			prevSpace = true
-		}
-	}
-	return strings.TrimSpace(b.String())
-}
-
-func intentChurnAssetKey(ids []int64) string {
-	if len(ids) == 0 {
-		return ""
-	}
-	sorted := append([]int64(nil), ids...)
-	slices.Sort(sorted)
-	var b strings.Builder
-	for i, id := range sorted {
-		if i > 0 {
-			b.WriteByte(',')
-		}
-		b.WriteString(strconv.FormatInt(id, 10))
-	}
-	return b.String()
-}
-
-func intentPayloadAssetIDs(payload map[string]any) []int64 {
-	raw, ok := payload["asset_ids"]
-	if !ok {
-		return nil
-	}
-	switch v := raw.(type) {
-	case []any:
-		out := make([]int64, 0, len(v))
-		for _, x := range v {
-			switch n := x.(type) {
-			case float64:
-				if int64(n) > 0 {
-					out = append(out, int64(n))
-				}
-			case int64:
-				if n > 0 {
-					out = append(out, n)
-				}
-			case json.Number:
-				if i, err := n.Int64(); err == nil && i > 0 {
-					out = append(out, i)
-				}
-			}
-		}
-		return out
-	case []float64:
-		out := make([]int64, 0, len(v))
-		for _, n := range v {
-			if int64(n) > 0 {
-				out = append(out, int64(n))
-			}
-		}
-		return out
-	default:
-		return nil
-	}
-}
-
-func intentChurnSummariesMatch(a, b string) bool {
-	if a == "" || b == "" {
-		return false
-	}
-	if a == b {
-		return true
-	}
-	n := len(a)
-	if len(b) < n {
-		n = len(b)
-	}
-	if n < intentChurnPrefixMin {
-		return false
-	}
-	return a[:intentChurnPrefixMin] == b[:intentChurnPrefixMin]
-}
-
-func intentChurnStateWatched(state string) bool {
-	switch state {
-	case "done", "exhausted", "blocked", "open", "running", "paused":
-		return true
-	default:
-		return false
-	}
-}
-
 // checkIntentChurn rejects respawns of the same probe line already present in
-// this exploration. Matches normalized summary exactly, or a shared >=80-char
-// normalized prefix. When asset_ids are present on either side, they must match
-// too (stable payload key; no technique field on the current schema).
-// Open/running/paused duplicates are rejected too to avoid double-dispatch.
+// this exploration using normalized summary, token/trigram similarity, and
+// shared target/risk anchors. Open/running/paused duplicates are rejected too.
 func (t *ToolSet) checkIntentChurn(it intentItem) error {
 	if t.ts == nil {
 		return nil
@@ -1675,10 +1568,11 @@ func (t *ToolSet) checkIntentChurn(it intentItem) error {
 			continue
 		}
 		priorAssets := intentChurnAssetKey(intentPayloadAssetIDs(payload))
-		if newAssets != "" || priorAssets != "" {
-			if newAssets != priorAssets {
-				continue
-			}
+		if intentChurnAssetsBlockDuplicate(newAssets, priorAssets, norm, prior) {
+			continue
+		}
+		if intentChurnNovelEvidence(it, n, t.ts) {
+			continue
 		}
 		return fmt.Errorf("duplicate of intent #%d (state=%s): normalized summary matches a prior probe; cite a new evidence delta (distinct finding/fact, asset, or technique) before respawning this direction", n.ID, n.State)
 	}

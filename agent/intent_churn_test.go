@@ -102,6 +102,9 @@ func TestNormalizeIntentChurnSummary(t *testing.T) {
 	if a != "probe api v1 users" {
 		t.Fatalf("got %q", a)
 	}
+	if got := normalizeIntentChurnSummary("Enumerate changelly.com subdomains"); got != "enumerate changelly.com subdomains" {
+		t.Fatalf("dots must survive normalize, got %q", got)
+	}
 }
 
 func TestIntentChurnSummariesMatchPrefixAndExact(t *testing.T) {
@@ -116,6 +119,44 @@ func TestIntentChurnSummariesMatchPrefixAndExact(t *testing.T) {
 	}
 	if intentChurnSummariesMatch("short a", "short b") {
 		t.Fatal("short distinct summaries must not match")
+	}
+}
+
+func TestAddIntentRejectsSubdomainParaphraseDuplicates(t *testing.T) {
+	ts := guardTaskStore(t)
+	tsx := NewToolSet(ts, "planner")
+	first := callGuardTool(t, tsx.addIntent(), `{"summary":"Enumerate and test untested changelly.com subdomains discovered in recon"}`)
+	if first.IsError {
+		t.Fatalf("first intent: %s", first.Flatten())
+	}
+	nodes, _ := ts.ListByKind(db.KindIntent, 10)
+	_ = ts.SetIntentState(nodes[0].ID, "exhausted")
+
+	for _, summary := range []string{
+		"Deep enumeration of remaining untested changelly.com subdomains",
+		"Live-host triage of ~130 untested changelly.com subdomains",
+		"Continue the blocked subdomain-depth enumeration on changelly.com",
+	} {
+		dup := callGuardTool(t, tsx.addIntent(), `{"summary":"`+summary+`"}`)
+		if !dup.IsError || !strings.Contains(dup.Flatten(), "duplicate of intent #") {
+			t.Fatalf("expected duplicate for %q, got %s", summary, dup.Flatten())
+		}
+	}
+}
+
+func TestAddIntentAllowsDistinctHostAngle(t *testing.T) {
+	ts := guardTaskStore(t)
+	tsx := NewToolSet(ts, "planner")
+	first := callGuardTool(t, tsx.addIntent(), `{"summary":"PostHog telemetry read on api.changelly.com for idor"}`)
+	if first.IsError {
+		t.Fatal(first.Flatten())
+	}
+	nodes, _ := ts.ListByKind(db.KindIntent, 10)
+	_ = ts.SetIntentState(nodes[0].ID, "done")
+
+	ok := callGuardTool(t, tsx.addIntent(), `{"summary":"Fuzz /api/signup/precheck invite codes on app.changelly.com"}`)
+	if ok.IsError {
+		t.Fatalf("distinct angle should pass: %s", ok.Flatten())
 	}
 }
 

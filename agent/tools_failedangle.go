@@ -65,16 +65,26 @@ func failedAnglesContextForHosts(taskID int64, as *db.AssetStore, hosts []string
 	if taskID <= 0 || as == nil {
 		return ""
 	}
-	rows, err := as.ListFailedAngles(taskID, 10)
+	rows, err := as.ListFailedAngles(taskID, 60)
 	if err != nil || len(rows) == 0 {
 		return ""
 	}
+	const show = 30
+	var matched, global []db.FailedAngle
+	for _, f := range rows {
+		if len(hosts) > 0 && f.Host != "" && hostMatches(f.Host, hosts) {
+			matched = append(matched, f)
+		} else {
+			global = append(global, f)
+		}
+	}
+	ordered := append(matched, global...)
+	if len(ordered) > show {
+		ordered = ordered[:show]
+	}
 	var b strings.Builder
 	b.WriteString("### dead-end angles (already tried; do not repeat blindly)\n")
-	for _, f := range rows {
-		if f.Host != "" && !hostMatches(f.Host, hosts) {
-			continue
-		}
+	for _, f := range ordered {
 		b.WriteString("- ")
 		if f.Host != "" {
 			b.WriteString(f.Host + ": ")

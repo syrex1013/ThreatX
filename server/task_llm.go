@@ -1152,7 +1152,22 @@ func (r *taskLLMRuntime) CompactionWindow() int {
 		}
 		return (agent.Config{}).CompactionWindow()
 	}
-	minimum, healthy := 0, 0
+	for _, entry := range chain {
+		if p, err := r.s.m.pg.ProfileByID(entry.ProfileID); err == nil && p != nil && p.PoolExclude {
+			continue
+		}
+		if entry.Status != "" && entry.Status != "ready" {
+			continue
+		}
+		if r.s.llmHealth != nil && r.s.llmHealth.IsOpen(entry.ProfileID) {
+			continue
+		}
+		cfg, ok := r.s.loadProfileConfig(entry.ProfileID)
+		if !ok {
+			continue
+		}
+		return cfg.CompactionWindow()
+	}
 	for _, entry := range chain {
 		if p, err := r.s.m.pg.ProfileByID(entry.ProfileID); err == nil && p != nil && p.PoolExclude {
 			continue
@@ -1161,29 +1176,7 @@ func (r *taskLLMRuntime) CompactionWindow() int {
 		if !ok {
 			continue
 		}
-		window := cfg.CompactionWindow()
-		if minimum == 0 || window < minimum {
-			minimum = window
-		}
-		// The window only bounds failover to a profile that can actually serve
-		// the run: quota-exhausted entries and profiles whose breaker is open are
-		// skipped by the router, so a dead low-window profile must not shrink the
-		// budget (it made long sessions refuse every request with ErrNoaBudget).
-		if entry.Status != "" && entry.Status != "ready" {
-			continue
-		}
-		if r.s.llmHealth != nil && r.s.llmHealth.IsOpen(entry.ProfileID) {
-			continue
-		}
-		if healthy == 0 || window < healthy {
-			healthy = window
-		}
-	}
-	if healthy > 0 {
-		return healthy
-	}
-	if minimum > 0 {
-		return minimum
+		return cfg.CompactionWindow()
 	}
 	return (agent.Config{}).CompactionWindow()
 }

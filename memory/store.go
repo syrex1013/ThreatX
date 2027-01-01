@@ -194,6 +194,30 @@ func (m *Memory) Remember(ctx context.Context, e Entry) (int64, bool, error) {
 	return id, inserted, nil
 }
 
+// ContentByTitle returns the newest active memory content with this exact
+// category and title. Empty string means no row. Used for deterministic
+// checkpoint reload where recall snippets would truncate the payload.
+func (m *Memory) ContentByTitle(ctx context.Context, category, title string) (string, error) {
+	if m.st == nil || m.st.db == nil {
+		return "", errNoDB
+	}
+	category = strings.TrimSpace(category)
+	title = strings.TrimSpace(title)
+	if category == "" || title == "" {
+		return "", nil
+	}
+	var content string
+	err := m.st.db.QueryRowContext(ctx, `
+SELECT content FROM memory_entries
+WHERE exploration_id=$1 AND category=$2 AND title=$3 AND status='active'
+  AND (expires_at IS NULL OR expires_at > now())
+ORDER BY id DESC LIMIT 1`, m.expID, category, title).Scan(&content)
+	if err == sql.ErrNoRows {
+		return "", nil
+	}
+	return content, err
+}
+
 // Supersede marks oldID superseded and inserts e as its replacement, linked
 // via supersedes_id. Use when a fact is corrected rather than repeated.
 func (m *Memory) Supersede(ctx context.Context, oldID int64, e Entry) (int64, error) {

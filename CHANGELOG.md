@@ -4,6 +4,10 @@ All notable changes to this project are documented in this file. The format is b
 
 ## [Unreleased]
 
+### Fixed
+
+- **Workers keep durable memory across long runs.** Tool-RAG now always keeps `memory_remember`, `memory_search`, `failed_angles`, `attack_state`, `record_coverage`, `route_catalog`, and `dead_host`. Session resets checkpoint the dying transcript into memory and inject it on retry. Settled intents with no findings auto-record dead ends and dead hosts. Intent churn rejects paraphrased respawns. Compaction uses the first healthy chain profile instead of the smallest fallback window. Restart immediately reopens leftover `running` claims.
+
 ## [0.13.8] - 2026-12-31
 
 ### Added

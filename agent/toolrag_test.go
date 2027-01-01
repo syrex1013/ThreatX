@@ -149,6 +149,30 @@ func TestToolRAGDeterministic(t *testing.T) {
 
 // Pins the keep set beyond the core list: harness tools, Skill and deferred names
 // are never hidden, even when the query matches something else.
+func TestToolRAGKeepsMemoryAndCoordinationTools(t *testing.T) {
+	keep := toolRAGKeep(nil)
+	catalog := ragCatalog(25)
+	for _, name := range []string{
+		"memory_remember", "memory_search", "failed_angles", "attack_state",
+		"record_coverage", "route_catalog", "dead_host",
+	} {
+		catalog = append(catalog, ragTool(name, "coordination and durable task memory"))
+	}
+	out, projected, err := projectTools("enumerate changelly.com live hosts for sql injection", catalog, keep, 2, bm25Score)
+	if err != nil || !projected {
+		t.Fatalf("projected=%v err=%v", projected, err)
+	}
+	n := ragNames(out)
+	for _, want := range []string{
+		"memory_remember", "memory_search", "failed_angles", "attack_state",
+		"record_coverage", "route_catalog", "dead_host", "record_fact",
+	} {
+		if !slices.Contains(n, want) {
+			t.Fatalf("%s hidden by tool-rag: %v", want, n)
+		}
+	}
+}
+
 func TestToolRAGKeepsHarnessSkillAndDeferred(t *testing.T) {
 	in := append(ragCatalog(15), actool.DefaultTools()...)
 	in = append(in, ragTool("Skill", "Load a skill"), ragTool("mcp__srv__crawl", "Crawl pages"))

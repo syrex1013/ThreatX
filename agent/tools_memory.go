@@ -64,7 +64,7 @@ func (t *ToolSet) memorySearchTool() actool.CoreTool {
 // the hit id via supersedes_id.
 func (t *ToolSet) memoryRememberTool() actool.CoreTool {
 	return t.writeExpTool("memory_remember",
-		"Store durable memory for this task so later workers/planner recall it without re-deriving it. kind=episodic for short-lived run context (set ttl_hours, e.g. 24), kind=semantic for confirmed reusable knowledge (a dead end, a working bypass, a credential shape, a target quirk). Repeating identical content is deduplicated automatically. Prefer recording a graph fact (record_fact) for findings-grade evidence; use this for cross-cutting knowledge that does not fit the graph.",
+		"Store durable reusable operational knowledge so later workers/planner do not re-derive it: working bypasses, credential shapes, auth quirks, target architecture notes, tested-surface summaries. kind=episodic for short-lived run context (set ttl_hours); kind=semantic for durable knowledge. Repeating identical content deduplicates. Division of labor: record_fact = positive graph evidence / verified observations anchoring downstream intents or goals; memory_remember = cross-cutting operational knowledge; failed_angles = dead ends / negative results future workers must not re-test without new evidence.",
 		obj(map[string]any{
 			"kind":          str("episodic (TTL'd run context) or semantic (durable knowledge), default semantic"),
 			"category":      str("free-form tag, e.g. dead_end, bypass, credential_shape, endpoint, note"),

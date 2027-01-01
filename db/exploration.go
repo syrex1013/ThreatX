@@ -397,7 +397,7 @@ func (s *ExplorationStore) DeleteGoal(id int64) error {
 // periodically, so a claim that was still live at startup is taken over once it
 // expires.
 func (s *ExplorationStore) ResetRunningIntents() (int64, error) {
-	res, err := s.db.Exec(`UPDATE exploration_nodes SET state='open', completed_at=NULL, blocked_reason=NULL, unclaim_token=NULL
+	res, err := s.db.Exec(`UPDATE exploration_nodes SET state='open', owner=NULL, completed_at=NULL, blocked_reason=NULL, unclaim_token=NULL, last_heartbeat_at=NULL
 WHERE exploration_id=$1 AND kind='intent' AND state='running'
   AND (last_heartbeat_at IS NULL OR last_heartbeat_at < now() - $2 * INTERVAL '1 second')`, s.expID, IntentClaimTTL.Seconds())
 	if err != nil {
@@ -408,6 +408,35 @@ WHERE exploration_id=$1 AND kind='intent' AND state='running'
 		return 0, err
 	}
 	return n, nil
+}
+
+// ResetAllRunningIntentsOnBoot returns every running intent to open before workers
+// start after a process restart. Unlike ResetRunningIntents, this ignores heartbeat
+// age so a fresh lease from the previous process cannot block reclaim.
+func (s *ExplorationStore) ResetAllRunningIntentsOnBoot() (int64, error) {
+	res, err := s.db.Exec(`UPDATE exploration_nodes SET state='open', owner=NULL, completed_at=NULL, blocked_reason=NULL, unclaim_token=NULL, last_heartbeat_at=NULL
+WHERE exploration_id=$1 AND kind='intent' AND state='running'`, s.expID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+// NodeCompletedAt returns when an intent node last settled, if known.
+func (s *ExplorationStore) NodeCompletedAt(id int64) (time.Time, bool, error) {
+	var t sql.NullTime
+	err := s.db.QueryRow(`SELECT completed_at FROM exploration_nodes WHERE id=$1 AND exploration_id=$2`, id, s.expID).Scan(&t)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	if !t.Valid {
+		return time.Time{}, false, nil
+	}
+	return t.Time, true, nil
 }
 
 // ReopenIntent flips ONE not-successfully-finished intent (blocked/exhausted/stopped)

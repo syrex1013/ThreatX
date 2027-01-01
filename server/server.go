@@ -398,10 +398,10 @@ func (s *Server) restoreTaskRuntimes() {
 		lifecycle := t.lifecycleSnapshot()
 		// clear stale 'running' intents from a prior crash/restart (no live worker
 		// owns them) so they re-claim instead of spinning forever in the UI.
-		if n, err := t.Store.ResetRunningIntents(); err != nil {
-			log.Printf("[engine] task %s reset leftover running intents: %v", t.ID, err)
+		if n, err := t.Store.ResetAllRunningIntentsOnBoot(); err != nil {
+			log.Printf("[engine] task %s reset leftover running intents on boot: %v", t.ID, err)
 		} else if n > 0 {
-			log.Printf("[engine] task %s reset %d leftover running intents to open", t.ID, n)
+			log.Printf("[engine] task %s reset %d leftover running intents to open on boot", t.ID, n)
 		}
 		if n, err := t.Store.FlushActivityOutbox(); err != nil {
 			log.Printf("[activity] task %s outbox: %v", t.ID, err)

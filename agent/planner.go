@@ -679,6 +679,9 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	env := newDataEnvelope()
 	overview := tsx.graphOverviewDataFor(ctx, true)
 	situational := plannerSituational(triggers, storeTriggerLookup(ts), overview, env)
+	if block := PlannerPriorAttemptCheckpointBlock(ctx, explorationID(ts), ts.DB()); block != "" {
+		situational += block
+	}
 	if recall := tsx.relevantMemoryForPlanner(ctx, overview, env); recall != "" {
 		situational += recall
 	}

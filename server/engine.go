@@ -1254,7 +1254,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// planning instead of erroring on every wake-up.
 		if err != nil && errors.Is(err, agent.ErrNoaBudget) && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.IsDeleting(t.ID) {
 			log.Printf("[planner] task %s hit the noa context budget, resetting the planner session and retrying: %v", t.ID, err)
-			if rerr := planner.ResetSession(t.Store.ID()); rerr != nil {
+			if rerr := planner.CheckpointAndResetSession(pctx, e.m.pg, t.Store.ID()); rerr != nil {
 				log.Printf("[planner] task %s failed to reset the planner session: %v", t.ID, rerr)
 			} else {
 				e.BeginLLMCall(t.ID)
@@ -1717,7 +1717,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID); attempt++ {
 		log.Printf("[worker %s] task %s intent #%d resetting the intent session and retrying (%d/%d): %s",
 			name, t.ID, intent.ID, attempt, stalledSessionRetries, stalledSessionReason(reason, err, finalText, stopReason, wrote))
-		if rerr := worker.ResetIntentSession(t.Store.ID(), intent.ID); rerr != nil {
+		if rerr := worker.CheckpointAndResetIntentSession(workCtx, e.m.pg, t.Store.ID(), intent.ID); rerr != nil {
 			log.Printf("[worker %s] task %s intent #%d failed to reset the intent session: %v", name, t.ID, intent.ID, rerr)
 			break
 		}
@@ -1897,6 +1897,10 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		}
 	}
 	log.Printf("[worker %s] task %s intent #%d finished: %s (wrote back %s)", name, t.ID, intent.ID, state, wrote)
+	agent.HarvestIntentMemory(context.Background(), t.Store, e.m.assets, e.m.pg, agent.IntentHarvestInput{
+		TaskID: wTaskID, ExplorationID: t.Store.ID(), IntentID: intent.ID, WorkerName: name,
+		IntentSummary: agent.IntentSummaryOf(intent), State: state, Wrote: wrote,
+	})
 	e.touch(t.ID)
 	t.NotifyDone(intent.ID) // results changed the graph -> wake the planner (with the just-finished intent id)
 	return true
