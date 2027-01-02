@@ -26,7 +26,7 @@ func TestCursorStreamText(t *testing.T) {
 		Format:     FormatCursor,
 		BaseURL:    base,
 		APIKey:     testCursorOAuthJSON("access-abc", "refresh-xyz"),
-		HTTPClient: srv.Client(),
+		HTTPClient: cursorTestClient(srv),
 		MaxRetries: 0,
 	})
 	if err != nil {
@@ -60,7 +60,7 @@ func TestCursorMCPToolRoundTrip(t *testing.T) {
 		Format:     FormatCursor,
 		BaseURL:    base,
 		APIKey:     testCursorOAuthJSON("access-tool", "refresh-tool"),
-		HTTPClient: srv.Client(),
+		HTTPClient: cursorTestClient(srv),
 		MaxRetries: 0,
 		CursorMCPExec: func(_ context.Context, _, name string, args []byte) (string, bool, error) {
 			execCalls.Add(1)
@@ -137,21 +137,6 @@ func TestCursorRedactedHTTPError(t *testing.T) {
 	}
 }
 
-type onceGate struct {
-	ch chan struct{}
-	o  sync.Once
-}
-
-func (g *onceGate) wait() {
-	<-g.ch
-}
-
-func (g *onceGate) open() {
-	g.o.Do(func() {
-		close(g.ch)
-	})
-}
-
 type cursorMockOpts struct {
 	text     string
 	execTool bool
@@ -171,13 +156,16 @@ func (l localRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) 
 	return rec.Result(), nil
 }
 
+func cursorTestClient(srv *httptest.Server) *http.Client {
+	return &http.Client{
+		Transport: &http.Transport{DisableKeepAlives: true},
+	}
+}
+
 func newCursorMockServer(t *testing.T, opts cursorMockOpts) (*httptest.Server, string) {
 	t.Helper()
-	var wroteRun atomic.Bool
-	clientReady := onceGate{ch: make(chan struct{})}
 	mux := http.NewServeMux()
 	mux.HandleFunc(cursorRunSSEPath, func(w http.ResponseWriter, r *http.Request) {
-		wroteRun.Store(true)
 		w.Header().Set("Content-Type", "application/connect+proto")
 		flusher, ok := w.(http.Flusher)
 		if !ok {
@@ -185,7 +173,6 @@ func newCursorMockServer(t *testing.T, opts cursorMockOpts) (*httptest.Server, s
 		}
 		w.WriteHeader(http.StatusOK)
 		flusher.Flush()
-		clientReady.wait()
 		send := func(msg *cursorproto.AgentServerMessage) {
 			b, err := proto.Marshal(msg)
 			if err != nil {
@@ -238,15 +225,11 @@ func newCursorMockServer(t *testing.T, opts cursorMockOpts) (*httptest.Server, s
 			opts.appends.Add(1)
 		}
 		_, _ = io.ReadAll(r.Body)
-		clientReady.open()
 		w.WriteHeader(http.StatusOK)
 	})
 	srv := httptest.NewUnstartedServer(mux)
 	srv.Start()
 	t.Cleanup(srv.Close)
-	if !wroteRun.Load() {
-		// defer until a test actually hits the server
-	}
 	return srv, srv.URL
 }
 

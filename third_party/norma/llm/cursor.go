@@ -187,6 +187,10 @@ func (p *cursorProvider) streamOnce(ctx context.Context, req CompletionRequest, 
 	var streamMu sync.Mutex
 	done := make(chan struct{})
 	var closed bool
+	var endOnce sync.Once
+	closeDone := func() {
+		endOnce.Do(func() { close(done) })
+	}
 
 	sendExec := func(exec *cursorproto.ExecServerMessage) error {
 		if exec.GetMcpArgs() == nil {
@@ -223,14 +227,14 @@ func (p *cursorProvider) streamOnce(ctx context.Context, req CompletionRequest, 
 			if fr.flags&connectEndStreamFlag != 0 {
 				streamErr = fmt.Errorf("llm: %s", formatConnectEndStreamError(fr.payload))
 				closed = true
-				close(done)
+				closeDone()
 				return
 			}
 			var srv cursorproto.AgentServerMessage
 			if err := proto.Unmarshal(fr.payload, &srv); err != nil {
 				streamErr = fmt.Errorf("llm/cursor: decode server message: %w", err)
 				closed = true
-				close(done)
+				closeDone()
 				return
 			}
 			if upd := srv.GetInteractionUpdate(); upd != nil {
@@ -243,7 +247,7 @@ func (p *cursorProvider) streamOnce(ctx context.Context, req CompletionRequest, 
 					if !yield(ev, nil) {
 						streamErr = ctx.Err()
 						closed = true
-						close(done)
+						closeDone()
 						return
 					}
 				}
@@ -251,9 +255,14 @@ func (p *cursorProvider) streamOnce(ctx context.Context, req CompletionRequest, 
 					if !yield(StreamEvent{Type: SEMessageDelta, StopReason: stop, Usage: usage}, nil) {
 						streamErr = ctx.Err()
 						closed = true
-						close(done)
+						closeDone()
 						return
 					}
+				}
+				if turnEnd {
+					closed = true
+					closeDone()
+					return
 				}
 			}
 			if exec := srv.GetExecServerMessage(); exec != nil {
@@ -264,26 +273,26 @@ func (p *cursorProvider) streamOnce(ctx context.Context, req CompletionRequest, 
 				if err != nil {
 					streamErr = err
 					closed = true
-					close(done)
+					closeDone()
 					return
 				}
 			}
 		}
 	}, func() {
 		streamMu.Lock()
-		defer streamMu.Unlock()
 		if !closed {
 			closed = true
-			close(done)
+			closeDone()
 		}
+		streamMu.Unlock()
 	}, func(err error) {
 		streamMu.Lock()
-		defer streamMu.Unlock()
 		streamErr = err
 		if !closed {
 			closed = true
-			close(done)
+			closeDone()
 		}
+		streamMu.Unlock()
 	})
 
 	run.write(frameConnectMessage(requestBytes, 0))
