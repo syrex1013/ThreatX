@@ -56,6 +56,7 @@ export const tasks: Task[] = [
   {
     id: "t-acme-web",
     name: "Acme external web & admin",
+    engagement_id: 1,
     category_id: 1,
     category_name: "External assessment",
     description: "External penetration of the Acme official site and admin (acme.com)",
@@ -83,6 +84,7 @@ export const tasks: Task[] = [
   {
     id: "t-acme-api",
     name: "Acme API authz & injection",
+    engagement_id: 1,
     category_id: 2,
     category_name: "API focus",
     description: "Authorization bypass and injection testing on api.acme.com",
@@ -110,6 +112,7 @@ export const tasks: Task[] = [
   {
     id: "t-shop-pay",
     name: "Shop payment flows",
+    engagement_id: 1,
     category_id: 2,
     category_name: "API focus",
     description: "shop.acme.com payment and order flows",
@@ -136,6 +139,7 @@ export const tasks: Task[] = [
   {
     id: "t-vpn-edge",
     name: "Perimeter recon",
+    engagement_id: 2,
     category_id: 1,
     category_name: "External assessment",
     description: "External attack surface reconnaissance (VPN / perimeter services)",
