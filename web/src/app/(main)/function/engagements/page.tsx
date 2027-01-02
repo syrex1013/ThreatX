@@ -66,10 +66,20 @@ export default function EngagementsPage() {
   React.useEffect(() => refreshOnUIEvents(["engagements", "assets"], refresh, 5000), [refresh]);
 
   const filtered = React.useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase();
     if (!q) return engagements;
-    return engagements.filter((item) => item.name.toLowerCase().includes(q));
-  }, [engagements, search]);
+    return engagements.filter((item) => {
+      const searchable = [
+        item.name,
+        item.description,
+        item.hackerone_username,
+        item.bugcrowd_username,
+        item.program_platform,
+        ...item.company_ids.map((id) => companiesByID.get(id)?.name ?? ""),
+      ];
+      return searchable.some((value) => value.toLocaleLowerCase().includes(q));
+    });
+  }, [companiesByID, engagements, search]);
 
   async function confirmDelete() {
     if (!deleting) return;

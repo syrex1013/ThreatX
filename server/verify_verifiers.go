@@ -118,6 +118,20 @@ func (s *Server) deterministicBaseRequest(ctx context.Context, f *db.DBFinding) 
 	return base, trafficID, nil
 }
 
+func verifierTransition(verdict, currentStatus string, poe int) (write bool, status string, nextPOE int) {
+	switch verdict {
+	case "verified":
+		if poe < verificationMinPOE {
+			poe = verificationMinPOE
+		}
+		return true, db.VerificationVerified, poe
+	case "not_vulnerable":
+		return true, db.VerificationFalsePositive, poe
+	default:
+		return false, currentStatus, poe
+	}
+}
+
 // runDeterministicVerifier executes the class-appropriate deterministic Go
 // verifier against the finding's bound traffic, stores the trace, and applies a
 // server-verified verdict. All replay traffic goes through traffic/replay.go,
@@ -213,19 +227,11 @@ func (s *Server) runDeterministicVerifier(ctx context.Context, findingID int64) 
 	if err := s.m.pg.SetFindingVerifierTrace(findingID, result); err != nil {
 		return &result, err
 	}
-	switch result.Verdict {
-	case "verified":
+	write, status, poe := verifierTransition(result.Verdict, f.VerificationStatus, f.PoELevel)
+	if write {
 		note := class + ": " + result.Reason
-		poe := f.PoELevel
-		if poe < verificationMinPOE {
-			poe = verificationMinPOE
-		}
-		if err := s.m.pg.SetFindingVerification(findingID, db.VerificationVerified, poe, note); err != nil {
+		if err := s.m.pg.SetFindingVerification(findingID, status, poe, note); err != nil {
 			return &result, err
-		}
-	case "not_vulnerable":
-		if f.VerificationStatus != db.VerificationVerified {
-			_ = s.m.pg.SetFindingVerification(findingID, db.VerificationFalsePositive, f.PoELevel, class+": "+result.Reason)
 		}
 	}
 	return &result, nil
