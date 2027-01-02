@@ -53,9 +53,9 @@ autonomous action passes through scope rules, approval gates and budgets.
 - **Autonomy with brakes.** Human-in-the-loop approvals, operation constraints, target scope gates,
   token/turn budgets, target noise governor, login-lockout/WAF cooldowns and prompt-injection
   framing keep long-running agents on target.
-- **Self-hosted and model-agnostic.** One Go binary with the Next.js UI embedded, PostgreSQL, your
-  own Anthropic/OpenAI-compatible endpoint, or a local Ollama; multi-provider worker rotation and
-  per-task failover are supported.
+- **Self-hosted and model-agnostic.** One Go binary with the Next.js UI embedded, PostgreSQL,
+  Anthropic/OpenAI-compatible gateways, **Cursor OAuth** (Connect streaming), AWS Bedrock, Ollama,
+  or a local pool; multi-provider worker rotation and per-task failover are supported.
 
 > **First install?** [INSTALL.md](INSTALL.md) has the three-command Docker setup, the first login
 > with the setup token, and fixes for the most common installation errors.
@@ -167,8 +167,11 @@ Click any panel to open the full-size current UI capture.
 - **Dual-graph memory** — shared asset graph (root domains, subdomains, IPs, services, apps,
   endpoints) and per-task exploration graph (goal/intent/fact/finding/hint with typed lineage).
 - **Durable attack chains and shared worker memory** — persistent per-task todos, dependency
-  ordering, auto attack-chain continuation, persistent per-host `attack_state` pivot maps,
-  credential-reuse matrix, worker trace search and failed-angle memory.
+  ordering, auto attack-chain continuation, resumable **chain runs**, persistent per-host
+  `attack_state` pivot maps, credential-reuse matrix, worker trace search, failed-angle memory
+  and optional **company-scoped memory** portable across tasks.
+- **Hybrid tool RAG** — semantic + BM25 retrieval over the tool catalog with argument schema
+  coercion at the Norma boundary so workers see the right tools without blowing the context window.
 - **Execution modes** — `standard`, `fast_ctf` (skips production pacing/leases/cooldowns) and
   `lean` (~77% token reduction via tool whitelisting and output caps), plus
   `skip_goal_decomposition`, stall model escalation and JEPA world-model advisory hints.
@@ -195,7 +198,13 @@ Click any panel to open the full-size current UI capture.
 - **Response diffing** — `diff_finding` compares vulnerable vs fixed responses (status, headers,
   body similarity, unified line diff).
 - **Retest workflow** — separate-session vulnerability retests, verdict/evidence records, retest
-  video recording with isolated replay and automatic discard of failed recordings.
+  video recording with isolated replay and automatic discard of failed recordings;
+  **scheduled retests** sweep high/critical findings on an interval and surface verdict diffs in
+  the finding retest panel.
+- **Auto-refreshing auth sessions** — operator-defined capture-proxy sessions watch 401/403 spikes,
+  run Playwright/HTTP refresh scripts and hot-swap cookies/headers into workers with value-scoped
+  injection so other roles and unauthenticated probes stay untouched; see
+  [docs/traffic-auth-sessions.md](docs/traffic-auth-sessions.md).
 - **Report assistant** — CVSS 3.1 scoring, EPSS/KEV-adjusted priority, duplicate-finding similarity,
   HackerOne/Bugcrowd/Immunefi submission templates and secret/PII redaction.
 - **Reports & triage** — report builder/templates, export to Markdown/CSV/JSON, severity/status/
@@ -228,7 +237,8 @@ Click any panel to open the full-size current UI capture.
 #### Post-exploitation, C2 & lateral movement
 
 - **Native C2 & payload lab** — built-in listeners (`cmd/threatx-c2`), implant registration and
-  tasking, three C2 egress modes (`direct`, `proxy`, `tunnel`), and payload generation.
+  tasking, three C2 egress modes (`direct`, `proxy`, `tunnel`), payload generation, and operator
+  settings for **Sliver** builds/smoke tests plus **Mullvad** relay selection.
 - **Auto attack-chain continuation** — confirmed High/Critical findings automatically spawn
   follow-up exploitation intents (SQLi → exfiltration → login → lateral; upload → shell).
 - **Persistent per-host `attack_state` pivot map** — tracks proven accesses, accounts, non-web
@@ -269,9 +279,14 @@ Click any panel to open the full-size current UI capture.
 
 #### Advanced offensive suite
 
+- **Knowledge-pack technique vectors** — hand-authored `Vectors` / `FpGuards` in the technique
+  overlay drive probe payloads and finding verification guards for fewer false positives.
 - **Exploit-chain synthesis + verification** — `chain_plan` turns confirmed findings into
   executable chains (SQLi→creds→auth, IDOR→bulk exfil, SSRF→cloud metadata→lateral,
   upload/RCE→lateral, XSS→ATO, auth/token→admin) with generated next-step probes.
+- **Coverage advisor & ExploitDB PoC pipeline** — `coverage_advisor` ranks WSTG blind spots from
+  the task coverage ledger; offline `exploitdb_*` tools search/sync/inspect/adapt local ExploitDB
+  entries for PoC prep.
 - **Nuclei-compatible n-day engine** — `nuclei_scan` parses safe Nuclei YAML templates
   (status/word/regex/size matchers, regex/JSON/header extractors, raw requests), generates
   templates from captured traffic, matches CVE templates, and ships read-only Apache traversal
@@ -309,6 +324,8 @@ Click any panel to open the full-size current UI capture.
 
 ### Assets, evidence & platform
 
+- **Engagements portfolio** — engagement list and overview with severity/findings stats, filters,
+  stacked breakdowns and cards for multi-engagement triage.
 - **Asset graph & coverage** — DNS/HTTP enrichment, archived scanning, company-scoped assets,
   scope provenance, coverage graph, test-coverage exports and 9-domain vulnerability coverage
   matrix.
@@ -324,6 +341,9 @@ Click any panel to open the full-size current UI capture.
   code, commands, URLs and quoted evidence verbatim.
 - **Multi-language console** — English, Polski, Türkçe, Tiếng Việt and 简体中文 UI, themed with the
   ThreatSoft design system by default.
+- **Enterprise access & ops** — optional **OIDC** login, per-engagement user restrictions,
+  RBAC/audit trails, usage **retention** rollups, **eval lab** prompt/skill runs, GitHub/Jira/Slack
+  **issue integrations** with finding external links, and **SARIF** export for downstream triage.
 - **Extensible integrations** — A2A interoperability, Gmail/chat bridge notifications, LLM
   recording/replay, proxy-aware WebFetch/WebSearch, S3-compatible archive storage.
 - **Single binary** — Next.js UI embedded with `go:embed`; PostgreSQL is the only external
@@ -522,7 +542,7 @@ rebuild. Key groups:
 
 | Area | Settings / env | Notes |
 | --- | --- | --- |
-| **LLM providers** | LLM profiles in System → LLM; optional env keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) | Supports Anthropic, OpenAI-compatible gateways, AWS Bedrock, Ollama; per-agent/profile binding and failover pool. |
+| **LLM providers** | LLM profiles in System → LLM; optional env keys (`ANTHROPIC_API_KEY`, `OPENAI_API_KEY`) | Anthropic, OpenAI-compatible gateways, **Cursor** (`format=cursor`, OAuth JSON), AWS Bedrock, Ollama; per-agent/profile binding and failover pool. |
 | **Agent run** | worker count, task concurrency, `THREATX_TASK_BUDGET_TOKENS/TURNS`, `THREATX_INTENT_BUDGET_TOKENS/TURNS` | Worker count applies to newly started tasks; budgets cap planner/worker spend and trigger wrap-up. |
 | **Agent output language** | `agent_language` (`auto`, `en`, `pl`, `tr`, `vi`, `zh-CN`) | Planner, worker, main and chat agents use the selected language for prose; code, commands, URLs and evidence stay verbatim. |
 | **Traffic & evidence** | traffic capture, agent traffic binding, recording proxy, browser capture, retest recordings | Capture proxy is per-task scoped; HAR/replay/rewrite/tamper docs under `docs/traffic-*.md`. |
@@ -564,7 +584,8 @@ docker compose -f docker-compose.ghcr.yml up -d
 ```
 
 The runner API, per-task internal network, HTTP/SOCKS5 egress allowlist, scope refresh behavior
-and security boundary are documented in [docs/SANDBOX.md](docs/SANDBOX.md).
+and security boundary are documented in [docs/SANDBOX.md](docs/SANDBOX.md). The **worker image**
+ships nuclei, ffuf, subfinder, katana and sqlmap for sandboxed offensive tooling out of the box.
 
 ## Operations & troubleshooting
 
@@ -585,6 +606,15 @@ and security boundary are documented in [docs/SANDBOX.md](docs/SANDBOX.md).
   [docs/task-archive-storage.md](docs/task-archive-storage.md).
 
 ## Platform improvements
+
+Recent `main` additions on [github.com/syrex1013/ThreatX](https://github.com/syrex1013/ThreatX)
+(on top of [0.13.8](CHANGELOG.md#0138---2026-12-31)):
+
+- **Cursor LLM provider** — native `cursor` profile format using Cursor OAuth credentials and
+  Connect **RunSSE** / **BidiAppend** streaming with full Norma tool-call translation.
+- **Engagement portfolio UI** — list/overview stats, filters and card layout for engagements.
+- **Egress evidence** — worker outbound traffic routes through the task recording proxy so
+  findings auto-bind captured exchanges.
 
 - **Planner phase-gating & canonical dedup**: discovery intents are budgeted
   (`PHASE: ACTIVE_TESTING`), broad discovery is rejected once the cap is hit (with a
