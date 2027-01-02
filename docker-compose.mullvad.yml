@@ -1,7 +1,8 @@
 # Optional Mullvad WireGuard egress overlay (userspace wireproxy sidecar).
 # Routes both panel MITM (:8788, via global_proxy=http://mullvad-proxy:8888)
-# and sandbox worker containers (via THREATX_UPSTREAM_PROXY on threatx-runner)
-# through a single WireGuard tunnel without modifying host routing.
+# and sandbox worker egress proxies (chained through the panel recording proxy
+# at http://threatx:8788, whose upstream is mullvad-proxy:8888) through a
+# single WireGuard tunnel without modifying host routing.
 #
 # Usage:
 #   1. Place your wireproxy config at ./mullvad/wireproxy.conf (chmod 600)
@@ -23,9 +24,13 @@ services:
 
   threatx-runner:
     environment:
-      THREATX_UPSTREAM_PROXY: "http://mullvad-proxy:8888"
+      THREATX_UPSTREAM_PROXY: "${THREATX_UPSTREAM_PROXY:-http://threatx:8788}"
 
   threatx:
+    networks:
+      - default
+      - runner-net
+      - egress-net
     depends_on:
       postgres:
         condition: service_healthy

@@ -41,6 +41,8 @@ func main() {
 	hostSkillsRoot := envOr("THREATX_HOST_SKILLS_ROOT", skillsRoot)
 	wordlistsRoot := envOr(sandbox.EnvWordlistsRoot, sandbox.DefaultWordlistsRoot)
 	hostWordlistsRoot := envOr("THREATX_HOST_WORDLISTS_ROOT", wordlistsRoot)
+	caCertRoot := envOr(sandbox.EnvCACertRoot, sandbox.DefaultCACertRoot)
+	hostCACertRoot := envOr("THREATX_HOST_CA_CERT_ROOT", caCertRoot)
 	backend := sandbox.NewDockerBackend(sandbox.DockerConfig{
 		SocketPath:        sock,
 		WorkerImage:       envOr(sandbox.EnvWorkerImage, sandbox.DefaultWorkerImage),
@@ -53,6 +55,8 @@ func main() {
 		HostSkillsRoot:    hostSkillsRoot,
 		WordlistsRoot:     wordlistsRoot,
 		HostWordlistsRoot: hostWordlistsRoot,
+		CACertRoot:        caCertRoot,
+		HostCACertRoot:    hostCACertRoot,
 		TaskNetPrefix:     envOr(sandbox.EnvTaskNetPrefix, sandbox.DefaultTaskNetPrefix),
 		EgressNet:         envOr(sandbox.EnvEgressNet, sandbox.DefaultEgressNet),
 	})

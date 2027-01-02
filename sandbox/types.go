@@ -23,6 +23,7 @@ const (
 	EnvEgressNet     = "THREATX_EGRESS_NET"
 	EnvSkillsRoot    = "THREATX_SKILLS_ROOT"
 	EnvWordlistsRoot = "THREATX_WORDLISTS_ROOT"
+	EnvCACertRoot    = "THREATX_CA_CERT_ROOT"
 
 	DefaultRunnerURL     = "http://threatx-runner:8789"
 	DefaultRunnerAddr    = ":8789"
@@ -32,6 +33,7 @@ const (
 	DefaultAuditRoot     = "/app/data/egress-audit"
 	DefaultSkillsRoot    = "/app/skills"
 	DefaultWordlistsRoot = "/usr/share/wordlists"
+	DefaultCACertRoot    = "/app/data/traffic/_ca"
 	DefaultTaskNetPrefix = "threatx-task-"
 	DefaultEgressNet     = "egress-net"
 

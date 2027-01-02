@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,10 +20,14 @@ import (
 // EgressProxy serves both an HTTP/HTTPS CONNECT proxy and a SOCKS5 TCP proxy
 // backed by the same EgressPolicy (allowlist + DNS pinning + JSONL audit log).
 type EgressProxy struct {
-	Policy     *EgressPolicy
-	httpServer *http.Server
-	httpLn     net.Listener
-	socksLn    net.Listener
+	Policy *EgressPolicy
+	// UpstreamProxy, when set, forwards plain-HTTP proxy requests through that
+	// proxy (e.g. the panel recording proxy). CONNECT traffic is already sent
+	// through Policy.Dialer to that same upstream with the pinned IP.
+	UpstreamProxy *url.URL
+	httpServer    *http.Server
+	httpLn        net.Listener
+	socksLn       net.Listener
 }
 
 // NewEgressProxy creates an EgressProxy bound to Policy.
@@ -101,24 +106,37 @@ func (p *EgressProxy) handlePlainHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad target host", http.StatusBadRequest)
 		return
 	}
-	up, addr, err := p.Policy.DialPinned(r.Context(), host, port, "http")
-	if err != nil {
-		http.Error(w, err.Error(), http.StatusForbidden)
-		return
+	var addr netip.Addr
+	var tr *http.Transport
+	if p.UpstreamProxy != nil {
+		addr, err = p.Policy.ResolveAndCheck(r.Context(), host)
+		if err != nil {
+			p.Policy.logDecision(host, port, addr.String(), "http", "deny", 0)
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		tr = &http.Transport{Proxy: http.ProxyURL(p.UpstreamProxy), DisableKeepAlives: true}
+	} else {
+		var up net.Conn
+		up, addr, err = p.Policy.DialPinned(r.Context(), host, port, "http")
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusForbidden)
+			return
+		}
+		defer up.Close()
+		tr = &http.Transport{
+			DialContext: func(context.Context, string, string) (net.Conn, error) {
+				return up, nil
+			},
+			DisableKeepAlives: true,
+		}
 	}
-	defer up.Close()
 
 	outReq := r.Clone(r.Context())
 	outReq.RequestURI = ""
 	outReq.Header.Del("Proxy-Connection")
 	outReq.Header.Del("Proxy-Authorization")
 
-	tr := &http.Transport{
-		DialContext: func(context.Context, string, string) (net.Conn, error) {
-			return up, nil
-		},
-		DisableKeepAlives: true,
-	}
 	resp, err := tr.RoundTrip(outReq)
 	if err != nil {
 		p.Policy.logDecision(host, port, addr.String(), "http", "error", 0)

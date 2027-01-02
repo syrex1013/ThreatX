@@ -2729,6 +2729,66 @@ func normalizeSearchHost(raw string) (host, port string, err error) {
 	return strings.ToLower(host), port, nil
 }
 
+// ExchangesForHosts returns recent exchanges for the given exact hosts. It is
+// used for deterministic finding-evidence auto-linking, so it stays bounded by
+// time and row count instead of scanning the whole capture index.
+func (t *Traffic) ExchangesForHosts(ctx context.Context, hosts []string, fromTS, toTS int64, limit int) ([]ExchangeMeta, error) {
+	if t == nil || len(hosts) == 0 {
+		return nil, nil
+	}
+	if limit <= 0 {
+		limit = 500
+	}
+	if limit > 2000 {
+		limit = 2000
+	}
+	seen := map[string]bool{}
+	var clean []string
+	for _, h := range hosts {
+		h = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(h), "."))
+		if h == "" || seen[h] {
+			continue
+		}
+		seen[h] = true
+		clean = append(clean, h)
+	}
+	if len(clean) == 0 {
+		return nil, nil
+	}
+	placeholders := make([]string, len(clean))
+	args := make([]any, 0, len(clean)+3)
+	for i, h := range clean {
+		placeholders[i] = "?"
+		args = append(args, h)
+	}
+	q := `SELECT id,ts,host,method,url_template,url,status,content_type,resp_len,path,` + rewrittenExistsSQL +
+		` FROM exchanges WHERE host IN (` + strings.Join(placeholders, ",") + `)`
+	if fromTS > 0 {
+		q += ` AND ts>=?`
+		args = append(args, fromTS)
+	}
+	if toTS > 0 {
+		q += ` AND ts<=?`
+		args = append(args, toTS)
+	}
+	q += ` ORDER BY ts DESC LIMIT ?`
+	args = append(args, limit)
+	rows, err := t.db.QueryContext(ctx, q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []ExchangeMeta
+	for rows.Next() {
+		var m ExchangeMeta
+		if err := rows.Scan(&m.ID, &m.TS, &m.Host, &m.Method, &m.URLTemplate, &m.URL, &m.Status, &m.ContentType, &m.RespLen, &m.Path, &m.Rewritten); err != nil {
+			return nil, err
+		}
+		out = append(out, m)
+	}
+	return out, rows.Err()
+}
+
 // Tools exposes traffic lookup to work agents so they query already-captured
 // traffic instead of re-curling the same resource (token + dedup win).
 func (t *Traffic) Tools() []actool.CoreTool {

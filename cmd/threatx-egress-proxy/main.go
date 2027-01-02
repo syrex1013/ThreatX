@@ -37,13 +37,13 @@ func (c *bufferedConn) Read(p []byte) (int, error) {
 	return c.r.Read(p)
 }
 
-func newHTTPProxyDialer(rawProxy string) (func(ctx context.Context, network, addr string) (net.Conn, error), error) {
+func newHTTPProxyDialer(rawProxy string) (*url.URL, func(ctx context.Context, network, addr string) (net.Conn, error), error) {
 	u, err := url.Parse(rawProxy)
 	if err != nil {
-		return nil, fmt.Errorf("parse THREATX_UPSTREAM_PROXY: %w", err)
+		return nil, nil, fmt.Errorf("parse THREATX_UPSTREAM_PROXY: %w", err)
 	}
 	if u.Scheme != "http" {
-		return nil, fmt.Errorf("unsupported THREATX_UPSTREAM_PROXY scheme %q (use http://)", u.Scheme)
+		return nil, nil, fmt.Errorf("unsupported THREATX_UPSTREAM_PROXY scheme %q (use http://)", u.Scheme)
 	}
 	proxyHost := u.Host
 	if _, _, err := net.SplitHostPort(proxyHost); err != nil {
@@ -54,7 +54,7 @@ func newHTTPProxyDialer(rawProxy string) (func(ctx context.Context, network, add
 		authHeader = "Basic " + base64.StdEncoding.EncodeToString([]byte(u.User.String()))
 	}
 	baseDialer := &net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
-	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return u, func(ctx context.Context, network, addr string) (net.Conn, error) {
 		conn, err := baseDialer.DialContext(ctx, "tcp", proxyHost)
 		if err != nil {
 			return nil, err
@@ -109,15 +109,16 @@ func main() {
 	if err != nil {
 		log.Fatalf("[egress-proxy] invalid scope policy: %v", err)
 	}
+	proxy := sandbox.NewEgressProxy(policy)
 	if upstream := strings.TrimSpace(os.Getenv("THREATX_UPSTREAM_PROXY")); upstream != "" {
-		dialer, err := newHTTPProxyDialer(upstream)
+		u, dialer, err := newHTTPProxyDialer(upstream)
 		if err != nil {
 			log.Fatalf("[egress-proxy] %v", err)
 		}
 		policy.Dialer = dialer
+		proxy.UpstreamProxy = u
 		log.Printf("[egress-proxy] upstream proxy enabled: %s", upstream)
 	}
-	proxy := sandbox.NewEgressProxy(policy)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

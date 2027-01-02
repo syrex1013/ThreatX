@@ -319,6 +319,16 @@ var (
 	unionBundleMemo   = map[string]unionMemoEntry{}
 )
 
+// EnsureCABundle materializes the system+MITM trust bundle beside caCert so
+// sibling containers (the per-task worker) can bind it as their system CA store
+// before any task starts. Empty caCert is a no-op.
+func EnsureCABundle(caCert string) string {
+	if strings.TrimSpace(caCert) == "" {
+		return ""
+	}
+	return unionCABundlePath(caCert)
+}
+
 func proxyEnv(proxyAddr, caCert string) []string {
 	if proxyAddr == "" {
 		return nil

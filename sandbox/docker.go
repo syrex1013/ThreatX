@@ -34,6 +34,8 @@ type DockerConfig struct {
 	HostSkillsRoot    string // host path/volume source for the skills bind (defaults to SkillsRoot)
 	WordlistsRoot     string // runner-local wordlists dir mounted into workers, default /usr/share/wordlists
 	HostWordlistsRoot string // host path/volume source for the wordlists bind (defaults to WordlistsRoot)
+	CACertRoot        string // runner-local capture CA dir mounted read-only at the same path, default /app/data/traffic/_ca
+	HostCACertRoot    string // host path/volume source for the CA bind (defaults to CACertRoot when it matches the runner mount)
 	TaskNetPrefix     string // default threatx-task-
 	EgressNet         string // default egress-net
 }
@@ -67,6 +69,10 @@ const (
 	containerVerifyTTL = 15 * time.Second
 	// dockerInspectTimeout bounds readonly inspect calls made outside a request ctx.
 	dockerInspectTimeout = 5 * time.Second
+	// workerCAContainerFile is the worker's system trust bundle path (Debian
+	// ca-certificates); binding the panel union bundle over it makes every
+	// tool in the worker trust the recording MITM CA, not just curl.
+	workerCAContainerFile = "/etc/ssl/certs/ca-certificates.crt"
 )
 
 // cleanupContext detaches from ctx cancellation and applies a fresh bound.
@@ -123,6 +129,12 @@ func NewDockerBackend(cfg DockerConfig) *DockerBackend {
 	}
 	if cfg.HostWordlistsRoot == "" {
 		cfg.HostWordlistsRoot = cfg.WordlistsRoot
+	}
+	if cfg.CACertRoot == "" {
+		cfg.CACertRoot = DefaultCACertRoot
+	}
+	if cfg.HostCACertRoot == "" {
+		cfg.HostCACertRoot = cfg.CACertRoot
 	}
 	if cfg.TaskNetPrefix == "" {
 		cfg.TaskNetPrefix = DefaultTaskNetPrefix
@@ -617,10 +629,72 @@ func (b *DockerBackend) resolveHostWordlistsRoot(ctx context.Context) string {
 	return ""
 }
 
+// resolveHostCACertRoot returns the host-side source for the capture CA dir,
+// or "" when the runner has no CA mount to offer.
+func (b *DockerBackend) resolveHostCACertRoot(ctx context.Context) string {
+	if filepath.IsAbs(b.cfg.HostCACertRoot) && b.cfg.HostCACertRoot != b.cfg.CACertRoot {
+		return b.cfg.HostCACertRoot
+	}
+	hostname, err := os.Hostname()
+	if err == nil && hostname != "" {
+		resp, err := b.dockerDo(ctx, http.MethodGet, "/containers/"+url.PathEscape(hostname)+"/json", nil)
+		if err == nil {
+			defer resp.Body.Close()
+			if resp.StatusCode == http.StatusOK {
+				var info struct {
+					Mounts []struct {
+						Source      string `json:"Source"`
+						Destination string `json:"Destination"`
+					} `json:"Mounts"`
+				}
+				if json.NewDecoder(resp.Body).Decode(&info) == nil {
+					clean := filepath.Clean(b.cfg.CACertRoot)
+					for _, m := range info.Mounts {
+						if filepath.Clean(m.Destination) == clean && m.Source != "" {
+							b.cfg.HostCACertRoot = m.Source
+							return m.Source
+						}
+					}
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func (b *DockerBackend) workerCAConfig(ctx context.Context) (bind string, env []string) {
+	for _, name := range []string{"ca-bundle.pem", "mitmproxy-ca-cert.pem"} {
+		local := filepath.Join(b.cfg.CACertRoot, name)
+		st, err := os.Stat(local)
+		if err != nil || st.IsDir() || st.Size() == 0 {
+			continue
+		}
+		hostRoot := b.resolveHostCACertRoot(ctx)
+		if hostRoot == "" {
+			return "", nil
+		}
+		bind = filepath.Join(hostRoot, name) + ":" + workerCAContainerFile + ":ro"
+		env = []string{
+			"SSL_CERT_FILE=" + workerCAContainerFile,
+			"CURL_CA_BUNDLE=" + workerCAContainerFile,
+			"REQUESTS_CA_BUNDLE=" + workerCAContainerFile,
+			"GIT_SSL_CAINFO=" + workerCAContainerFile,
+			"NODE_EXTRA_CA_CERTS=" + workerCAContainerFile,
+		}
+		return bind, env
+	}
+	return "", nil
+}
+
 // workerBinds is the worker container's bind list: the task dir rw at
-// /workspace, plus skills and wordlists read-only when the runner can
-// resolve a host source for them.
+// /workspace, plus skills, wordlists and the capture CA bundle read-only when
+// the runner can resolve a host source for them.
 func (b *DockerBackend) workerBinds(ctx context.Context, taskID string) []string {
+	binds, _ := b.workerBindsAndCA(ctx, taskID)
+	return binds
+}
+
+func (b *DockerBackend) workerBindsAndCA(ctx context.Context, taskID string) ([]string, []string) {
 	binds := []string{b.hostTaskDir(ctx, taskID) + ":/workspace:rw"}
 	if src := b.resolveHostSkillsRoot(ctx); src != "" {
 		binds = append(binds, src+":"+b.cfg.SkillsRoot+":ro")
@@ -628,7 +702,11 @@ func (b *DockerBackend) workerBinds(ctx context.Context, taskID string) []string
 	if src := b.resolveHostWordlistsRoot(ctx); src != "" {
 		binds = append(binds, src+":"+b.cfg.WordlistsRoot+":ro")
 	}
-	return binds
+	caBind, caEnv := b.workerCAConfig(ctx)
+	if caBind != "" {
+		binds = append(binds, caBind)
+	}
+	return binds, caEnv
 }
 
 func scopeFingerprint(domains, cidrs []string) string {
@@ -796,25 +874,28 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 		}
 		proxyURL := fmt.Sprintf("http://%s:%d", proxyName, DefaultProxyPort)
 		socksURL := fmt.Sprintf("socks5h://%s:%d", proxyName, DefaultSocksPort)
+		workerBinds, caEnv := b.workerBindsAndCA(ctx, taskID)
+		workerEnv := []string{
+			"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			"HOME=/home/exec",
+			"LANG=C.UTF-8",
+			"TERM=xterm",
+			"HTTP_PROXY=" + proxyURL,
+			"HTTPS_PROXY=" + proxyURL,
+			"ALL_PROXY=" + socksURL,
+			"NO_PROXY=localhost,127.0.0.1",
+			"http_proxy=" + proxyURL,
+			"https_proxy=" + proxyURL,
+			"all_proxy=" + socksURL,
+			"no_proxy=localhost,127.0.0.1",
+		}
+		workerEnv = append(workerEnv, caEnv...)
 		workerSpec := map[string]any{
 			"Image":      b.cfg.WorkerImage,
 			"Cmd":        []string{"/usr/local/bin/threatx-exec-wrap", "--init"},
 			"User":       fmt.Sprintf("%d:%d", WorkerUID, WorkerGID),
 			"WorkingDir": "/workspace",
-			"Env": []string{
-				"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-				"HOME=/home/exec",
-				"LANG=C.UTF-8",
-				"TERM=xterm",
-				"HTTP_PROXY=" + proxyURL,
-				"HTTPS_PROXY=" + proxyURL,
-				"ALL_PROXY=" + socksURL,
-				"NO_PROXY=localhost,127.0.0.1",
-				"http_proxy=" + proxyURL,
-				"https_proxy=" + proxyURL,
-				"all_proxy=" + socksURL,
-				"no_proxy=localhost,127.0.0.1",
-			},
+			"Env":        workerEnv,
 			"Labels": map[string]string{
 				LabelTask:      taskID,
 				LabelComponent: ComponentWorker,
@@ -831,7 +912,7 @@ func (b *DockerBackend) ensureTask(ctx context.Context, taskID string, scopeDoma
 					"/tmp":       "rw,noexec,nosuid,size=512m",
 					"/home/exec": fmt.Sprintf("rw,nosuid,size=128m,uid=%d,gid=%d,mode=0700", WorkerUID, WorkerGID),
 				},
-				"Binds":       b.workerBinds(ctx, taskID),
+				"Binds":       workerBinds,
 				"NetworkMode": netName,
 			},
 		}

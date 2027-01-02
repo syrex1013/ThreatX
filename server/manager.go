@@ -607,6 +607,9 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			// can carry the proxy credentials.
 			log.Printf("[proxy] global proxy %q invalid, ignored; set it again in Settings (shown without credentials, empty when it cannot be parsed)", proxyWithoutCredentials(m.globalProxy))
 		}
+		// Materialize the system+MITM bundle now; workers bind it as their
+		// system trust store so non-curl tools also trust the capture proxy.
+		_ = agent.EnsureCABundle(m.traffic.CACertPath())
 	}
 	m.enrich = enrich.New(m.assets, m.ProxyAddr, 4)
 	// Reconcile the seeded browser MCP with the persisted capture state, so a
@@ -632,6 +635,9 @@ func (m *Manager) SetTrafficEnabled(on bool) error {
 	m.mu.Lock()
 	m.trafficOn = on
 	m.mu.Unlock()
+	if on && m.traffic != nil {
+		_ = agent.EnsureCABundle(m.traffic.CACertPath())
+	}
 	// Inject (on) or strip (off) the recording proxy + CA on the browser MCP so
 	// Playwright routes through the MITM. Must run after the flag flip above, since
 	// ProxyAddr/ProxyCACert honor it. putSettings rebuilds agents next (applyLLM),
