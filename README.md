@@ -584,6 +584,40 @@ and security boundary are documented in [docs/SANDBOX.md](docs/SANDBOX.md).
   [docs/traffic-tamper-hooks.md](docs/traffic-tamper-hooks.md),
   [docs/task-archive-storage.md](docs/task-archive-storage.md).
 
+## Platform improvements
+
+- **Planner phase-gating & canonical dedup**: discovery intents are budgeted
+  (`PHASE: ACTIVE_TESTING`), broad discovery is rejected once the cap is hit (with a
+  fresh-fact second-order override), depth-first high-signal routes trigger targeted
+  verification, and a `task_completed_actions` ledger rejects already-completed
+  `(asset, action_category)` work. Completed actions are injected into planner context.
+- **Authenticated SessionVault**: RAM-only multi-role cookie/header/CSRF sessions synced from
+  the browser extension (`POST /api/tasks/{id}/session-vault[/{role}]`) with non-secret
+  metadata in `task_auth_sessions`; roles are applied in `traffic/replay.go`, probe tools and
+  `auth_matrix`.
+- **Identity & state verification**: `diff_identity` (cross-role structural IDOR/BOLA/auth
+  differ), `traffic_state_twin` (per-task state-transition graph), and deterministic
+  `proof` verifiers (`verify_sqli`, `verify_graphql`, `verify_jwt_oidc`) wired into the
+  verify lane and retests.
+- **Gap chains & proof bundles**: `ComputeGapChains` surfaces 1-short capability gaps with an
+  EV boost; `GET /api/exploration/findings/{id}/poc-bundle?format=json|zip` exports CWE/CVSS,
+  redacted traffic, deterministic verifier trace and `replay.json`; retests run deterministic
+  replay first and only fall back to the retester agent on inconclusive.
+- **Repeater, dual graph & offline graphs**: task Repeater API/UI with role selector, diff and
+  worker dispatch; unified split-pane dual-graph view linked by `exploration_anchors`;
+  offline `codegraph_query`, `adgraph_paths`, `cloudgraph_paths`; opt-in control MCP at
+  `POST /api/control/mcp` gated by `THREATX_CONTROL_MCP_TOKEN`.
+- **Progression, technique precision & typed memory**: evidence-gated ladder
+  (`discovery → validation → verification → impact`) with regression/goal reopen on
+  dismissal/fix; failed-angle lessons + precision bias (`0.7x–1.3x`); typed memory schema
+  with scope/entity/provenance/conflicts, episodic→semantic consolidation, confidence decay
+  and anti-poisoning scope gates; Memory Inspector UI; bounded (`≤2 KB`) structured
+  `<working_memory_handoff>` checkpoints with contradiction detection.
+- **Schema/API additions**: migrations `0053`–`0057`; routes for session-vault, repeater,
+  dual-graph, progression, memory inspector, poc-bundle and control MCP; new tools are
+  exposed to planner/worker/main agent with scope/target-gate/pacing enforcement and
+  deterministic `-race` tests.
+
 ## Security
 
 - **Self-hosted by default:** UI defaults to `127.0.0.1:8787`; first run uses a one-time setup

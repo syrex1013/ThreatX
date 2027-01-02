@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"sync"
 	"testing"
 	"time"
 )
@@ -70,10 +71,13 @@ func tURL(label string) string {
 }
 
 func TestSSRFInjectModeSendsPayload(t *testing.T) {
+	var mu sync.Mutex
 	var gotPath, gotParam string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		gotPath = r.URL.Path
 		gotParam = r.URL.Query().Get("next")
+		mu.Unlock()
 		w.WriteHeader(201)
 	}))
 	defer srv.Close()
@@ -94,6 +98,8 @@ func TestSSRFInjectModeSendsPayload(t *testing.T) {
 		}
 	}
 	// The destination of the final completed probe must have arrived encoded.
+	mu.Lock()
+	defer mu.Unlock()
 	if gotPath != "/start" {
 		t.Fatalf("path = %q", gotPath)
 	}

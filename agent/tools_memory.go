@@ -66,21 +66,37 @@ func (t *ToolSet) memoryRememberTool() actool.CoreTool {
 	return t.writeExpTool("memory_remember",
 		"Store durable reusable operational knowledge so later workers/planner do not re-derive it: working bypasses, credential shapes, auth quirks, target architecture notes, tested-surface summaries. kind=episodic for short-lived run context (set ttl_hours); kind=semantic for durable knowledge. Semantic entries are also shared with this task's approved company scope so sibling and later tasks can reuse them. Repeating identical content deduplicates. Division of labor: record_fact = positive graph evidence / verified observations anchoring downstream intents or goals; memory_remember = cross-cutting operational knowledge; failed_angles = dead ends / negative results future workers must not re-test without new evidence.",
 		obj(map[string]any{
-			"kind":          str("episodic (TTL'd run context) or semantic (durable knowledge), default semantic"),
-			"category":      str("free-form tag, e.g. dead_end, bypass, credential_shape, endpoint, note"),
-			"title":         str("short label"),
-			"content":       str("the memory text — what was learned and why it matters"),
-			"ttl_hours":     intp("optional TTL in hours for episodic entries (e.g. 24); 0/omitted = never expires"),
-			"supersedes_id": intp("optional memory_entries id this corrects/replaces"),
+			"kind":            str("episodic (TTL'd run context) or semantic (durable knowledge), default semantic"),
+			"category":        str("free-form tag, e.g. dead_end, bypass, credential_shape, endpoint, note"),
+			"title":           str("short label"),
+			"content":         str("the memory text — what was learned and why it matters"),
+			"ttl_hours":       intp("optional TTL in hours for episodic entries (e.g. 24); 0/omitted = never expires"),
+			"supersedes_id":   intp("optional memory_entries id this corrects/replaces"),
+			"scope":           str("task|engagement|company|global (default task); company/global requires verified/traffic_bound/operator provenance or backing traffic_ref/finding"),
+			"entity_type":     str("endpoint|auth_quirk|dead_end|credential_shape|tech_stack|state_flow|note"),
+			"host":            str("target host for typed identity/conflict detection"),
+			"entity_key":      str("canonical entity key for conflict detection"),
+			"structured_data": map[string]any{"type": "object", "description": "structured payload"},
+			"provenance":      str("verified_tool|traffic_bound|operator|unverified_model (default verified_tool)"),
+			"traffic_ref":     str("verified traffic_ref backing this entry (required for unverified promotion)"),
+			"confidence":      map[string]any{"type": "number", "description": "0..1 confidence (default 0.5)"},
 		}, "content"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
-				Kind         string `json:"kind"`
-				Category     string `json:"category"`
-				Title        string `json:"title"`
-				Content      string `json:"content"`
-				TTLHours     int    `json:"ttl_hours"`
-				SupersedesID int64  `json:"supersedes_id"`
+				Kind           string         `json:"kind"`
+				Category       string         `json:"category"`
+				Title          string         `json:"title"`
+				Content        string         `json:"content"`
+				TTLHours       int            `json:"ttl_hours"`
+				SupersedesID   int64          `json:"supersedes_id"`
+				Scope          string         `json:"scope"`
+				EntityType     string         `json:"entity_type"`
+				Host           string         `json:"host"`
+				EntityKey      string         `json:"entity_key"`
+				StructuredData map[string]any `json:"structured_data"`
+				Provenance     string         `json:"provenance"`
+				TrafficRef     string         `json:"traffic_ref"`
+				Confidence     float64        `json:"confidence"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
@@ -93,10 +109,24 @@ func (t *ToolSet) memoryRememberTool() actool.CoreTool {
 			if a.TTLHours > 0 {
 				ttl = time.Duration(a.TTLHours) * time.Hour
 			}
-			mem := memory.New(t.ts.DB()).Scope(t.ts.ID())
+			scope := strings.ToLower(strings.TrimSpace(a.Scope))
+			if scope == "" {
+				scope = memory.ScopeTask
+			}
+			provenance := strings.TrimSpace(a.Provenance)
+			if provenance == "" {
+				provenance = memory.ProvenanceVerifiedTool
+			}
 			entry := memory.Entry{
 				Kind: kind, Category: a.Category, Title: a.Title, Content: a.Content, TTL: ttl,
+				Scope: scope, EntityType: a.EntityType, Host: a.Host, EntityKey: a.EntityKey,
+				StructuredData: a.StructuredData, Provenance: provenance, TrafficRef: a.TrafficRef,
+				Confidence: a.Confidence,
 			}
+			if (scope == memory.ScopeCompany || scope == memory.ScopeGlobal) && !memory.CanPromoteToScope(entry, scope) {
+				return actool.Errorf("memory promotion to " + scope + " scope blocked by anti-poisoning gate: unverified_model or raw unverified target HTTP text requires a verified traffic_ref/finding or operator approval"), nil
+			}
+			mem := memory.New(t.ts.DB()).Scope(t.ts.ID())
 			var old memory.Entry
 			if a.SupersedesID > 0 {
 				old, _ = mem.Entry(ctx, a.SupersedesID)

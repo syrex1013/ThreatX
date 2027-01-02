@@ -2,6 +2,7 @@ package memory
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -38,12 +39,17 @@ func distillTask(ctx context.Context, d *db.DB, taskID int64) (int, error) {
 	}
 	type promoted struct {
 		category, title, content string
+		provenance, trafficRef   string
+		metadata                 map[string]any
 	}
 	var items []promoted
 
 	// 1. Task-scoped semantic memories (skip the ephemeral default category).
+	// Anti-poisoning gate: unverified_model entries and raw unverified target
+	// HTTP response text are blocked from promotion to company/global scope
+	// unless backed by a verified traffic_ref/finding or operator approval.
 	rows, err := d.QueryContext(ctx, `
-SELECT category, title, content
+SELECT category, title, content, provenance, traffic_ref, COALESCE(source_node_id,0), metadata
 FROM memory_entries
 WHERE exploration_id=$1 AND kind='semantic' AND status='active'
   AND (expires_at IS NULL OR expires_at > now())
@@ -53,14 +59,28 @@ ORDER BY id`, expID)
 	}
 	for rows.Next() {
 		var p promoted
-		if err := rows.Scan(&p.category, &p.title, &p.content); err != nil {
+		var prov, trafficRef string
+		var sourceNode int64
+		var metaRaw []byte
+		if err := rows.Scan(&p.category, &p.title, &p.content, &prov, &trafficRef, &sourceNode, &metaRaw); err != nil {
 			rows.Close()
 			return 0, err
 		}
 		if strings.TrimSpace(p.content) == "" {
 			continue
 		}
-		items = append(items, p)
+		meta := map[string]any{}
+		if len(metaRaw) > 0 && string(metaRaw) != "{}" {
+			_ = json.Unmarshal(metaRaw, &meta)
+		}
+		entry := Entry{
+			Kind: KindSemantic, Category: p.category, Title: p.title, Content: p.content,
+			Provenance: prov, TrafficRef: trafficRef, SourceNodeID: sourceNode, Metadata: meta,
+		}
+		if !CanPromoteToScope(entry, ScopeCompany) {
+			continue
+		}
+		items = append(items, promoted{category: p.category, title: p.title, content: p.content, provenance: normalizeProvenance(prov), trafficRef: trafficRef, metadata: meta})
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
@@ -89,7 +109,8 @@ ORDER BY id`, taskID)
 			title = vc
 		}
 		content := fmt.Sprintf("[%s] %s (%s): %s", strings.ToLower(strings.TrimSpace(sev)), title, vc, strings.TrimSpace(summary))
-		items = append(items, promoted{category: "finding", title: title, content: content})
+		items = append(items, promoted{category: "finding", title: title, content: content,
+			provenance: ProvenanceVerifiedTool, metadata: map[string]any{"verified_finding": true}})
 	}
 	frows.Close()
 	if err := frows.Err(); err != nil {
@@ -103,12 +124,17 @@ ORDER BY id`, taskID)
 		}
 		company := New(d).Company(cid)
 		for _, it := range items {
-			_, inserted, err := company.Remember(ctx, Entry{
-				Kind:     KindSemantic,
-				Category: it.category,
-				Title:    it.title,
-				Content:  it.content,
-			})
+			entry := Entry{
+				Kind: KindSemantic, Category: it.category, Title: it.title, Content: it.content,
+				Scope: ScopeCompany, Provenance: it.provenance, TrafficRef: it.trafficRef, Metadata: it.metadata,
+			}
+			if entry.Provenance == "" {
+				entry.Provenance = ProvenanceVerifiedTool
+			}
+			if !CanPromoteToScope(entry, ScopeCompany) {
+				continue
+			}
+			_, inserted, err := company.Remember(ctx, entry)
 			if err != nil {
 				return n, err
 			}

@@ -15,6 +15,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -83,20 +85,36 @@ type Entry struct {
 	Metadata         map[string]any
 	TTL              time.Duration
 	Embedding        []float32
+	// Typed semantic memory governance fields (additive, backwards-compatible).
+	Scope          string // task | engagement | company | global
+	EntityType     string // endpoint | auth_quirk | dead_end | credential_shape | tech_stack | state_flow | note
+	Host           string
+	EntityKey      string // canonical key for conflict detection
+	StructuredData map[string]any
+	Provenance     string // verified_tool | traffic_bound | operator | unverified_model
+	TrafficRef     string
+	Confidence     float64
 }
 
 // Hit is one fused recall result.
 type Hit struct {
-	Source    string    `json:"source"` // memory | node | activity
-	ID        int64     `json:"id"`
-	Kind      string    `json:"kind"`     // memory kind / node kind / activity kind
-	Category  string    `json:"category"` // memory category (nodes: payload summary)
-	State     string    `json:"state,omitempty"`
-	Title     string    `json:"title,omitempty"`
-	Snippet   string    `json:"snippet"`
-	Score     float64   `json:"score"` // fused RRF score
-	Refs      int       `json:"refs,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
+	Source         string    `json:"source"` // memory | node | activity
+	ID             int64     `json:"id"`
+	Kind           string    `json:"kind"`     // memory kind / node kind / activity kind
+	Category       string    `json:"category"` // memory category (nodes: payload summary)
+	State          string    `json:"state,omitempty"`
+	Title          string    `json:"title,omitempty"`
+	Snippet        string    `json:"snippet"`
+	Score          float64   `json:"score"` // fused RRF score
+	Refs           int       `json:"refs,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+	Confidence     float64   `json:"confidence,omitempty"`
+	Provenance     string    `json:"provenance,omitempty"`
+	Scope          string    `json:"scope,omitempty"`
+	EntityType     string    `json:"entity_type,omitempty"`
+	ConflictStatus string    `json:"conflict_status,omitempty"`
+	TrafficRef     string    `json:"traffic_ref,omitempty"`
+	LastRecalledAt time.Time `json:"last_recalled_at,omitempty"`
 }
 
 // RecallQuery parameterizes Recall.
@@ -118,6 +136,116 @@ func hash(s string) string {
 	norm := strings.ToLower(strings.Join(strings.Fields(s), " "))
 	sum := sha256.Sum256([]byte(norm))
 	return hex.EncodeToString(sum[:])
+}
+
+// Typed memory scopes, entity types and provenance levels.
+const (
+	ScopeTask       = "task"
+	ScopeEngagement = "engagement"
+	ScopeCompany    = "company"
+	ScopeGlobal     = "global"
+
+	ProvenanceOperator        = "operator"
+	ProvenanceTrafficBound    = "traffic_bound"
+	ProvenanceVerifiedTool    = "verified_tool"
+	ProvenanceUnverifiedModel = "unverified_model"
+
+	ConflictNone          = "none"
+	ConflictPendingReview = "pending_review"
+	ConflictResolved      = "resolved"
+)
+
+var validScopes = map[string]bool{ScopeTask: true, ScopeEngagement: true, ScopeCompany: true, ScopeGlobal: true}
+var validEntityTypes = map[string]bool{
+	"endpoint": true, "auth_quirk": true, "dead_end": true, "credential_shape": true,
+	"tech_stack": true, "state_flow": true, "note": true,
+}
+
+func normalizeProvenance(p string) string {
+	switch strings.ToLower(strings.TrimSpace(p)) {
+	case ProvenanceOperator:
+		return ProvenanceOperator
+	case ProvenanceTrafficBound:
+		return ProvenanceTrafficBound
+	case ProvenanceVerifiedTool, "verified", "tool":
+		return ProvenanceVerifiedTool
+	case ProvenanceUnverifiedModel, "unverified", "model":
+		return ProvenanceUnverifiedModel
+	case "":
+		return ProvenanceVerifiedTool
+	default:
+		return ProvenanceUnverifiedModel
+	}
+}
+
+func provenanceWeight(p string) int {
+	switch normalizeProvenance(p) {
+	case ProvenanceOperator:
+		return 4
+	case ProvenanceTrafficBound:
+		return 3
+	case ProvenanceVerifiedTool:
+		return 2
+	default:
+		return 1
+	}
+}
+
+var rawHTTPResponseRe = *regexp.MustCompile(`(?m)^HTTP/\d(?:\.\d)?\s+\d{3}|^HTTP/2\s+\d{3}`)
+
+func looksLikeRawHTTPResponse(s string) bool {
+	if rawHTTPResponseRe.MatchString(strings.TrimSpace(s)) {
+		return true
+	}
+	low := strings.ToLower(s)
+	return strings.Contains(low, "<html") && (strings.Contains(low, "content-type:") || strings.Contains(low, "<body"))
+}
+
+// CanPromoteToScope is the anti-poisoning gate for promoting an entry into the
+// company or global shared scopes. Unverified model output and raw unverified
+// target HTTP response text are blocked unless backed by a verified traffic_ref
+// / verified finding or explicit operator approval.
+func CanPromoteToScope(e Entry, targetScope string) bool {
+	targetScope = strings.ToLower(strings.TrimSpace(targetScope))
+	if targetScope != ScopeCompany && targetScope != ScopeGlobal {
+		return true
+	}
+	meta := e.Metadata
+	operatorApproved := false
+	verifiedFinding := false
+	if meta != nil {
+		if v, ok := meta["operator_approved"].(bool); ok && v {
+			operatorApproved = true
+		}
+		if v, ok := meta["verified_finding"].(bool); ok && v {
+			verifiedFinding = true
+		}
+	}
+	backed := strings.TrimSpace(e.TrafficRef) != "" || verifiedFinding || e.SourceNodeID > 0 && verifiedFinding
+	prov := normalizeProvenance(e.Provenance)
+	if prov == ProvenanceUnverifiedModel || looksLikeRawHTTPResponse(e.Content) {
+		return backed || operatorApproved
+	}
+	return true
+}
+
+func validScope(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return ScopeTask
+	}
+	if !validScopes[s] {
+		return ScopeTask
+	}
+	return s
+}
+
+func entityTypeOrDefault(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if validEntityTypes[s] {
+		return s
+	}
+	return "note"
 }
 
 func nullID(id int64) any {
@@ -164,6 +292,27 @@ func (m *Memory) Remember(ctx context.Context, e Entry) (int64, bool, error) {
 	if kind != KindEpisodic && kind != KindSemantic {
 		return 0, false, fmt.Errorf("memory: invalid kind %q", kind)
 	}
+	scope := validScope(e.Scope)
+	if e.Scope != "" && strings.ToLower(strings.TrimSpace(e.Scope)) != scope {
+		// unknown scope falls back to task for compatibility
+	}
+	if (scope == ScopeCompany || scope == ScopeGlobal) && !CanPromoteToScope(e, scope) {
+		return 0, false, fmt.Errorf("memory: promotion to %s scope blocked by anti-poisoning gate (unverified content requires verified traffic_ref/finding or operator approval)", scope)
+	}
+	provenance := normalizeProvenance(e.Provenance)
+	entityType := entityTypeOrDefault(e.EntityType)
+	host := strings.ToLower(strings.TrimSpace(e.Host))
+	entityKey := strings.TrimSpace(e.EntityKey)
+	if entityKey == "" && host != "" {
+		entityKey = host + "|" + entityType
+	}
+	confidence := e.Confidence
+	if confidence <= 0 {
+		confidence = 0.5
+	}
+	if confidence > 1 {
+		confidence = 1
+	}
 	meta := []byte("{}")
 	if e.Metadata != nil {
 		var err error
@@ -171,17 +320,59 @@ func (m *Memory) Remember(ctx context.Context, e Entry) (int64, bool, error) {
 			return 0, false, err
 		}
 	}
+	structured := []byte("{}")
+	if e.StructuredData != nil {
+		if b, err := json.Marshal(e.StructuredData); err == nil {
+			structured = b
+		}
+	}
 	var expires any
 	if e.TTL != 0 {
 		expires = time.Now().Add(e.TTL)
+	}
+	contentHash := hash(content)
+	// Conflict detection against active rows with the same typed identity but
+	// different content hash.
+	conflictStatus := ConflictNone
+	var supersedesID int64
+	if entityKey != "" {
+		var oldID int64
+		var oldProv string
+		var oldAt time.Time
+		err := m.st.db.QueryRowContext(ctx, `
+SELECT id, provenance, COALESCE(last_seen_at, created_at)
+FROM memory_entries
+WHERE exploration_id=$1 AND status='active' AND scope=$2 AND host=$3 AND entity_type=$4 AND entity_key=$5 AND content_hash<>$6
+ORDER BY id DESC LIMIT 1`, m.expID, scope, host, entityType, entityKey, contentHash).Scan(&oldID, &oldProv, &oldAt)
+		if err == nil {
+			now := time.Now()
+			newW, oldW := provenanceWeight(provenance), provenanceWeight(oldProv)
+			// Equal provenance weight uses the newer timestamp (incoming write is
+			// newer unless its TTL/created marker is explicitly older; we also
+			// accept an existing row created after a future marker).
+			if newW > oldW || (newW == oldW && !now.Before(oldAt)) {
+				if _, uerr := m.st.db.ExecContext(ctx, `UPDATE memory_entries SET status='superseded' WHERE id=$1 AND status='active'`, oldID); uerr == nil {
+					supersedesID = oldID
+					conflictStatus = ConflictResolved
+				} else {
+					return 0, false, uerr
+				}
+			} else {
+				conflictStatus = ConflictPendingReview
+			}
+		} else if err != sql.ErrNoRows {
+			return 0, false, err
+		}
 	}
 	var emb any
 	if len(e.Embedding) > 0 && m.st.hasVector(ctx) {
 		emb = pgvector.NewVector(e.Embedding)
 	}
 	withVec := m.st.hasVector(ctx)
-	args := []any{m.expID, kind, orDefault(e.Category, "note"), e.Title, content, hash(content),
-		nullID(e.SourceNodeID), nullID(e.SourceActivityID), meta, expires}
+	args := []any{m.expID, kind, orDefault(e.Category, "note"), e.Title, content, contentHash,
+		nullID(e.SourceNodeID), nullID(e.SourceActivityID), meta, expires,
+		scope, entityType, host, entityKey, structured, provenance, strings.TrimSpace(e.TrafficRef),
+		confidence, conflictStatus, nullID(supersedesID)}
 	if withVec {
 		args = append(args, emb)
 	}
@@ -232,9 +423,33 @@ func (m *Memory) Supersede(ctx context.Context, oldID int64, e Entry) (int64, er
 	if kind != KindEpisodic && kind != KindSemantic {
 		return 0, fmt.Errorf("memory: invalid kind %q", kind)
 	}
+	scope := validScope(e.Scope)
+	if (scope == ScopeCompany || scope == ScopeGlobal) && !CanPromoteToScope(e, scope) {
+		return 0, fmt.Errorf("memory: promotion to %s scope blocked by anti-poisoning gate", scope)
+	}
+	provenance := normalizeProvenance(e.Provenance)
+	entityType := entityTypeOrDefault(e.EntityType)
+	host := strings.ToLower(strings.TrimSpace(e.Host))
+	entityKey := strings.TrimSpace(e.EntityKey)
+	if entityKey == "" && host != "" {
+		entityKey = host + "|" + entityType
+	}
+	confidence := e.Confidence
+	if confidence <= 0 {
+		confidence = 0.5
+	}
+	if confidence > 1 {
+		confidence = 1
+	}
 	meta := []byte("{}")
 	if e.Metadata != nil {
 		meta, _ = json.Marshal(e.Metadata)
+	}
+	structured := []byte("{}")
+	if e.StructuredData != nil {
+		if b, err := json.Marshal(e.StructuredData); err == nil {
+			structured = b
+		}
 	}
 	var expires any
 	if e.TTL != 0 {
@@ -258,11 +473,11 @@ func (m *Memory) Supersede(ctx context.Context, oldID int64, e Entry) (int64, er
 		}
 	}
 	args := []any{m.expID, kind, orDefault(e.Category, "note"), e.Title, content, hash(content),
-		nullID(e.SourceNodeID), nullID(e.SourceActivityID), meta, expires}
+		nullID(e.SourceNodeID), nullID(e.SourceActivityID), meta, expires,
+		scope, entityType, host, entityKey, structured, provenance, strings.TrimSpace(e.TrafficRef),
+		confidence, ConflictResolved, nullID(oldID)}
 	if withVec {
-		args = append(args, emb, nullID(oldID))
-	} else {
-		args = append(args, nullID(oldID))
+		args = append(args, emb)
 	}
 	var id int64
 	err = tx.QueryRowContext(ctx, supersedeSQL(withVec), args...).Scan(&id)
@@ -283,9 +498,10 @@ func (m *Memory) Entry(ctx context.Context, id int64) (Entry, error) {
 	}
 	var e Entry
 	err := m.st.db.QueryRowContext(ctx, `
-SELECT kind, category, title, content
+SELECT kind, category, title, content, scope, entity_type, host, entity_key, provenance, traffic_ref, confidence
 FROM memory_entries
-WHERE id=$1 AND exploration_id=$2`, id, m.expID).Scan(&e.Kind, &e.Category, &e.Title, &e.Content)
+WHERE id=$1 AND exploration_id=$2`, id, m.expID).Scan(&e.Kind, &e.Category, &e.Title, &e.Content,
+		&e.Scope, &e.EntityType, &e.Host, &e.EntityKey, &e.Provenance, &e.TrafficRef, &e.Confidence)
 	if err != nil {
 		return Entry{}, err
 	}
@@ -296,12 +512,17 @@ WHERE id=$1 AND exploration_id=$2`, id, m.expID).Scan(&e.Kind, &e.Category, &e.T
 // pgvector embedding column exists — deployments without the extension must
 // not name it at all.
 func rememberSQL(withVec bool) string {
+	embCol, embArg, embUpdate := "", "", ""
 	if withVec {
-		return `
+		embCol, embArg, embUpdate = ", embedding", ", $21", ",\n    embedding = COALESCE(EXCLUDED.embedding, memory_entries.embedding)"
+	}
+	return `
 INSERT INTO memory_entries
     (exploration_id, kind, category, title, content, content_hash,
-     source_node_id, source_activity_id, metadata, expires_at, embedding)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+     source_node_id, source_activity_id, metadata, expires_at,
+     scope, entity_type, host, entity_key, structured_data, provenance,
+     traffic_ref, confidence, conflict_status, supersedes_id` + embCol + `)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20` + embArg + `)
 ON CONFLICT (exploration_id, category, content_hash) DO UPDATE SET
     refs = memory_entries.refs + 1,
     last_seen_at = now(),
@@ -309,21 +530,16 @@ ON CONFLICT (exploration_id, category, content_hash) DO UPDATE SET
     title = EXCLUDED.title,
     metadata = EXCLUDED.metadata,
     expires_at = COALESCE(EXCLUDED.expires_at, memory_entries.expires_at),
-    embedding = COALESCE(EXCLUDED.embedding, memory_entries.embedding)
-RETURNING id, (xmax = 0)`
-	}
-	return `
-INSERT INTO memory_entries
-    (exploration_id, kind, category, title, content, content_hash,
-     source_node_id, source_activity_id, metadata, expires_at)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-ON CONFLICT (exploration_id, category, content_hash) DO UPDATE SET
-    refs = memory_entries.refs + 1,
-    last_seen_at = now(),
-    kind = EXCLUDED.kind,
-    title = EXCLUDED.title,
-    metadata = EXCLUDED.metadata,
-    expires_at = COALESCE(EXCLUDED.expires_at, memory_entries.expires_at)
+    scope = EXCLUDED.scope,
+    entity_type = EXCLUDED.entity_type,
+    host = EXCLUDED.host,
+    entity_key = EXCLUDED.entity_key,
+    structured_data = EXCLUDED.structured_data,
+    provenance = EXCLUDED.provenance,
+    traffic_ref = COALESCE(NULLIF(EXCLUDED.traffic_ref,''), memory_entries.traffic_ref),
+    confidence = GREATEST(memory_entries.confidence, EXCLUDED.confidence),
+    conflict_status = EXCLUDED.conflict_status,
+    supersedes_id = COALESCE(EXCLUDED.supersedes_id, memory_entries.supersedes_id)` + embUpdate + `
 RETURNING id, (xmax = 0)`
 }
 
@@ -332,14 +548,18 @@ func supersedeSQL(withVec bool) string {
 		return `
 INSERT INTO memory_entries
     (exploration_id, kind, category, title, content, content_hash,
-     source_node_id, source_activity_id, metadata, expires_at, embedding, supersedes_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id`
+     source_node_id, source_activity_id, metadata, expires_at,
+     scope, entity_type, host, entity_key, structured_data, provenance,
+     traffic_ref, confidence, conflict_status, supersedes_id, embedding)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21) RETURNING id`
 	}
 	return `
 INSERT INTO memory_entries
     (exploration_id, kind, category, title, content, content_hash,
-     source_node_id, source_activity_id, metadata, expires_at, supersedes_id)
-VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id`
+     source_node_id, source_activity_id, metadata, expires_at,
+     scope, entity_type, host, entity_key, structured_data, provenance,
+     traffic_ref, confidence, conflict_status, supersedes_id)
+VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20) RETURNING id`
 }
 
 // List returns recent active entries, newest first — for prompt context and
@@ -352,7 +572,7 @@ func (m *Memory) List(ctx context.Context, limit int) ([]Hit, error) {
 		limit = 20
 	}
 	rows, err := m.st.db.QueryContext(ctx, `
-SELECT id, kind, category, title, left(content, 400), refs, created_at
+SELECT id, kind, category, title, left(content, 300), refs, created_at, confidence, provenance, COALESCE(last_recalled_at, created_at), scope, entity_type, conflict_status, COALESCE(traffic_ref,'')
 FROM memory_entries
 WHERE exploration_id=$1 AND status='active'
   AND (expires_at IS NULL OR expires_at > now())
@@ -361,16 +581,7 @@ ORDER BY last_seen_at DESC LIMIT $2`, m.expID, limit)
 		return nil, err
 	}
 	defer rows.Close()
-	var out []Hit
-	for rows.Next() {
-		var h Hit
-		if err := rows.Scan(&h.ID, &h.Kind, &h.Category, &h.Title, &h.Snippet, &h.Refs, &h.CreatedAt); err != nil {
-			return nil, err
-		}
-		h.Source = SourceMemory
-		out = append(out, h)
-	}
-	return out, rows.Err()
+	return scanMemoryRows(rows, SourceMemory)
 }
 
 // nodeTextExpr is the tsvector expression backing idx_expnodes_fts_memory.
@@ -467,6 +678,7 @@ func (m *Memory) Recall(ctx context.Context, q RecallQuery) ([]Hit, error) {
 		id  int64
 	}
 	fused := map[key]*Hit{}
+	var recalledMemoryIDs []int64
 	for r := range results {
 		if r.err != nil {
 			continue // a missing index/extension degrades one channel, not recall
@@ -479,7 +691,7 @@ func (m *Memory) Recall(ctx context.Context, q RecallQuery) ([]Hit, error) {
 				cur = &cp
 				fused[k] = cur
 			}
-			cur.Score += 1.0 / float64(rrfK+i+1)
+			cur.Score += memoryHitDecayFactor(h) / float64(rrfK+i+1)
 			if cur.Snippet == "" {
 				cur.Snippet = h.Snippet
 			}
@@ -501,7 +713,73 @@ func (m *Memory) Recall(ctx context.Context, q RecallQuery) ([]Hit, error) {
 	if len(out) > limit {
 		out = out[:limit]
 	}
+	for _, h := range out {
+		if h.Source == SourceMemory && h.ID > 0 {
+			recalledMemoryIDs = append(recalledMemoryIDs, h.ID)
+		}
+	}
+	m.st.recordRecallHits(m.expID, recalledMemoryIDs)
 	return out, nil
+}
+
+// memoryHitDecayFactor applies confidence decay to stale unverified_model
+// memory hits during RRF fusion. Verified/operator/traffic-bound entries never
+// decay below the floor.
+func memoryHitDecayFactor(h Hit) float64 {
+	if h.Source != SourceMemory || normalizeProvenance(h.Provenance) != ProvenanceUnverifiedModel {
+		return 1.0
+	}
+	floor := 0.15
+	ref := h.LastRecalledAt
+	if ref.IsZero() {
+		ref = h.CreatedAt
+	}
+	ageDays := 0.0
+	if !ref.IsZero() {
+		if d := time.Since(ref).Hours() / 24.0; d > 0 {
+			ageDays = d
+		}
+	}
+	conf := h.Confidence
+	if conf <= 0 {
+		conf = 0.5
+	}
+	factor := conf * math.Pow(0.5, ageDays/30.0)
+	if factor > 1 {
+		factor = 1
+	}
+	if factor < floor {
+		factor = floor
+	}
+	return factor
+}
+
+// recordRecallHits bumps hit_count/last_recalled_at asynchronously in one
+// batched UPDATE so Recall stays fast on the read path.
+func (s *Store) recordRecallHits(expID int64, ids []int64) {
+	if s == nil || s.db == nil || len(ids) == 0 {
+		return
+	}
+	uniq := make([]int64, 0, len(ids))
+	seen := map[int64]bool{}
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			uniq = append(uniq, id)
+		}
+	}
+	if len(uniq) == 0 {
+		return
+	}
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		if expID > 0 {
+			_, _ = s.db.ExecContext(ctx, `UPDATE memory_entries SET hit_count=hit_count+1, last_recalled_at=now() WHERE id = ANY($1::bigint[]) AND exploration_id=$2`, uniq, expID)
+		} else {
+			_, _ = s.db.ExecContext(ctx, `UPDATE memory_entries SET hit_count=hit_count+1, last_recalled_at=now() WHERE id = ANY($1::bigint[])`, uniq)
+		}
+	}()
 }
 
 const activeMemWhere = `exploration_id=$1 AND status='active'
@@ -512,7 +790,7 @@ func (m *Memory) recallMemoryFTS(ctx context.Context, text string, kinds []strin
 	args := []any{m.expID, text, limit}
 	args = append(args, kargs...)
 	rows, err := m.st.db.QueryContext(ctx, `
-SELECT id, kind, category, title, left(content, 300), refs, created_at
+SELECT id, kind, category, title, left(content, 300), refs, created_at, confidence, provenance, COALESCE(last_recalled_at, created_at), scope, entity_type, conflict_status, COALESCE(traffic_ref,'')
 FROM memory_entries
 WHERE `+activeMemWhere+` AND search @@ websearch_to_tsquery('english', $2)`+frag+`
 ORDER BY ts_rank_cd(search, websearch_to_tsquery('english', $2)) DESC, last_seen_at DESC
@@ -529,7 +807,7 @@ func (m *Memory) recallMemoryTrgm(ctx context.Context, text string, kinds []stri
 	args := []any{m.expID, text, limit}
 	args = append(args, kargs...)
 	rows, err := m.st.db.QueryContext(ctx, `
-SELECT id, kind, category, title, left(content, 300), refs, created_at
+SELECT id, kind, category, title, left(content, 300), refs, created_at, confidence, provenance, COALESCE(last_recalled_at, created_at), scope, entity_type, conflict_status, COALESCE(traffic_ref,'')
 FROM memory_entries
 WHERE `+activeMemWhere+`
   AND (title || ' ' || content) % $2`+frag+`
@@ -550,7 +828,7 @@ func (m *Memory) recallMemoryVector(ctx context.Context, emb []float32, kinds []
 	args := []any{m.expID, pgvector.NewVector(emb), limit}
 	args = append(args, kargs...)
 	rows, err := m.st.db.QueryContext(ctx, `
-SELECT id, kind, category, title, left(content, 300), refs, created_at
+SELECT id, kind, category, title, left(content, 300), refs, created_at, confidence, provenance, COALESCE(last_recalled_at, created_at), scope, entity_type, conflict_status, COALESCE(traffic_ref,'')
 FROM memory_entries
 WHERE `+activeMemWhere+` AND embedding IS NOT NULL`+frag+`
 ORDER BY embedding <=> $2
@@ -566,7 +844,8 @@ func scanMemoryRows(rows *sql.Rows, source string) ([]Hit, error) {
 	var out []Hit
 	for rows.Next() {
 		var h Hit
-		if err := rows.Scan(&h.ID, &h.Kind, &h.Category, &h.Title, &h.Snippet, &h.Refs, &h.CreatedAt); err != nil {
+		if err := rows.Scan(&h.ID, &h.Kind, &h.Category, &h.Title, &h.Snippet, &h.Refs, &h.CreatedAt,
+			&h.Confidence, &h.Provenance, &h.LastRecalledAt, &h.Scope, &h.EntityType, &h.ConflictStatus, &h.TrafficRef); err != nil {
 			return nil, err
 		}
 		h.Source = source
@@ -693,16 +972,79 @@ func (c *Company) Remember(ctx context.Context, e Entry) (int64, bool, error) {
 	if kind != KindEpisodic && kind != KindSemantic {
 		return 0, false, fmt.Errorf("memory: invalid kind %q", kind)
 	}
+	scope := validScope(e.Scope)
+	if strings.TrimSpace(e.Scope) == "" {
+		scope = ScopeCompany
+	}
+	if (scope == ScopeCompany || scope == ScopeGlobal) && !CanPromoteToScope(e, scope) {
+		return 0, false, fmt.Errorf("memory: promotion to %s scope blocked by anti-poisoning gate", scope)
+	}
+	provenance := normalizeProvenance(e.Provenance)
+	entityType := entityTypeOrDefault(e.EntityType)
+	host := strings.ToLower(strings.TrimSpace(e.Host))
+	entityKey := strings.TrimSpace(e.EntityKey)
+	if entityKey == "" && host != "" {
+		entityKey = host + "|" + entityType
+	}
+	confidence := e.Confidence
+	if confidence <= 0 {
+		confidence = 0.5
+	}
+	if confidence > 1 {
+		confidence = 1
+	}
+	structured := []byte("{}")
+	if e.StructuredData != nil {
+		if b, err := json.Marshal(e.StructuredData); err == nil {
+			structured = b
+		}
+	}
+	meta := []byte("{}")
+	if e.Metadata != nil {
+		if b, err := json.Marshal(e.Metadata); err == nil {
+			meta = b
+		}
+	}
 	var expires any
 	if e.TTL != 0 {
 		expires = time.Now().Add(e.TTL)
+	}
+	contentHash := hash(content)
+	conflictStatus := ConflictNone
+	var supersedesID int64
+	if entityKey != "" {
+		var oldID int64
+		var oldProv string
+		var oldAt time.Time
+		err := c.st.db.QueryRowContext(ctx, `
+SELECT id, provenance, COALESCE(last_seen_at, created_at)
+FROM memory_entries
+WHERE company_id=$1 AND status='active' AND scope=$2 AND host=$3 AND entity_type=$4 AND entity_key=$5 AND content_hash<>$6
+ORDER BY id DESC LIMIT 1`, c.companyID, scope, host, entityType, entityKey, contentHash).Scan(&oldID, &oldProv, &oldAt)
+		if err == nil {
+			newW, oldW := provenanceWeight(provenance), provenanceWeight(oldProv)
+			if newW > oldW || (newW == oldW && !time.Now().Before(oldAt)) {
+				if _, uerr := c.st.db.ExecContext(ctx, `UPDATE memory_entries SET status='superseded' WHERE id=$1 AND status='active'`, oldID); uerr == nil {
+					supersedesID = oldID
+					conflictStatus = ConflictResolved
+				} else {
+					return 0, false, uerr
+				}
+			} else {
+				conflictStatus = ConflictPendingReview
+			}
+		} else if err != sql.ErrNoRows {
+			return 0, false, err
+		}
 	}
 	var id int64
 	var inserted bool
 	err := c.st.db.QueryRowContext(ctx, `
 INSERT INTO memory_entries
-    (exploration_id, company_id, kind, category, title, content, content_hash, expires_at)
-VALUES (NULL, $1, $2, $3, $4, $5, $6, $7)
+    (exploration_id, company_id, kind, category, title, content, content_hash, expires_at,
+     scope, entity_type, host, entity_key, structured_data, provenance, traffic_ref,
+     confidence, conflict_status, supersedes_id, metadata)
+VALUES (NULL, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
 ON CONFLICT (company_id, category, content_hash) WHERE company_id IS NOT NULL DO UPDATE SET
     refs = memory_entries.refs + 1,
     last_seen_at = now(),
@@ -710,9 +1052,22 @@ ON CONFLICT (company_id, category, content_hash) WHERE company_id IS NOT NULL DO
     title = EXCLUDED.title,
     content = EXCLUDED.content,
     expires_at = COALESCE(EXCLUDED.expires_at, memory_entries.expires_at),
+    scope = EXCLUDED.scope,
+    entity_type = EXCLUDED.entity_type,
+    host = EXCLUDED.host,
+    entity_key = EXCLUDED.entity_key,
+    structured_data = EXCLUDED.structured_data,
+    provenance = EXCLUDED.provenance,
+    traffic_ref = COALESCE(NULLIF(EXCLUDED.traffic_ref,''), memory_entries.traffic_ref),
+    confidence = GREATEST(memory_entries.confidence, EXCLUDED.confidence),
+    conflict_status = EXCLUDED.conflict_status,
+    supersedes_id = COALESCE(EXCLUDED.supersedes_id, memory_entries.supersedes_id),
+    metadata = EXCLUDED.metadata,
     status = 'active'
 RETURNING id, (xmax = 0)`,
-		c.companyID, kind, orDefault(e.Category, "note"), e.Title, content, hash(content), expires).Scan(&id, &inserted)
+		c.companyID, kind, orDefault(e.Category, "note"), e.Title, content, contentHash, expires,
+		scope, entityType, host, entityKey, structured, provenance, strings.TrimSpace(e.TrafficRef),
+		confidence, conflictStatus, nullID(supersedesID), meta).Scan(&id, &inserted)
 	if err != nil {
 		return 0, false, err
 	}
@@ -788,7 +1143,7 @@ func (c *Company) Recall(ctx context.Context, q RecallQuery) ([]Hit, error) {
 		return scanMemoryRows(rows, SourceMemory)
 	}
 	fts, errFts := run(`
-SELECT id, kind, category, title, left(content, 300), refs, created_at
+SELECT id, kind, category, title, left(content, 300), refs, created_at, confidence, provenance, COALESCE(last_recalled_at, created_at), scope, entity_type, conflict_status, COALESCE(traffic_ref,'')
 FROM memory_entries
 WHERE company_id=$1 AND status='active'
   AND (expires_at IS NULL OR expires_at > now())
@@ -796,7 +1151,7 @@ WHERE company_id=$1 AND status='active'
 ORDER BY ts_rank_cd(search, websearch_to_tsquery('english', $2)) DESC, last_seen_at DESC
 LIMIT $3`)
 	trgm, errTrgm := run(`
-SELECT id, kind, category, title, left(content, 300), refs, created_at
+SELECT id, kind, category, title, left(content, 300), refs, created_at, confidence, provenance, COALESCE(last_recalled_at, created_at), scope, entity_type, conflict_status, COALESCE(traffic_ref,'')
 FROM memory_entries
 WHERE company_id=$1 AND status='active'
   AND (expires_at IS NULL OR expires_at > now())
@@ -811,6 +1166,7 @@ LIMIT $3`)
 		id  int64
 	}
 	fused := map[key]*Hit{}
+	var recalled []int64
 	add := func(hits []Hit) {
 		for i, h := range hits {
 			k := key{h.Source, h.ID}
@@ -820,7 +1176,7 @@ LIMIT $3`)
 				cur = &cp
 				fused[k] = cur
 			}
-			cur.Score += 1.0 / float64(rrfK+i+1)
+			cur.Score += memoryHitDecayFactor(h) / float64(rrfK+i+1)
 		}
 	}
 	add(fts)
@@ -838,5 +1194,11 @@ LIMIT $3`)
 	if len(out) > limit {
 		out = out[:limit]
 	}
+	for _, h := range out {
+		if h.Source == SourceMemory && h.ID > 0 {
+			recalled = append(recalled, h.ID)
+		}
+	}
+	c.st.recordRecallHits(0, recalled)
 	return out, nil
 }

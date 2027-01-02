@@ -162,6 +162,11 @@ func rememberCompanySemantic(ctx context.Context, pg *db.DB, explorationID int64
 		return
 	}
 	entry.Kind = memory.KindSemantic
+	entry.Scope = memory.ScopeCompany
+	if !memory.CanPromoteToScope(entry, memory.ScopeCompany) {
+		slog.Info("[memory] company promotion blocked by anti-poisoning gate")
+		return
+	}
 	companies, err := pg.TaskCompaniesForExploration(ctx, explorationID)
 	if err != nil || len(companies) == 0 {
 		return
@@ -190,6 +195,11 @@ func supersedeCompanySemantic(ctx context.Context, pg *db.DB, explorationID int6
 	newKind := strings.TrimSpace(neu.Kind)
 	if newKind == "" {
 		newKind = memory.KindSemantic
+	}
+	neu.Scope = memory.ScopeCompany
+	if !memory.CanPromoteToScope(neu, memory.ScopeCompany) {
+		slog.Info("[memory] company supersede blocked by anti-poisoning gate")
+		return
 	}
 	if oldKind != memory.KindSemantic {
 		rememberCompanySemantic(ctx, pg, explorationID, neu)

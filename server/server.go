@@ -257,6 +257,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	s.installAgentLanguageResolver()
 	s.loadPasswordVersion()
 	s.initSideQuestions()
+	go s.memoryMaintenanceLoop(ctx)
 	// Circuit-breaker thresholds/cooldowns are hot parameters on the failure path; push the global retry policy to the Registry once at startup,
 	// and again on every policy save (saveLLMRetryPolicy).
 	s.applyRetryPolicy()
@@ -863,6 +864,9 @@ func (s *Server) Handler() http.Handler {
 	// no-embed build the webui handler just 404s (run `next dev` separately).
 	api := cors(s.requireAuth(mux))
 	root := http.NewServeMux()
+	// Opt-in external control MCP: its own constant-time bearer auth; disabled
+	// unless THREATX_CONTROL_MCP_TOKEN is set.
+	root.HandleFunc("/api/control/mcp", s.controlMCP)
 	root.Handle("/api/", api)
 	root.HandleFunc("GET /.well-known/agent-card.json", s.a2aAgentCard) // A2A discovery (public, v1.0)
 	root.HandleFunc("GET /.well-known/agent.json", s.a2aAgentCard)      // A2A discovery legacy alias
@@ -2661,6 +2665,9 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 		}
 		if !notified && from != *body.Status {
 			slog.Info(fmt.Sprintf("[notify] status-change event not registered finding=%d %s→%s (status was updated)", id, from, *body.Status))
+		}
+		if reason := regressionReasonForStatus(*body.Status); reason != "" {
+			s.regressProgressionAfterFinding(r.Context(), id, reason)
 		}
 	}
 	if body.ReportState != nil {

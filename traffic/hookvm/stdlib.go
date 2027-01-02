@@ -212,6 +212,29 @@ func (e *vm) callPkg(pkg, fn string, args []any) any {
 		if len(pat) > DefaultMaxRegexBytes {
 			e.failf("regexp pattern exceeds %d bytes", DefaultMaxRegexBytes)
 		}
+		// Literal patterns (no regexp metacharacters) take the allocation-free
+		// strings path; this also avoids Go's regexp engine instrumentation cost
+		// under the race detector for hot literal matches.
+		if pat != "" && regexp.QuoteMeta(pat) == pat {
+			switch fn {
+			case "MatchString":
+				need(2)
+				return multiVal{strings.Contains(s, pat), nil}
+			case "FindString":
+				need(2)
+				if strings.Contains(s, pat) {
+					return pat
+				}
+				return ""
+			case "ReplaceAllString":
+				need(3)
+				repl := e.str(args[2])
+				n := strings.Count(s, pat)
+				matched := int64(n * len(pat))
+				e.alloc(int64(len(s)) - matched + int64(n)*int64(len(repl)) + int64(strings.Count(repl, "$"))*matched)
+				return strings.ReplaceAll(s, pat, repl)
+			}
+		}
 		e.alloc(regexpCompileCost + int64(len(pat))*32)
 		re, err := regexp.Compile(pat)
 		if err != nil {
@@ -230,13 +253,23 @@ func (e *vm) callPkg(pkg, fn string, args []any) any {
 			// Each match becomes at most the template with every $ reference
 			// expanded to the whole match, which bounds the result before it is built.
 			var n, matched int64
-			re.ReplaceAllStringFunc(s, func(m string) string {
+			for off := 0; off <= len(s); {
+				loc := re.FindStringIndex(s[off:])
+				if loc == nil {
+					break
+				}
 				n++
-				matched += int64(len(m))
-				return ""
-			})
-			refs := int64(strings.Count(repl, "$"))
-			e.alloc(int64(len(s)) - matched + n*int64(len(repl)) + refs*matched)
+				matched += int64(loc[1] - loc[0])
+				if loc[1] == 0 {
+					if off == len(s) {
+						break
+					}
+					off++
+					continue
+				}
+				off += loc[1]
+			}
+			e.alloc(int64(len(s)) - matched + n*int64(len(repl)) + int64(strings.Count(repl, "$"))*matched)
 			return re.ReplaceAllString(s, repl)
 		}
 	case "crypto/sha256":

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -169,7 +170,11 @@ func lessonExtractCompanyID(companyIDs []int64) int64 {
 // not gain a lesson, but a reversed disposition still withdraws evidence written
 // while it had one company. Returns the number of distinct lessons written.
 func (d *DB) ExtractLessonsForTask(ctx context.Context, taskID int64) (int, error) {
-	return extractLessonsForTaskQ(ctx, d.DB, taskID)
+	n, err := extractLessonsForTaskQ(ctx, d.DB, taskID)
+	if err == nil {
+		_, _, _ = d.UpdateLessonLifecycle(ctx)
+	}
+	return n, err
 }
 
 // ExtractLessonsForTaskTx runs lesson extraction/retraction inside the caller's
@@ -331,6 +336,58 @@ func extractLessonsForTaskQ(ctx context.Context, q sqlExecQuerier, taskID int64)
 			if err := retractFindingRetestEvidenceQ(ctx, q, findingID, "caution"); err != nil {
 				return 0, err
 			}
+		}
+	}
+	// Settled failed_angles become negative candidate lessons automatically with
+	// deterministic dedupe keys (no extra LLM calls).
+	if write {
+		type angleRow struct {
+			id     int64
+			host   string
+			angle  string
+			reason string
+		}
+		var angles []angleRow
+		if frows, ferr := q.QueryContext(ctx, `SELECT id, COALESCE(host,''), angle, COALESCE(reason,'') FROM failed_angles WHERE task_id=$1 ORDER BY id`, taskID); ferr == nil {
+			for frows.Next() {
+				var ar angleRow
+				if err := frows.Scan(&ar.id, &ar.host, &ar.angle, &ar.reason); err != nil {
+					break
+				}
+				angles = append(angles, ar)
+			}
+			_ = frows.Close()
+		}
+		for _, ar := range angles {
+			tech := TechniqueFromText(ar.angle + " " + ar.reason)
+			cue := tech
+			if cue == "" || cue == "general" {
+				cue = "general"
+				if strings.TrimSpace(ar.host) != "" {
+					cue = ar.host
+				}
+			}
+			action := "Do not repeat without new evidence: " + strings.TrimSpace(ar.angle)
+			if strings.TrimSpace(ar.reason) != "" {
+				action += " (" + strings.TrimSpace(ar.reason) + ")"
+			}
+			action = lessonText(action, lessonActionMax)
+			if cue == "" || action == "" || ar.id == 0 {
+				continue
+			}
+			key := lessonDedupeKey("negative", categoryID, companyID, cue, action)
+			id, err := upsertLessonQ(ctx, q, key, "negative", cue, action, categoryID, companyID)
+			if err != nil {
+				return 0, err
+			}
+			if _, err := q.ExecContext(ctx, `
+				INSERT INTO rsi_lesson_evidence(lesson_id,source_kind,source_id,detail)
+				VALUES($1,'failed_angle',$2,$3)
+				ON CONFLICT (lesson_id, source_kind, source_id) WHERE withdrawn_at IS NULL
+				DO UPDATE SET detail=EXCLUDED.detail`, id, ar.id, lessonText(ar.reason, lessonDetailMax)); err != nil {
+				return 0, err
+			}
+			touched[id] = true
 		}
 	}
 	return len(touched), nil
@@ -599,4 +656,101 @@ func RenderLessons(lessons []Lesson, maxChars int) (block string, renderedIDs []
 		return "", nil
 	}
 	return b.String(), renderedIDs
+}
+
+// UpdateLessonLifecycle promotes candidate lessons only after measured
+// recurrence support and technique verification precision cross the configured
+// thresholds, and retires negative lessons contradicted by a verified finding.
+func (d *DB) UpdateLessonLifecycle(ctx context.Context) (promoted, retired int, err error) {
+	if d == nil {
+		return 0, 0, nil
+	}
+	minSupport := 2
+	if raw, ok, _ := d.GetSetting("rsi_lesson_promote_min_support"); ok {
+		if n, e := strconv.Atoi(strings.TrimSpace(raw)); e == nil && n > 0 {
+			minSupport = n
+		}
+	}
+	precisionThreshold := 0.6
+	if raw, ok, _ := d.GetSetting("rsi_lesson_promote_precision"); ok {
+		if f, e := strconv.ParseFloat(strings.TrimSpace(raw), 64); e == nil && f > 0 && f <= 1 {
+			precisionThreshold = f
+		}
+	}
+	// 1. Retire negative lessons contradicted by a verified finding.
+	rows, err := d.QueryContext(ctx, `SELECT id, cue, action FROM rsi_lessons WHERE kind='negative' AND status <> 'retired'`)
+	if err != nil {
+		return 0, 0, err
+	}
+	type lessonRow struct {
+		id     int64
+		cue    string
+		action string
+	}
+	var candidates []lessonRow
+	for rows.Next() {
+		var lr lessonRow
+		if err := rows.Scan(&lr.id, &lr.cue, &lr.action); err != nil {
+			rows.Close()
+			return 0, 0, err
+		}
+		candidates = append(candidates, lr)
+	}
+	rows.Close()
+	for _, lr := range candidates {
+		tech := TechniqueFromText(lr.cue + " " + lr.action)
+		patterns := techniquePatterns(tech)
+		if len(patterns) == 0 {
+			continue
+		}
+		var contradict bool
+		_ = d.QueryRowContext(ctx, `SELECT EXISTS(
+			SELECT 1 FROM findings
+			WHERE LOWER(COALESCE(verification_status,''))='verified'
+			  AND LOWER(COALESCE(status,'')) NOT IN ('false_positive','duplicate','ignored')
+			  AND LOWER(COALESCE(vulnclass,'') || ' ' || COALESCE(name,'') || ' ' || COALESCE(summary,'')) LIKE ANY($1::text[])
+		)`, patterns).Scan(&contradict)
+		if contradict {
+			if _, uerr := d.ExecContext(ctx, `UPDATE rsi_lessons SET status='retired', updated_at=now() WHERE id=$1 AND status<>'retired'`, lr.id); uerr == nil {
+				retired++
+			}
+		}
+	}
+	// 2. Promote candidates after recurrence support + precision threshold.
+	crows, err := d.QueryContext(ctx, `SELECT l.id, l.kind, l.cue, l.action,
+		(SELECT COUNT(*) FROM rsi_lesson_evidence e WHERE e.lesson_id=l.id AND e.withdrawn_at IS NULL)
+		FROM rsi_lessons l WHERE l.status='candidate' AND l.kind <> 'negative'`)
+	if err != nil {
+		return promoted, retired, err
+	}
+	var promotable []lessonRow
+	var supports []int
+	for crows.Next() {
+		var lr lessonRow
+		var support int
+		if err := crows.Scan(&lr.id, new(string), &lr.cue, &lr.action, &support); err != nil {
+			crows.Close()
+			return promoted, retired, err
+		}
+		if support >= minSupport {
+			promotable = append(promotable, lr)
+			supports = append(supports, support)
+		}
+	}
+	crows.Close()
+	for i, lr := range promotable {
+		_ = supports[i]
+		tech := TechniqueFromText(lr.cue + " " + lr.action)
+		_, total, mult := d.TechniquePrecision(ctx, tech)
+		// When there is no verification telemetry yet, recurrence support alone
+		// can promote; otherwise require measured precision threshold.
+		okPrecision := total == 0 || ((mult-0.7)/0.6) >= precisionThreshold
+		if !okPrecision {
+			continue
+		}
+		if _, uerr := d.ExecContext(ctx, `UPDATE rsi_lessons SET status='adopted', updated_at=now() WHERE id=$1 AND status='candidate'`, lr.id); uerr == nil {
+			promoted++
+		}
+	}
+	return promoted, retired, nil
 }
