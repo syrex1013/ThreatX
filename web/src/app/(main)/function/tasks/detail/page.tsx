@@ -114,6 +114,18 @@ const ScopeTab = dynamic(() => import("./_tabs/scope-tab").then((m) => ({ defaul
   ssr: false,
   loading: () => null,
 });
+const DualGraphTab = dynamic(() => import("./_tabs/dual-graph-tab").then((m) => ({ default: m.DualGraphTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const MemoryTab = dynamic(() => import("./_tabs/memory-tab").then((m) => ({ default: m.MemoryTab })), {
+  ssr: false,
+  loading: () => null,
+});
+const RepeaterTab = dynamic(() => import("./_tabs/repeater-tab").then((m) => ({ default: m.RepeaterTab })), {
+  ssr: false,
+  loading: () => null,
+});
 
 const TABS = [
   { value: "sessions", label: t("Sessions") },
@@ -129,6 +141,9 @@ const TABS = [
   { value: "assets", label: t("Test assets") },
   { value: "credentials", label: t("Credentials") },
   { value: "coverage", label: t("Asset coverage") },
+  { value: "dualgraph", label: t("Dual graph") },
+  { value: "repeater", label: t("Repeater") },
+  { value: "memory", label: t("Memory inspector") },
   { value: "intercept", label: t("Interception approval") },
   { value: "report", label: t("Report") },
 ];
@@ -656,6 +671,15 @@ function TaskDetailInner() {
         </TabsContent>
         <TabsContent data-evidence-panel="" value="coverage" className="mt-0">
           <CoverageGraphTab taskId={id} coverageEnabled={task?.coverage_enabled !== false} />
+        </TabsContent>
+        <TabsContent data-evidence-panel="" value="dualgraph" className="mt-0">
+          <DualGraphTab taskId={id} />
+        </TabsContent>
+        <TabsContent data-evidence-panel="" value="repeater" className="mt-0">
+          <RepeaterTab taskId={id} />
+        </TabsContent>
+        <TabsContent data-evidence-panel="" value="memory" className="mt-0">
+          <MemoryTab taskId={id} />
         </TabsContent>
         <TabsContent data-evidence-panel="" value="intercept" className="mt-0">
           <InterceptTab taskId={id} />

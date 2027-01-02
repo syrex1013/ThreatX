@@ -22,6 +22,7 @@ import { toast } from "sonner";
 
 import { HttpCodeBlock } from "@/components/http-code-block";
 import { LinkTrafficDialog } from "@/components/link-traffic-dialog";
+import { TrafficRepeaterButton } from "@/components/repeater-panel";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import {
   AlertDialog,
@@ -892,6 +893,7 @@ export default function TrafficPage() {
                                 {t("Rewritten")}
                               </Badge>
                             ) : null}
+                            <TrafficRepeaterButton exchange={e} />
                           </div>
                         </TableCell>
                         <TableCell>

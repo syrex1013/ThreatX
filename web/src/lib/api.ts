@@ -132,11 +132,16 @@ import type {
   TrafficHARExportMeta,
   TrafficHARImportResult,
   TrafficHost,
+  TrafficReplayHeader,
   TrafficReplayRequest,
   TrafficReplayResult,
   TrafficResp,
   TrafficStreamDirection,
   TrafficStreamPage,
+  RepeaterSendResult,
+  SessionVaultMeta,
+  DualGraphData,
+  MemoryEntry,
   UsageStats,
   WorkspaceFile,
   WorkspaceListing,
@@ -1240,6 +1245,54 @@ export const api = {
   // Re-sends an edited request through the proxy (bypasses capture rewrite rules
   // unless req.apply_rules is true). Errors carry the HTTP status (ApiError):
   // 413 body too large, 502 proxy/upstream, 503 capture off, 504 timeout.
+  sessionVaultList: (taskId: string) =>
+    get<{ roles: SessionVaultMeta[] }>(`/tasks/${taskId}/session-vault`),
+  sessionVaultSync: (taskId: string, role: string, body: { origin: string; cookies?: Record<string, string>; headers?: Record<string, string>; csrf?: Record<string, string>; expires_at?: string }) =>
+    post<SessionVaultMeta>(`/tasks/${taskId}/session-vault/${encodeURIComponent(role)}`, body),
+  sessionVaultDelete: (taskId: string, role?: string) =>
+    del<{ deleted: boolean | number }>(role ? `/tasks/${taskId}/session-vault/${encodeURIComponent(role)}` : `/tasks/${taskId}/session-vault`),
+  repeaterSend: (taskId: string, req: {
+    method: string;
+    url: string;
+    headers: TrafficReplayHeader[];
+    body: string;
+    body_base64?: boolean;
+    apply_rules?: boolean;
+    role?: string;
+    original_traffic_id?: string;
+  }) => post<RepeaterSendResult>(`/tasks/${taskId}/repeater/send`, { ...req, body_base64: Boolean(req.body_base64) }),
+  repeaterHandToWorker: (taskId: string, req: { traffic_id: string; note?: string }) =>
+    post<{ intent_id: number; traffic_id: string; summary: string }>(`/tasks/${taskId}/repeater/hand-to-worker`, req),
+  taskDualGraph: (taskId: string, params: { asset_id?: number; node_id?: number } = {}) => {
+    const qs = new URLSearchParams();
+    if (params.asset_id) qs.set("asset_id", String(params.asset_id));
+    if (params.node_id) qs.set("node_id", String(params.node_id));
+    const suffix = qs.toString() ? `?${qs.toString()}` : "";
+    return get<DualGraphData>(`/tasks/${taskId}/dual-graph${suffix}`);
+  },
+  taskDualGraphTestAsset: (taskId: string, assetId: number) =>
+    post<{ intent_id: number; asset_id: number; summary: string }>(`/tasks/${taskId}/dual-graph/test-asset`, { asset_id: assetId }),
+  taskProgression: (taskId: string) =>
+    get<{ stage: string; next_stage?: string; next_requirement: string; evidence: Record<string, unknown> }>(`/tasks/${taskId}/progression`),
+  memoryList: (taskId: string, params: { scope?: string; conflict_status?: string; provenance?: string; host?: string; limit?: number } = {}) => {
+    const qs = new URLSearchParams({ task_id: taskId });
+    if (params.scope) qs.set("scope", params.scope);
+    if (params.conflict_status) qs.set("conflict_status", params.conflict_status);
+    if (params.provenance) qs.set("provenance", params.provenance);
+    if (params.host) qs.set("host", params.host);
+    if (params.limit) qs.set("limit", String(params.limit));
+    return get<{ entries: MemoryEntry[]; count: number }>(`/memory?${qs.toString()}`);
+  },
+  memoryConflicts: (taskId: string) =>
+    get<{ conflicts: MemoryEntry[]; count: number }>(`/memory/conflicts?task_id=${encodeURIComponent(taskId)}`),
+  resolveMemoryConflict: (id: number, action: "accept" | "supersede" | "delete") =>
+    post<{ id: number; action: string; resolved: boolean }>(`/memory/${id}/resolve`, { action }),
+  consolidateMemory: (taskId: string) =>
+    post<{ promoted: number }>(`/memory/consolidate`, { task_id: Number(taskId) }),
+  memoryExport: (taskId: string) =>
+    get<{ version: number; task_id: number; entries: MemoryEntry[]; count: number }>(`/memory/export?task_id=${encodeURIComponent(taskId)}`),
+  memoryImport: (taskId: string, entries: MemoryEntry[]) =>
+    post<{ imported: number; skipped: number; blocked: number }>(`/memory/import`, { task_id: Number(taskId), entries }),
   trafficReplay: async (req: TrafficReplayRequest) => {
     if (MOCK) throw new Error(t("Replay is not available in mock mode"));
     return post<TrafficReplayResult>(`/traffic/replay`, {

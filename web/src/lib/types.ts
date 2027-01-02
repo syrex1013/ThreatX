@@ -2195,3 +2195,82 @@ export interface SliverBeacons {
   sessions: SliverSession[];
   beacons: SliverBeacon[];
 }
+
+// ---- Repeater, dual-graph, memory inspector ----
+export interface RepeaterSendResult {
+  status: number;
+  headers: TrafficReplayHeader[];
+  raw: string;
+  duration_ms: number;
+  truncated: boolean;
+  recorded: boolean;
+  traffic_id?: string;
+  role?: string;
+  diff?: {
+    status_changed: boolean;
+    before_status: number;
+    after_status: number;
+    body_changed: boolean;
+    body_similarity: number;
+    lines_added: number;
+    lines_removed: number;
+    unified_diff?: string;
+    summary: string;
+  } | null;
+}
+
+export interface SessionVaultMeta {
+  task_id: number;
+  role: string;
+  origin: string;
+  cookie_names: string[];
+  header_names: string[];
+  csrf_headers?: string[];
+  synced_at: string;
+  expires_at?: string;
+  expired?: boolean;
+  status: string;
+}
+
+export interface DualGraphAnchor {
+  node_id: number;
+  asset_id: number;
+}
+
+export interface DualGraphData {
+  task_id: number;
+  exploration_graph: { nodes: TaskNode[]; edges: Edge[] };
+  asset_graph: CoverageGraphData;
+  anchors: DualGraphAnchor[];
+  asset_context?: {
+    asset_refs?: CoverageAssetRefs;
+    coverage_ledger?: any;
+    route_catalog?: any[];
+    task_completed_actions?: any[];
+  };
+  node_asset_ids?: number[];
+}
+
+export interface MemoryEntry {
+  id: number;
+  kind: string;
+  category: string;
+  title: string;
+  content: string;
+  scope: string;
+  entity_type: string;
+  host: string;
+  entity_key: string;
+  structured_data?: unknown;
+  provenance: string;
+  traffic_ref?: string;
+  confidence: number;
+  hit_count: number;
+  last_recalled_at?: string;
+  conflict_status: string;
+  supersedes_id?: number;
+  status: string;
+  refs: number;
+  created_at: string;
+  metadata?: unknown;
+}

@@ -212,7 +212,7 @@ function collapseDigestGraph(nodes: TaskNode[], edges: Edge[]): { viewNodes: Tas
 const COL_W = 360;
 const ROW_H = 140;
 
-type ExploreNodeData = { node: TaskNode };
+type ExploreNodeData = { node: TaskNode; highlighted?: boolean; dimmed?: boolean };
 type ExploreRFNode = RFNode<ExploreNodeData, "explore">;
 
 function pushMap(m: Map<string, string[]>, k: string, v: string) {
@@ -336,12 +336,15 @@ function ExploreNode({ data, selected }: NodeProps<ExploreRFNode>) {
   const showState = n.type === "goal" || n.type === "intent";
   const showPriority = (n.type === "goal" || n.type === "intent") && n.priority > 0;
   const isLive = !n.inherited && n.type === "intent" && n.state === "running";
+  const highlighted = Boolean(data.highlighted);
+  const dimmed = Boolean(data.dimmed) && !highlighted;
 
   return (
     <div
       className={cn(
-        "w-[240px] cursor-pointer rounded-2xl border-2 transition-colors",
-        selected ? "border-blue-500" : isLive ? "border-blue-400/70" : "border-transparent",
+        "w-[240px] cursor-pointer rounded-2xl border-2 transition-all",
+        selected ? "border-blue-500" : highlighted ? "border-amber-500 ring-2 ring-amber-400/50" : isLive ? "border-blue-400/70" : "border-transparent",
+        dimmed && "opacity-35",
       )}
     >
       <div className="group relative rounded-[14px] border border-black/[0.06] bg-white shadow-sm transition-shadow hover:shadow-lg dark:border-white/10 dark:bg-neutral-900">
@@ -586,11 +589,16 @@ function ExplorationGraphInner({
   nodes,
   edges,
   emptyHint = t("No exploration data"),
+  highlightedNodeIds,
+  onNodeSelect,
 }: {
   nodes: TaskNode[];
   edges: Edge[];
   emptyHint?: string;
+  highlightedNodeIds?: string[];
+  onNodeSelect?: (node: TaskNode) => void;
 }) {
+  const highlightSet = React.useMemo(() => new Set((highlightedNodeIds ?? []).map(String)), [highlightedNodeIds]);
   const [rfNodes, setRfNodes, onNodesChange] = useNodesState<ExploreRFNode>([]);
   const [rfEdges, setRfEdges, onEdgesChange] = useEdgesState<RFEdge>([]);
   const [selected, setSelected] = React.useState<TaskNode | null>(null);
@@ -613,7 +621,7 @@ function ExplorationGraphInner({
         id: n.id,
         type: "explore" as const,
         position: prevPos.get(n.id) ?? layout.get(n.id) ?? { x: 0, y: 0 },
-        data: { node: n },
+        data: { node: n, highlighted: highlightSet.has(String(n.id)), dimmed: highlightSet.size > 0 && !highlightSet.has(String(n.id)) },
         sourcePosition: Position.Right,
         targetPosition: Position.Left,
       }));
@@ -636,7 +644,7 @@ function ExplorationGraphInner({
         } satisfies RFEdge;
       }),
     );
-  }, [viewNodes, viewEdges, nodesById, setRfNodes, setRfEdges]);
+  }, [viewNodes, viewEdges, nodesById, setRfNodes, setRfEdges, highlightSet]);
 
   return (
     <>
@@ -645,7 +653,10 @@ function ExplorationGraphInner({
         edges={rfEdges}
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
-        onNodeClick={(_, node) => setSelected(node.data.node)}
+        onNodeClick={(_, node) => {
+          setSelected(node.data.node);
+          onNodeSelect?.(node.data.node);
+        }}
         nodeTypes={nodeTypes}
         fitView
         fitViewOptions={{ padding: 0.2 }}
@@ -722,16 +733,26 @@ export function ExplorationGraph({
   edges,
   className,
   emptyHint,
+  highlightedNodeIds,
+  onNodeSelect,
 }: {
   nodes: TaskNode[];
   edges: Edge[];
   className?: string;
   emptyHint?: string;
+  highlightedNodeIds?: string[];
+  onNodeSelect?: (node: TaskNode) => void;
 }) {
   return (
     <div className={cn("w-full overflow-hidden rounded-xl", className)}>
       <ReactFlowProvider>
-        <ExplorationGraphInner nodes={nodes} edges={edges} emptyHint={emptyHint} />
+        <ExplorationGraphInner
+          nodes={nodes}
+          edges={edges}
+          emptyHint={emptyHint}
+          highlightedNodeIds={highlightedNodeIds}
+          onNodeSelect={onNodeSelect}
+        />
       </ReactFlowProvider>
     </div>
   );

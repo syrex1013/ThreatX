@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 
 import { CopyButton } from "@/components/copy-button";
+import { FindingRepeaterButton } from "@/components/repeater-panel";
 import { Markdown } from "@/components/markdown";
 import { StatusBadge } from "@/components/status-badge";
 import {
@@ -390,6 +391,7 @@ export function FindingsTable({
                         {t("Deepen")}
                       </Button>
                     )}
+                    {f.task_id ? <FindingRepeaterButton finding={f} /> : null}
                     {f.finding_id && (
                       <AlertDialog>
                         <AlertDialogTrigger asChild>
