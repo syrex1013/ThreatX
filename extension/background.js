@@ -14,6 +14,8 @@ const MAX_BODY = 256 * 1024;
 const MAX_TRACKED = 500; // unfinished requests kept in memory
 const SKIP_MIME = ["image/", "font/", "audio/", "video/", "application/octet-stream"];
 
+const authByOrigin = new Map(); // origin -> Authorization header captured while recording
+
 let session = {
   capturing: false,
   tabId: null,
@@ -169,6 +171,11 @@ async function flush() {
 chrome.debugger.onEvent.addListener((source, method, params) => {
   if (!session.capturing || !source.tabId || source.tabId !== session.tabId) return;
   if (method === "Network.requestWillBeSent") {
+    try {
+      const u = new URL(params.request.url);
+      const auth = params.request.headers && (params.request.headers.Authorization || params.request.headers.authorization);
+      if (auth) authByOrigin.set(u.origin, auth);
+    } catch (_) {}
     const postData = truncate(params.request.postData || "");
     if (!session.requests.has(params.requestId) && session.requests.size >= MAX_TRACKED) {
       const oldest = session.requests.keys().next().value;
@@ -209,6 +216,33 @@ chrome.debugger.onDetach.addListener((source) => {
   }
 });
 
+async function syncRole(msg) {
+  const { serverUrl, token, taskId } = await chrome.storage.local.get(["serverUrl", "token", "taskId"]);
+  if (!serverUrl || !token) return { ok: false, error: "Set the THREATX URL and token first." };
+  const tid = String(msg.taskId || taskId || "").trim();
+  const role = String(msg.role || "").trim();
+  if (!tid) return { ok: false, error: "Set a THREATX task id first." };
+  if (!role) return { ok: false, error: "Set a role name (userA, userB, admin)." };
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab || !tab.url) return { ok: false, error: "No active tab." };
+  const origin = new URL(tab.url).origin;
+  const cookies = await chrome.cookies.getAll({ url: origin });
+  const cookieMap = {};
+  for (const c of cookies) cookieMap[c.name] = c.value;
+  const headers = {};
+  if (authByOrigin.has(origin)) headers["Authorization"] = authByOrigin.get(origin);
+  const csrf = {};
+  if (msg.csrfCookie && msg.csrfHeader) csrf[msg.csrfCookie] = msg.csrfHeader;
+  const res = await fetch(`${serverUrl.replace(/\/+$/, "")}/api/tasks/${encodeURIComponent(tid)}/session-vault/${encodeURIComponent(role)}`, {
+    method: "POST",
+    headers: { "Authorization": `Bearer ${token}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ role, origin, cookies: cookieMap, headers, csrf }),
+  });
+  const text = await res.text();
+  if (!res.ok) return { ok: false, error: `HTTP ${res.status}: ${text.slice(0, 200)}` };
+  return { ok: true, role, origin, cookies: Object.keys(cookieMap).length, headers: Object.keys(headers) };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
     switch (msg?.type) {
@@ -233,6 +267,9 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       case "flushNow":
         await flush();
         sendResponse(await stateSnapshot());
+        return;
+      case "syncRole":
+        sendResponse(await syncRole(msg));
         return;
       default:
         sendResponse({ ok: false, error: "unknown message" });

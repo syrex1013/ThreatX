@@ -22,6 +22,7 @@ import (
 	"github.com/syrex1013/ThreatX/db"
 	"github.com/syrex1013/ThreatX/egress"
 	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 // Worker is an LLM work agent (docs §4.4): it claims ONE intent, completes it
@@ -105,6 +106,8 @@ type Worker struct {
 	// it with a per-run data envelope (field=lessons) and appends it after the
 	// rendered system prompt. The server renders the text from outcome records.
 	lessonsBlock        string
+	sessionVault        *traffic.SessionVault
+	trafficStore        *traffic.Traffic
 	browserCaptureStart func(int64) (string, error)
 	browserCaptureStop  func(int64) error
 	solveChallenge      func(context.Context, ChallengeSolveRequest) (*ChallengeSolveResult, error)
@@ -138,6 +141,12 @@ func hasWorkerChatMessage(messages []llm.Message, requestID string) bool {
 // model path (true = non-streaming). nil/unset = streaming (default). Read per
 // run so a profile or task-chain toggle takes effect without rebuilding.
 func (w *Worker) SetNonStreaming(fn func() bool) { w.nonStreamingFn = fn }
+
+// SetSessionVault wires the RAM-only role session vault into worker tools.
+func (w *Worker) SetSessionVault(v *traffic.SessionVault) { w.sessionVault = v }
+
+// SetTraffic wires the traffic replay store into worker tools.
+func (w *Worker) SetTraffic(tr *traffic.Traffic) { w.trafficStore = tr }
 
 func (w *Worker) nonStreaming() bool { return w.nonStreamingFn != nil && w.nonStreamingFn() }
 
@@ -698,6 +707,8 @@ func (w *Worker) ExecuteWithMessage(ctx context.Context, name string, taskID int
 
 func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, intent *db.Node, hooks harness.HookRunner, emit func(db.Activity), enr EnrichTrigger, notifyFinding func(int64, string), requestID, message string) (harness.TerminalReason, WriteCounts, string, string, error) {
 	tsx := NewToolSet(ts, name)
+	tsx.SetSessionVault(w.sessionVault)
+	tsx.SetTraffic(w.trafficStore)
 	defer tsx.CloseEgressProxies()
 	tsx.SetFindingRecorder(w.findingRecorder)
 	tsx.SetFindingRecordedHook(w.findingRecordedHook)
@@ -832,13 +843,14 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 			}
 		}
 	}
+	// Working-memory handoff goes at the top of resumed/chained worker runs.
+	if block := PriorAttemptCheckpointBlock(ctx, ts, intent.ID); block != "" {
+		dynamicTail = block + dynamicTail
+	}
 	// intent block → launch instruction in the system tail; intent-anchored assets
 	// carry target-influenced fields (PageTitle, Description, etc.) and go into
 	// the launch user message inside workerEnv's data envelope (#124).
 	dynamicTail += renderIntentTask(intent)
-	if block := PriorAttemptCheckpointBlock(ctx, ts, intent.ID); block != "" {
-		dynamicTail += block
-	}
 	dynamicTail += skillRoutingBlockForWorker(def.SkillEntries, intent, ts)
 	dynamicTail += techniqueBlockForWorker(intent, ts)
 	if as != nil {

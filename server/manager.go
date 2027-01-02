@@ -296,6 +296,8 @@ type Manager struct {
 	authSessionMu sync.Mutex
 	authSessions  *traffic.AuthSessionSet
 	authRefresh   traffic.AuthRefreshFunc
+	// sessionVault is the RAM-only multi-role session store (never persisted raw).
+	sessionVault *traffic.SessionVault
 
 	companyMu sync.Mutex // serializes task/company-scope commits with live handle registration
 	// taskStateMu preserves commit order between PostgreSQL lifecycle writes and
@@ -504,6 +506,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 		dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg),
 		taskUserAgents: cfg.TaskUserAgents,
 		authSessions:   traffic.NewAuthSessionSet(),
+		sessionVault:   traffic.NewSessionVault(),
 	}
 	// Behind any proxy in the path (the recording proxy, the global egress proxy,
 	// or a custom tool's own proxy) the proxy chooses the address, so a target

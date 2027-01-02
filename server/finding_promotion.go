@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"fmt"
+	"time"
 
 	"github.com/syrex1013/ThreatX/db"
 )
@@ -25,6 +27,14 @@ func (s *Server) requireFindingPromotion(findingID int64) error {
 	}
 	if !ok {
 		return fmt.Errorf("confirming a finding requires bound HTTP request/response evidence")
+	}
+	if f.VerificationStatus != db.VerificationVerified && deterministicVerifierClass(f) != "" {
+		ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
+		_, _ = s.runDeterministicVerifier(ctx, findingID)
+		cancel()
+		if refreshed, rerr := s.m.pg.GetFinding(findingID); rerr == nil && refreshed != nil {
+			f = refreshed
+		}
 	}
 	if f.VerificationStatus != db.VerificationVerified {
 		s.autoVerifyRecordedFinding(findingID, f.Severity)

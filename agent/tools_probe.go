@@ -114,6 +114,16 @@ func (t *ToolSet) probeHTTPClient(ctx context.Context, toolName string) *http.Cl
 	return withSessionAuth(withCooldown(client, t.taskID))
 }
 
+// probeHTTPClientForRole is probeHTTPClient with an optional SessionVault role
+// handle: credentials are injected in memory and never shown to the agent.
+func (t *ToolSet) probeHTTPClientForRole(ctx context.Context, toolName, role string) *http.Client {
+	client := t.probeHTTPClient(ctx, toolName)
+	if role = strings.TrimSpace(role); role != "" {
+		client = withRoleSession(client, t.taskID, role, t.sessionVault)
+	}
+	return client
+}
+
 // probeDialer returns the TCP dialer for raw-wire and TCP probes: the target
 // gate first, sandbox egress policy second. With an egress route it tunnels
 // through the loopback gate proxy.
@@ -140,6 +150,7 @@ func (t *ToolSet) raceHTTP() actool.CoreTool {
 			"body":    str("optional request body"),
 			"rounds":  intp("number of synchronized bursts, 1..25 (default 1)"),
 			"width":   intp("requests per burst, 2..50 (default 10)"),
+			"role":    str("optional SessionVault role handle (e.g. userA); credentials injected in memory"),
 		}, "url"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -149,6 +160,7 @@ func (t *ToolSet) raceHTTP() actool.CoreTool {
 				Body    string          `json:"body"`
 				Rounds  int             `json:"rounds"`
 				Width   int             `json:"width"`
+				Role    string          `json:"role"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
@@ -166,7 +178,7 @@ func (t *ToolSet) raceHTTP() actool.CoreTool {
 					}
 				}
 			}
-			res, err := probe.Race(ctx, t.probeHTTPClient(ctx, "race_http"), req, a.Rounds, a.Width, nil)
+			res, err := probe.Race(ctx, t.probeHTTPClientForRole(ctx, "race_http", a.Role), req, a.Rounds, a.Width, nil)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -229,11 +241,13 @@ func (t *ToolSet) wafProbe() actool.CoreTool {
 	return writeTool("waf_probe",
 		"Send one bounded benign request to a URL and fingerprint the WAF/deception product from its response headers, body and status (Cloudflare, AWS WAF, Akamai, Imperva, ModSecurity/CRS, SafeLine, Alibaba Cloud WAF; Cowrie/ThreatXPot honeypot markers).",
 		obj(map[string]any{
-			"url": str("URL in task scope"),
+			"url":  str("URL in task scope"),
+			"role": str("optional SessionVault role handle (e.g. userA)"),
 		}, "url"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
-				URL string `json:"url"`
+				URL  string `json:"url"`
+				Role string `json:"role"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
@@ -242,7 +256,7 @@ func (t *ToolSet) wafProbe() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			resp, err := t.probeHTTPClient(ctx, "waf_probe").Do(req)
+			resp, err := t.probeHTTPClientForRole(ctx, "waf_probe", a.Role).Do(req)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -335,12 +349,14 @@ func (t *ToolSet) dirProbe() actool.CoreTool {
 			"base_url":    str("base URL in task scope"),
 			"words":       str("optional comma-separated wordlist (default bounded built-in list)"),
 			"concurrency": intp("parallel requests, 1..16 (default 4)"),
+			"role":        str("optional SessionVault role handle (e.g. userA)"),
 		}, "base_url"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				BaseURL     string `json:"base_url"`
 				Words       string `json:"words"`
 				Concurrency int    `json:"concurrency"`
+				Role        string `json:"role"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
@@ -353,7 +369,7 @@ func (t *ToolSet) dirProbe() actool.CoreTool {
 					}
 				}
 			}
-			out, err := probe.DirProbe(ctx, t.probeHTTPClient(ctx, "dir_probe"), a.BaseURL, words, a.Concurrency)
+			out, err := probe.DirProbe(ctx, t.probeHTTPClientForRole(ctx, "dir_probe", a.Role), a.BaseURL, words, a.Concurrency)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
@@ -420,17 +436,19 @@ func (t *ToolSet) httpLoginCheck() actool.CoreTool {
 			"url":      str("page URL carrying the login form (task scope)"),
 			"username": str("test credential username"),
 			"password": str("test credential password"),
+			"role":     str("optional SessionVault role handle for the resulting authenticated session"),
 		}, "url", "username", "password"),
 		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
 				URL      string `json:"url"`
 				Username string `json:"username"`
 				Password string `json:"password"`
+				Role     string `json:"role"`
 			}
 			if err := json.Unmarshal(in, &a); err != nil {
 				return actool.Errorf("invalid input: " + err.Error()), nil
 			}
-			client := t.probeHTTPClient(ctx, "http_login_check")
+			client := t.probeHTTPClientForRole(ctx, "http_login_check", a.Role)
 			resp, err := client.Get(a.URL)
 			if err != nil {
 				return actool.Errorf(err.Error()), nil

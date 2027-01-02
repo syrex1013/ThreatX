@@ -36,6 +36,7 @@ var toolRAGCore = map[string]bool{
 	"ask_operator": true, "prove_goal": true, "goal_met": true, "list_assets": true, "lease_status": true, "wait_for_lease": true, "task_brief": true,
 	"memory_remember": true, "memory_search": true, "failed_angles": true, "attack_state": true,
 	"record_coverage": true, "route_catalog": true, "dead_host": true,
+	"diff_identity": true, "traffic_state_twin": true,
 }
 
 type toolQueryKey struct{}

@@ -16,6 +16,7 @@ $("save").addEventListener("click", async () => {
   await chrome.storage.local.set({
     serverUrl: $("serverUrl").value.trim(),
     token: $("token").value.trim(),
+    taskId: $("taskId").value.trim(),
   });
   $("save").textContent = "Saved ✓";
   setTimeout(() => ($("save").textContent = "Save settings"), 1200);
@@ -37,10 +38,23 @@ $("flush").addEventListener("click", async () => {
   refreshState();
 });
 
+$("syncRole").addEventListener("click", async () => {
+  const out = await chrome.runtime.sendMessage({
+    type: "syncRole",
+    taskId: $("taskId").value.trim(),
+    role: $("role").value.trim(),
+    csrfCookie: $("csrfCookie").value.trim(),
+    csrfHeader: $("csrfHeader").value.trim(),
+  });
+  if (!out || out.ok === false) $("error").textContent = (out && out.error) || "sync failed";
+  else { $("error").textContent = ""; $("syncRole").textContent = `Synced ${out.role} (${out.cookies} cookies) ✓`; setTimeout(() => ($("syncRole").textContent = "Sync role into RAM vault"), 1500); }
+});
+
 (async () => {
-  const { serverUrl = "", token = "" } = await chrome.storage.local.get(["serverUrl", "token"]);
+  const { serverUrl = "", token = "", taskId = "" } = await chrome.storage.local.get(["serverUrl", "token", "taskId"]);
   $("serverUrl").value = serverUrl;
   $("token").value = token;
+  $("taskId").value = taskId;
   refreshState();
   setInterval(refreshState, 1500);
 })();

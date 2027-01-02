@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -708,4 +709,348 @@ func authHostMatch(pattern, host string) bool {
 		return len(h) > len(suffix) && strings.HasSuffix(h, suffix)
 	}
 	return h == p
+}
+
+// --- RAM-only SessionVault ---
+//
+// SessionVault holds operator-authenticated role sessions (cookie jars, auth
+// headers, optional double-submit CSRF cookie->header rules, origin scope and
+// expiry) keyed by (taskID, roleName). Secrets live in process memory only and
+// are never serialized or logged; only non-secret metadata is persisted by the
+// server (task_auth_sessions). Workers reference a role handle ("userA") and
+// the vault injects credentials at request time without exposing them.
+
+// VaultSession is one role's in-memory authenticated session material.
+type VaultSession struct {
+	TaskID    int64
+	Role      string
+	Origin    string
+	Cookies   map[string]string
+	Headers   map[string]string
+	CSRF      map[string]string // cookie name -> header name (double-submit CSRF)
+	ExpiresAt time.Time
+	SyncedAt  time.Time
+}
+
+// VaultSessionMeta is the safe, secret-free view of a vault session.
+type VaultSessionMeta struct {
+	TaskID      int64      `json:"task_id"`
+	Role        string     `json:"role"`
+	Origin      string     `json:"origin"`
+	CookieNames []string   `json:"cookie_names"`
+	HeaderNames []string   `json:"header_names"`
+	CSRFHeaders []string   `json:"csrf_headers,omitempty"`
+	SyncedAt    time.Time  `json:"synced_at"`
+	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
+	Expired     bool       `json:"expired"`
+	Status      string     `json:"status"`
+}
+
+type vaultKey struct {
+	taskID int64
+	role   string
+}
+
+// SessionVault is the process-wide RAM-only role-session store.
+type SessionVault struct {
+	mu       sync.RWMutex
+	sessions map[vaultKey]*VaultSession
+	nowFn    func() time.Time
+}
+
+// NewSessionVault creates an empty vault.
+func NewSessionVault() *SessionVault {
+	return &SessionVault{sessions: map[vaultKey]*VaultSession{}, nowFn: time.Now}
+}
+
+// ValidateVaultRole accepts compact role labels (userA, userB, admin, ...).
+func ValidateVaultRole(role string) (string, error) {
+	role = strings.TrimSpace(role)
+	if role == "" {
+		return "", errors.New("role is required")
+	}
+	if len(role) > 64 {
+		return "", errors.New("role is too long (max 64)")
+	}
+	for _, r := range role {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '_' || r == '-' || r == '.' {
+			continue
+		}
+		return "", fmt.Errorf("role contains invalid character %q", r)
+	}
+	return role, nil
+}
+
+// ValidateVaultOrigin normalizes an origin scope (scheme://host[:port]).
+func ValidateVaultOrigin(origin string) (string, error) {
+	origin = strings.TrimSpace(origin)
+	if origin == "" {
+		return "", errors.New("origin is required")
+	}
+	u, err := url.Parse(origin)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "", errors.New("origin must be an http(s) URL")
+	}
+	if u.Path != "" && u.Path != "/" {
+		return "", errors.New("origin must not include a path")
+	}
+	u.Path, u.RawQuery, u.Fragment = "", "", ""
+	return strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host), nil
+}
+
+func normVaultNameMap(in map[string]string) (map[string]string, error) {
+	if len(in) == 0 {
+		return nil, nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		k = strings.TrimSpace(k)
+		if k == "" {
+			continue
+		}
+		if strings.ContainsAny(k, "\r\n\x00") || strings.ContainsAny(v, "\r\n\x00") {
+			return nil, fmt.Errorf("value for %q contains a line break", k)
+		}
+		if len(k) > 128 || len(v) > 4096 {
+			return nil, fmt.Errorf("%q is too large", k)
+		}
+		out[k] = v
+	}
+	return out, nil
+}
+
+// Put stores (or replaces) one role session in memory only.
+func (v *SessionVault) Put(s VaultSession) (VaultSessionMeta, error) {
+	if v == nil {
+		return VaultSessionMeta{}, errors.New("session vault unavailable")
+	}
+	if s.TaskID <= 0 {
+		return VaultSessionMeta{}, errors.New("task id is required")
+	}
+	role, err := ValidateVaultRole(s.Role)
+	if err != nil {
+		return VaultSessionMeta{}, err
+	}
+	origin, err := ValidateVaultOrigin(s.Origin)
+	if err != nil {
+		return VaultSessionMeta{}, err
+	}
+	cookies, err := normVaultNameMap(s.Cookies)
+	if err != nil {
+		return VaultSessionMeta{}, fmt.Errorf("cookies: %w", err)
+	}
+	headers, err := normVaultNameMap(s.Headers)
+	if err != nil {
+		return VaultSessionMeta{}, fmt.Errorf("headers: %w", err)
+	}
+	csrf, err := normVaultNameMap(s.CSRF)
+	if err != nil {
+		return VaultSessionMeta{}, fmt.Errorf("csrf: %w", err)
+	}
+	now := time.Now()
+	if v.nowFn != nil {
+		now = v.nowFn()
+	}
+	if s.ExpiresAt.IsZero() {
+		s.ExpiresAt = now.Add(24 * time.Hour)
+	}
+	if !s.ExpiresAt.After(now) {
+		return VaultSessionMeta{}, errors.New("expires_at is in the past")
+	}
+	s.Role = role
+	s.Origin = origin
+	s.Cookies = cookies
+	s.Headers = headers
+	s.CSRF = csrf
+	s.SyncedAt = now
+	cp := s
+	v.mu.Lock()
+	if v.sessions == nil {
+		v.sessions = map[vaultKey]*VaultSession{}
+	}
+	v.sessions[vaultKey{s.TaskID, role}] = &cp
+	v.mu.Unlock()
+	return vaultMeta(&cp, now), nil
+}
+
+func vaultMeta(s *VaultSession, now time.Time) VaultSessionMeta {
+	if s == nil {
+		return VaultSessionMeta{}
+	}
+	m := VaultSessionMeta{TaskID: s.TaskID, Role: s.Role, Origin: s.Origin, SyncedAt: s.SyncedAt}
+	for c := range s.Cookies {
+		m.CookieNames = append(m.CookieNames, c)
+	}
+	for h := range s.Headers {
+		m.HeaderNames = append(m.HeaderNames, h)
+	}
+	for _, h := range s.CSRF {
+		m.CSRFHeaders = append(m.CSRFHeaders, h)
+	}
+	sort.Strings(m.CookieNames)
+	sort.Strings(m.HeaderNames)
+	sort.Strings(m.CSRFHeaders)
+	if !s.ExpiresAt.IsZero() {
+		t := s.ExpiresAt
+		m.ExpiresAt = &t
+		m.Expired = !s.ExpiresAt.After(now)
+	}
+	if m.Expired {
+		m.Status = "expired"
+	} else {
+		m.Status = "active"
+	}
+	return m
+}
+
+// Get returns a copy of the role session, or (nil, false) when absent/expired.
+func (v *SessionVault) Get(taskID int64, role string) (*VaultSession, bool) {
+	if v == nil {
+		return nil, false
+	}
+	role, err := ValidateVaultRole(role)
+	if err != nil {
+		return nil, false
+	}
+	now := time.Now()
+	if v.nowFn != nil {
+		now = v.nowFn()
+	}
+	v.mu.RLock()
+	s := v.sessions[vaultKey{taskID, role}]
+	if s == nil || !s.ExpiresAt.After(now) {
+		v.mu.RUnlock()
+		return nil, false
+	}
+	cp := *s
+	cp.Cookies = copyStringMap(s.Cookies)
+	cp.Headers = copyStringMap(s.Headers)
+	cp.CSRF = copyStringMap(s.CSRF)
+	v.mu.RUnlock()
+	return &cp, true
+}
+
+func copyStringMap(in map[string]string) map[string]string {
+	if in == nil {
+		return nil
+	}
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
+
+// Delete removes one role session from RAM; returns whether it existed.
+func (v *SessionVault) Delete(taskID int64, role string) bool {
+	if v == nil {
+		return false
+	}
+	role, err := ValidateVaultRole(role)
+	if err != nil {
+		return false
+	}
+	v.mu.Lock()
+	_, ok := v.sessions[vaultKey{taskID, role}]
+	delete(v.sessions, vaultKey{taskID, role})
+	v.mu.Unlock()
+	return ok
+}
+
+// DeleteTask drops every role session of a task.
+func (v *SessionVault) DeleteTask(taskID int64) int {
+	if v == nil {
+		return 0
+	}
+	v.mu.Lock()
+	n := 0
+	for k := range v.sessions {
+		if k.taskID == taskID {
+			delete(v.sessions, k)
+			n++
+		}
+	}
+	v.mu.Unlock()
+	return n
+}
+
+// Roles returns the active (non-expired) role labels for a task, sorted.
+func (v *SessionVault) Roles(taskID int64) []string {
+	if v == nil {
+		return nil
+	}
+	now := time.Now()
+	if v.nowFn != nil {
+		now = v.nowFn()
+	}
+	v.mu.RLock()
+	var out []string
+	for k, s := range v.sessions {
+		if k.taskID == taskID && s.ExpiresAt.After(now) {
+			out = append(out, k.role)
+		}
+	}
+	v.mu.RUnlock()
+	sort.Strings(out)
+	return out
+}
+
+// Meta returns secret-free metadata for every session of a task, sorted by role.
+func (v *SessionVault) Meta(taskID int64) []VaultSessionMeta {
+	if v == nil {
+		return nil
+	}
+	now := time.Now()
+	if v.nowFn != nil {
+		now = v.nowFn()
+	}
+	v.mu.RLock()
+	var out []VaultSessionMeta
+	for k, s := range v.sessions {
+		if k.taskID == taskID {
+			out = append(out, vaultMeta(s, now))
+		}
+	}
+	v.mu.RUnlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].Role < out[j].Role })
+	return out
+}
+
+// Apply injects the role session's credentials into h for a request to rawURL.
+// It is a no-op when the URL is outside the session's origin scope or the
+// session is missing/expired. Returns whether credentials were applied.
+func (v *SessionVault) Apply(taskID int64, role, rawURL string, h http.Header) bool {
+	s, ok := v.Get(taskID, role)
+	if !ok || h == nil {
+		return false
+	}
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Hostname() == "" {
+		return false
+	}
+	origin := strings.ToLower(u.Scheme) + "://" + strings.ToLower(u.Host)
+	if origin != s.Origin {
+		return false
+	}
+	for name, value := range s.Headers {
+		h.Set(name, value)
+	}
+	if len(s.Cookies) > 0 {
+		names := make([]string, 0, len(s.Cookies))
+		for name := range s.Cookies {
+			names = append(names, name)
+		}
+		sort.Strings(names)
+		parts := make([]string, 0, len(names))
+		for _, name := range names {
+			parts = append(parts, name+"="+s.Cookies[name])
+		}
+		h.Set("Cookie", strings.Join(parts, "; "))
+	}
+	for cookieName, headerName := range s.CSRF {
+		if val, ok := s.Cookies[cookieName]; ok && val != "" {
+			h.Set(headerName, val)
+		}
+	}
+	return true
 }

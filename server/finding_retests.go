@@ -33,11 +33,16 @@ func (s *Server) onFindingRecorded(findingID int64, severity string) {
 		s.verifyLane = newSpeculativeVerifyLane(4, 256)
 	})
 	s.verifyLane.Submit(findingID, func() {
+		s.autoDeterministicVerify(findingID)
 		s.autoRetestRecordedFinding(findingID, severity)
 		s.a2aVerifyRecordedFinding(findingID, severity)
 		s.autoVerifyRecordedFinding(findingID, severity)
 		if s.m != nil && s.m.pg != nil {
 			_, _ = s.m.pg.RecordFindingIndicators(findingID)
+			if f, _ := s.m.pg.GetFinding(findingID); f != nil {
+				tech := db.TechniqueFromText(f.VulnClass + " " + f.Name + " " + f.Summary)
+				_ = s.m.pg.RefreshTechniquePrecision(context.Background(), tech)
+			}
 		}
 	})
 }
@@ -185,6 +190,34 @@ func (s *Server) startFindingRetest(w http.ResponseWriter, r *http.Request) {
 	if f == nil {
 		writeErr(w, 404, "finding not found")
 		return
+	}
+	// Deterministic verifier/replay first: zero LLM calls when the verdict is
+	// clear (still vulnerable / fixed). Only inconclusive falls back to retester.
+	if deterministicVerifierClass(f) != "" && s.m.traffic != nil {
+		vctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+		result, verr := s.runDeterministicVerifier(vctx, id)
+		if verr == nil && result != nil && (result.Verdict == "verified" || result.Verdict == "not_vulnerable") {
+			verdict := "reproduced"
+			if result.Verdict == "not_vulnerable" {
+				verdict = "fixed"
+			}
+			retest, conv, created, cerr := pg.CreateFindingRetest(r.Context(), id, req.Notes)
+			if cerr == nil && created && conv != nil {
+				summary := result.Verifier + ": " + result.Reason
+				ev, _ := json.MarshalIndent(result, "", "  ")
+				_, _ = pg.StartFindingRetest(r.Context(), retest.ID)
+				if rerr := pg.RecordFindingRetestResult(r.Context(), conv.ID, verdict, summary, string(ev)); rerr == nil {
+					_ = pg.FinishFindingRetest(retest.ID, "completed", "")
+					if verdict == "fixed" {
+						s.regressProgressionAfterFinding(r.Context(), id, "retest returned fixed")
+					}
+					cancel()
+					writeJSON(w, 200, map[string]any{"retest": retest, "created": true, "deterministic": result})
+					return
+				}
+			}
+		}
+		cancel()
 	}
 	a, err := pg.GetAgentByKey(db.FindingRetestAgentKey)
 	if err != nil {
@@ -461,6 +494,9 @@ func (s *Server) finishRetest(id int64, status, reason string) {
 			slog.Info(fmt.Sprintf("[retest %d] resolve finding: %v", id, err))
 			return
 		}
+	}
+	if verdict == "fixed" {
+		s.regressProgressionAfterFinding(context.Background(), findingID, "retest returned fixed")
 	}
 	s.continueAttackChain(findingID)
 	go s.recordCompletedRetest(findingID, id)

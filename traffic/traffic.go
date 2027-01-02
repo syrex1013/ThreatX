@@ -291,6 +291,9 @@ type Traffic struct {
 	// are hot-swapped in the request phase and 401/403 responses feed the spike
 	// detector. Nil disables both (baseline fast path).
 	authSessions atomic.Pointer[AuthSessionSet]
+	// sessionVault holds RAM-only operator role sessions (cookies/headers/CSRF)
+	// applied to role-handle replays and probe requests. Nil disables roles.
+	sessionVault atomic.Pointer[SessionVault]
 	// snaps keeps the original of each request a rule rewrote until its
 	// exchange is recorded (rewrite_flow.go). Nil on the zero value.
 	snaps *snapTable
@@ -308,8 +311,10 @@ type Traffic struct {
 	passiveMu       sync.RWMutex
 	passiveObserver func(PassiveTrigger)
 	canaryScanner   func(string) []string
+	stateTwinObs    func(PassiveExchange)
 	passiveOnce     sync.Once
 	passiveCh       chan PassiveExchange
+	stateTwin       *StateTwinStore
 }
 
 // Open initializes the traffic tree, blob store and SQLite index under dir.
@@ -566,6 +571,48 @@ func (t *Traffic) SetAuthSessions(s *AuthSessionSet) { t.authSessions.Store(s) }
 
 // AuthSessions returns the session set last published, nil when there is none.
 func (t *Traffic) AuthSessions() *AuthSessionSet { return t.authSessions.Load() }
+
+// SetSessionVault publishes the RAM-only role session vault (nil clears it).
+func (t *Traffic) SetSessionVault(v *SessionVault) {
+	if t == nil {
+		return
+	}
+	if v == nil {
+		t.sessionVault.Store(nil)
+		return
+	}
+	t.sessionVault.Store(v)
+}
+
+// SessionVault returns the role session vault last published, nil when unset.
+func (t *Traffic) SessionVault() *SessionVault {
+	if t == nil {
+		return nil
+	}
+	return t.sessionVault.Load()
+}
+
+// StateTwin returns the per-task state transition graph store (lazy init).
+func (t *Traffic) StateTwin() *StateTwinStore {
+	if t == nil {
+		return DefaultStateTwinStore
+	}
+	if t.stateTwin == nil {
+		t.stateTwin = NewStateTwinStore()
+	}
+	return t.stateTwin
+}
+
+// SetStateTwinObserver installs a callback receiving every passive exchange so
+// the server can feed the matching task's state twin.
+func (t *Traffic) SetStateTwinObserver(fn func(PassiveExchange)) {
+	if t == nil {
+		return
+	}
+	t.passiveMu.Lock()
+	t.stateTwinObs = fn
+	t.passiveMu.Unlock()
+}
 
 // ValidateProxyURL parses and checks a proxy URL (http/https/socks5, optional
 // user:pass), returning the parsed URL. Exposed so callers can validate a global

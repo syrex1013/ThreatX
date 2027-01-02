@@ -417,3 +417,28 @@ func trimBody(s string) string {
 	}
 	return s
 }
+
+// RoleSessionMeta is the secret-free role session summary an operator API may
+// return. Raw cookies/headers never leave the RAM-only vault.
+type RoleSessionMeta struct {
+	Role        string   `json:"role"`
+	Origin      string   `json:"origin"`
+	CookieNames []string `json:"cookie_names"`
+	HeaderNames []string `json:"header_names"`
+	CSRFHeaders []string `json:"csrf_headers,omitempty"`
+	ExpiresAt   string   `json:"expires_at,omitempty"`
+	Status      string   `json:"status"`
+}
+
+// RedactCookieHeader returns only the cookie names from a Cookie header value,
+// never the cookie values.
+func RedactCookieHeader(cookieHeader string) []string {
+	var names []string
+	for _, part := range strings.Split(cookieHeader, ";") {
+		name, _, ok := strings.Cut(strings.TrimSpace(part), "=")
+		if ok && name != "" {
+			names = append(names, strings.TrimSpace(name))
+		}
+	}
+	return names
+}

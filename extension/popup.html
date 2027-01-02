@@ -23,7 +23,17 @@
   <label for="token">Token</label>
   <input id="token" type="password" placeholder="THREATX JWT (localStorage threatx_token)" />
 
+  <label for="taskId">Task ID</label>
+  <input id="taskId" placeholder="123" />
+  <label for="role">Role</label>
+  <input id="role" placeholder="userA" value="userA" />
+  <label for="csrfCookie">CSRF cookie (optional)</label>
+  <input id="csrfCookie" placeholder="csrf_token" />
+  <label for="csrfHeader">CSRF header (optional)</label>
+  <input id="csrfHeader" placeholder="X-CSRF-Token" />
+
   <button id="save">Save settings</button>
+  <button id="syncRole">Sync role into RAM vault</button>
   <button id="start">Start capture</button>
   <button id="stop">Stop</button>
   <button id="flush">Flush now</button>

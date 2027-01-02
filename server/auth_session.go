@@ -167,6 +167,14 @@ func (m *Manager) AuthSessions() *traffic.AuthSessionSet {
 	return m.authSessions
 }
 
+// SessionVault returns the process-wide RAM-only role session vault.
+func (m *Manager) SessionVault() *traffic.SessionVault {
+	if m == nil {
+		return nil
+	}
+	return m.sessionVault
+}
+
 // SetAuthRefresh installs the server's refresh runner and reloads the compiled
 // sessions so the callback is live on every rule.
 func (m *Manager) SetAuthRefresh(fn traffic.AuthRefreshFunc) {
@@ -214,6 +222,7 @@ func (s *Server) wireAuthSessions() {
 	}
 	if s.m.traffic != nil {
 		s.m.traffic.SetAuthSessions(s.m.authSessions)
+		s.m.traffic.SetSessionVault(s.m.sessionVault)
 	}
 }
 

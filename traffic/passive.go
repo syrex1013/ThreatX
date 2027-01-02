@@ -383,7 +383,14 @@ func (t *Traffic) runPassive(ex PassiveExchange) {
 	t.passiveMu.RLock()
 	observer := t.passiveObserver
 	scanner := t.canaryScanner
+	twinObs := t.stateTwinObs
 	t.passiveMu.RUnlock()
+	if twinObs != nil {
+		func() {
+			defer func() { _ = recover() }()
+			twinObs(ex)
+		}()
+	}
 	if observer == nil && scanner == nil {
 		return
 	}

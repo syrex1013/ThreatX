@@ -3,7 +3,7 @@
   "name": "THREATX Traffic Capture",
   "version": "1.0.0",
   "description": "Capture the current tab's network traffic into your local THREATX instance, so operator-driven authenticated browsing becomes agent-visible evidence.",
-  "permissions": ["debugger", "storage", "tabs"],
+  "permissions": ["debugger", "storage", "tabs", "cookies"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
   "action": { "default_popup": "popup.html", "default_title": "THREATX Traffic Capture" }

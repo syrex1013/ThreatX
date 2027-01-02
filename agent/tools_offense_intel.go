@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
 	actool "github.com/Autumn-27/norma/tool"
 	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 func (t *ToolSet) deadHostTool() actool.CoreTool {
@@ -72,9 +74,9 @@ func (t *ToolSet) routeCatalogTool() actool.CoreTool {
 
 func (t *ToolSet) authMatrixTool() actool.CoreTool {
 	return writeTool("auth_matrix",
-		"Track role/session access checks for unauth, userA, userB, and admin. Record stores one observation (status + allowed/denied). List returns recent checks. Session cookies are stored hashed.",
+		"Track role/session access checks for unauth, userA, userB, and admin. Record stores one observation (status + allowed/denied). List returns recent checks. Session cookies are stored hashed. vault lists RAM-only role handles synced by the operator; probe replays a URL under a vault role and records the result without revealing credentials.",
 		obj(map[string]any{
-			"action":       map[string]any{"type": "string", "enum": []string{"record", "list", "session"}, "description": "record a check, list checks, or remember a session"},
+			"action":       map[string]any{"type": "string", "enum": []string{"record", "list", "session", "vault", "probe"}, "description": "record a check, list checks, remember a session, list vault roles, or probe a URL under a vault role"},
 			"role":         str("unauth | userA | userB | admin"),
 			"url":          str("requested URL"),
 			"method":       str("HTTP method"),
@@ -83,7 +85,7 @@ func (t *ToolSet) authMatrixTool() actool.CoreTool {
 			"cookie":       str("session cookie value; stored hashed"),
 			"header_names": str("auth header names used, never raw secrets"),
 		}, "action"),
-		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
+		func(ctx context.Context, in json.RawMessage) (actool.Result, error) {
 			if t.as == nil || t.taskID <= 0 {
 				return actool.Errorf("auth_matrix requires a task context"), nil
 			}
@@ -119,8 +121,47 @@ func (t *ToolSet) authMatrixTool() actool.CoreTool {
 					return actool.Errorf(err.Error()), nil
 				}
 				return jsonResult(map[string]any{"recorded": true})
+			case "vault":
+				metas := t.vaultRoleMetas()
+				if metas == nil {
+					metas = []traffic.VaultSessionMeta{}
+				}
+				return jsonResult(map[string]any{"roles": metas, "available": t.vaultRoleNames(), "note": "role handles only; raw cookies/headers never leave RAM"})
+			case "probe":
+				if strings.TrimSpace(a.URL) == "" || strings.TrimSpace(a.Role) == "" {
+					return actool.Errorf("probe requires url and role"), nil
+				}
+				if strings.EqualFold(a.Role, "unauth") {
+					// unauthenticated: plain client, no vault credentials
+				}
+				method := strings.ToUpper(strings.TrimSpace(a.Method))
+				if method == "" {
+					method = http.MethodGet
+				}
+				req, err := http.NewRequestWithContext(ctx, method, a.URL, nil)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				var client = t.probeHTTPClient(ctx, "auth_matrix")
+				if !strings.EqualFold(a.Role, "unauth") {
+					client = t.probeHTTPClientForRole(ctx, "auth_matrix", a.Role)
+				}
+				resp, err := client.Do(req)
+				if err != nil {
+					return actool.Errorf(err.Error()), nil
+				}
+				resp.Body.Close()
+				outcome := "allowed"
+				if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+					outcome = "denied"
+				} else if resp.StatusCode >= 400 {
+					outcome = "error"
+				}
+				_, _ = pg.EnsureAuthRole(t.taskID, a.Role)
+				_ = pg.RecordAuthCheck(t.taskID, db.AuthCheck{RoleLabel: a.Role, Method: method, URL: a.URL, Status: resp.StatusCode, Outcome: outcome})
+				return jsonResult(map[string]any{"role": a.Role, "url": a.URL, "method": method, "status": resp.StatusCode, "outcome": outcome, "recorded": true})
 			default:
-				return actool.Errorf("action must be record, list, or session"), nil
+				return actool.Errorf("action must be record, list, session, vault, or probe"), nil
 			}
 		})
 }

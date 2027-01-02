@@ -1349,8 +1349,10 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	wk.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	wk.SetBrowserCapture(s.m.StartBrowserCapture, s.m.StopBrowserCapture)
 	wk.SetChallengeSolver(s.solveChallenge)
+	wk.SetSessionVault(s.m.SessionVault())
 	if s.m.traffic != nil {
 		wk.SetGateTraffic(s.m.traffic)
+		wk.SetTraffic(s.m.traffic)
 	}
 	wk.SetWebSearch(s.webSearchFor("worker"))
 	wk.SetConstraintInject(s.constraintInjectWorker) // operation-constraint injection into the worker (configurable, on by default)
@@ -1374,6 +1376,10 @@ func (s *Server) agentsForTask(t *Task) *taskAgentBundle {
 	pl.SetProxy(s.m.ProxyAddr(), s.m.ProxyCACert())
 	pl.SetBrowserCapture(s.m.StartBrowserCapture, s.m.StopBrowserCapture)
 	pl.SetChallengeSolver(s.solveChallenge)
+	pl.SetSessionVault(s.m.SessionVault())
+	if s.m.traffic != nil {
+		pl.SetTraffic(s.m.traffic)
+	}
 	pl.SetWebSearch(s.webSearchFor("planner"))
 	pl.SetConstraintInject(s.constraintInjectPlanner) // operation-constraint injection into the planner (configurable, on by default)
 	// Stall escalation: a stalled planning round (not a transient provider error)

@@ -2,6 +2,7 @@ package db
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -85,4 +86,36 @@ func (s *ExplorationStore) FindingVerificationForNode(nodeID int64) (findingID i
 		return 0, "", nil
 	}
 	return findingID, status, err
+}
+
+// SetFindingVerifierTrace stores the deterministic verifier trace JSON for a
+// finding (used by poc-bundle export and retests).
+func (d *DB) SetFindingVerifierTrace(findingID int64, trace any) error {
+	raw, err := json.Marshal(trace)
+	if err != nil {
+		return err
+	}
+	_, err = d.Exec(`UPDATE findings SET verifier_trace=$2::jsonb WHERE id=$1`, findingID, string(raw))
+	return err
+}
+
+// GetFindingVerifierTrace reads the stored verifier trace into dst.
+func (d *DB) GetFindingVerifierTrace(findingID int64, dst any) error {
+	var raw []byte
+	if err := d.QueryRow(`SELECT COALESCE(verifier_trace,'{}'::jsonb) FROM findings WHERE id=$1`, findingID).Scan(&raw); err != nil {
+		return err
+	}
+	if len(raw) == 0 || dst == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, dst)
+}
+
+// GetFindingVerifierTraceRaw returns the stored trace as raw JSON bytes.
+func (d *DB) GetFindingVerifierTraceRaw(findingID int64) ([]byte, error) {
+	var raw []byte
+	if err := d.QueryRow(`SELECT COALESCE(verifier_trace,'{}'::jsonb) FROM findings WHERE id=$1`, findingID).Scan(&raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
 }

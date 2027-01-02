@@ -106,11 +106,17 @@ type ReplayRequest struct {
 	Headers    []ReplayHeader
 	Body       []byte
 	ApplyRules bool
+	// TaskID + Role select a RAM-only SessionVault role handle. Credentials are
+	// injected into the outgoing request without being returned to the caller.
+	TaskID int64
+	Role   string
 }
 
 // ReplayResult is the response as received by the client side of the proxy.
 type ReplayResult struct {
 	Status int
+	// TrafficID is the recorded exchange id for this replay, when captured.
+	TrafficID string
 	// Headers are the response headers, keys sorted, every value kept.
 	Headers    []ReplayHeader
 	Raw        string // status line, headers and (possibly truncated) body
@@ -250,6 +256,15 @@ func (t *Traffic) Replay(ctx context.Context, req ReplayRequest) (ReplayResult, 
 			header.Add(canonical, h.Value)
 		}
 	}
+	if req.Role != "" {
+		vault := t.SessionVault()
+		if vault == nil {
+			return ReplayResult{}, replayInvalid("role %q requested but the session vault is empty", req.Role)
+		}
+		if !vault.Apply(req.TaskID, req.Role, target.String(), header) {
+			return ReplayResult{}, replayInvalid("role %q is not available in the session vault for %s", req.Role, target.Hostname())
+		}
+	}
 	if _, ok := header["User-Agent"]; !ok {
 		// An empty value keeps net/http from adding its default User-Agent: a
 		// header the operator removed stays removed.
@@ -285,6 +300,7 @@ func (t *Traffic) Replay(ctx context.Context, req ReplayRequest) (ReplayResult, 
 	}
 
 	start := time.Now()
+	prevRowID := t.maxExchangeRowID()
 	resp, err := client.Do(httpReq)
 	if err != nil {
 		// errors.Is(err, context.DeadlineExceeded) stays true through *url.Error.
@@ -313,7 +329,40 @@ func (t *Traffic) Replay(ctx context.Context, req ReplayRequest) (ReplayResult, 
 	}
 	res.DurationMS = time.Since(start).Milliseconds()
 	res.Raw = fmt.Sprintf("%s %s\n%s\n%s", resp.Proto, resp.Status, headerLines(resp.Header), data)
+	if res.Recorded {
+		res.TrafficID = t.waitReplayID(method, target.String(), prevRowID, 400*time.Millisecond)
+	}
 	return res, nil
+}
+
+func (t *Traffic) maxExchangeRowID() int64 {
+	if t == nil || t.db == nil {
+		return 0
+	}
+	var id int64
+	_ = t.db.QueryRow(`SELECT COALESCE(MAX(rowid),0) FROM exchanges`).Scan(&id)
+	return id
+}
+
+// waitReplayID resolves the exchange row recorded by this replay. The record
+// sink commits asynchronously relative to the client response, so poll briefly
+// for the first matching row above prevRowID.
+func (t *Traffic) waitReplayID(method, url string, prevRowID int64, limit time.Duration) string {
+	if t == nil || t.db == nil {
+		return ""
+	}
+	deadline := time.Now().Add(limit)
+	for {
+		var id string
+		err := t.db.QueryRow(`SELECT id FROM exchanges WHERE rowid > ? AND method=? AND url=? ORDER BY rowid ASC LIMIT 1`, prevRowID, method, url).Scan(&id)
+		if err == nil && id != "" {
+			return id
+		}
+		if time.Now().After(deadline) {
+			return ""
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 // replayClient builds a one-shot client that goes through the local proxy and
