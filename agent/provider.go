@@ -111,6 +111,10 @@ type Config struct {
 	RedirectPolicy interface {
 		CheckRedirect(req *http.Request, via []*http.Request) error
 	}
+	// CursorOAuthPersist saves refreshed Cursor OAuth JSON (plaintext).
+	CursorOAuthPersist func(plaintext string) error
+	// CursorMCPExec answers MCP exec frames during Cursor runs.
+	CursorMCPExec llm.CursorMCPExec
 }
 
 // RetryConfig holds the retry parameters that travel with one LLM config. The
@@ -157,6 +161,10 @@ const (
 // OpenAI's public endpoint).
 const FormatOllama llm.Format = "ollama"
 const FormatBedrockGateway llm.Format = "bedrock-gateway"
+const FormatCursor llm.Format = "cursor"
+
+// DefaultCursorBaseURL is Cursor's Connect API host.
+const DefaultCursorBaseURL = "https://api2.cursor.sh"
 
 // DefaultOllamaBaseURL is the base of Ollama's OpenAI-compatible endpoint the
 // provider appends /chat/completions to. Must never end up empty: with an
@@ -296,6 +304,15 @@ func FromEnv() (Config, bool) {
 		if c.BaseURL == "" || c.Model == "" {
 			return Config{}, false
 		}
+	case "cursor":
+		c.Format = FormatCursor
+		c.APIKey = strings.TrimSpace(os.Getenv("THREATX_LLM_API_KEY"))
+		if c.BaseURL == "" {
+			c.BaseURL = DefaultCursorBaseURL
+		}
+		if c.Model == "" {
+			c.Model = "default"
+		}
 	default:
 		c.Format = llm.FormatAnthropic
 		c.APIKey = anthKey
@@ -351,6 +368,14 @@ func ConfigFrom(provider, model, baseURL, apiKey, proxy string) Config {
 		c.Format = FormatBedrockGateway
 		// No public-provider defaults: an absent URL, model or token fails closed.
 		c.BaseURL = strings.TrimRight(strings.TrimSuffix(strings.TrimSuffix(c.BaseURL, "/invoke-with-response-stream"), "/invoke"), "/")
+	case "cursor":
+		c.Format = FormatCursor
+		if c.BaseURL == "" {
+			c.BaseURL = DefaultCursorBaseURL
+		}
+		if c.Model == "" {
+			c.Model = "default"
+		}
 	default:
 		c.Format = llm.FormatAnthropic
 		// provider appends "/v1/messages".
@@ -384,6 +409,8 @@ func (c Config) Provider() string {
 		return "ollama"
 	case FormatBedrockGateway:
 		return "bedrock-gateway"
+	case FormatCursor:
+		return "cursor"
 	}
 	return "anthropic"
 }
@@ -456,12 +483,26 @@ func (c Config) NewProvider() (llm.Provider, error) {
 		client.Transport = qt
 		client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	}
+	if wireFormat == FormatCursor {
+		if strings.TrimSpace(baseURL) == "" {
+			baseURL = DefaultCursorBaseURL
+		}
+	}
 	lc := llm.Config{
 		Format:     wireFormat,
 		BaseURL:    baseURL,
 		APIKey:     apiKey,
 		Model:      c.Model,
 		HTTPClient: client,
+	}
+	if wireFormat == llm.FormatCursor {
+		if c.CursorOAuthPersist != nil {
+			persist := c.CursorOAuthPersist
+			lc.CursorOAuthPersist = func(ctx context.Context, plain string) error {
+				return persist(plain)
+			}
+		}
+		lc.CursorMCPExec = c.CursorMCPExec
 	}
 	// The thinking on/off and effort fields are each passed through as-is (empty =
 	// the field is not sent). The two are decoupled: send only thinking.type, only

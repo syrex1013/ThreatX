@@ -258,6 +258,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	s.loadPasswordVersion()
 	s.initSideQuestions()
 	go s.memoryMaintenanceLoop(ctx)
+	go s.backfillAutoLinkedFindingTraffic()
 	// Circuit-breaker thresholds/cooldowns are hot parameters on the failure path; push the global retry policy to the Registry once at startup,
 	// and again on every policy save (saveLLMRetryPolicy).
 	s.applyRetryPolicy()
@@ -612,12 +613,15 @@ func (s *Server) applyLLM(cfg agent.Config) error {
 	// A persisted active profile must use the same cached provider as task chains
 	// and Agent bindings, otherwise each path owns a separate rate limiter.
 	if active, _ := s.m.pg.ActiveProfile(); active != nil {
-		if activeCfg, ok := s.loadProfileConfig(active.ID); ok && activeCfg == cfg {
+		if activeCfg, ok := s.loadProfileConfig(active.ID); ok && activeCfg.ProviderCacheEqual(cfg) {
 			prov, _, _ = s.providerForProfile(active.ID)
 			healthID = active.ID
 		}
 	}
 	if prov == nil {
+		if active, _ := s.m.pg.ActiveProfile(); active != nil {
+			s.attachCursorOAuthPersist(&cfg, active.ID)
+		}
 		var err error
 		prov, err = cfg.NewProvider()
 		if err != nil {
@@ -699,6 +703,22 @@ func (s *Server) loadProfileConfig(id int64) (agent.Config, bool) {
 	return cfg, true
 }
 
+func (s *Server) attachCursorOAuthPersist(cfg *agent.Config, profileID int64) {
+	if cfg.Format != agent.FormatCursor || s.m.pg == nil {
+		return
+	}
+	id := profileID
+	cfg.CursorOAuthPersist = func(plaintext string) error {
+		st, err := s.m.pg.ProfileByID(id)
+		if err != nil || st == nil {
+			return err
+		}
+		st.APIKey = plaintext
+		_, err = s.m.pg.SaveProfile(st)
+		return err
+	}
+}
+
 // effectiveProfileForAgent resolves the LLM profile id an agent should run on, by
 // precedence: agent binding (agents.llm_profile_id) → pin (task/conversation) → nil
 // (caller falls back to the global active profile). A binding to a deleted profile
@@ -759,6 +779,7 @@ func (s *Server) providerForProfile(id int64) (llm.Provider, agent.Config, bool)
 	if !ok {
 		return nil, agent.Config{}, false
 	}
+	s.attachCursorOAuthPersist(&cfg, id)
 	prov, err := cfg.NewProvider()
 	if err != nil {
 		slog.Info(fmt.Sprintf("[engine] build provider for LLM profile %d failed: %v", id, err))

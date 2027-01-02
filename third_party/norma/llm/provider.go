@@ -65,6 +65,7 @@ const (
 	// FormatOpenAIResponses speaks the OpenAI Responses API (POST /v1/responses),
 	// distinct from FormatOpenAI's Chat Completions (/chat/completions).
 	FormatOpenAIResponses Format = "openai-responses"
+	FormatCursor          Format = "cursor"
 )
 
 // MaxTokensFieldCompletion is the Config.MaxTokensField value that moves the
@@ -126,6 +127,11 @@ type Config struct {
 	// Ignored by the Anthropic and Responses formats, which name the field
 	// themselves ("max_tokens" / "max_output_tokens").
 	MaxTokensField string
+
+	// CursorOAuthPersist is invoked after a successful Cursor OAuth refresh.
+	CursorOAuthPersist CursorOAuthPersist
+	// CursorMCPExec answers MCP exec frames during a Cursor run.
+	CursorMCPExec CursorMCPExec
 
 	limiter *rateLimiter // built from RateLimit by NewProvider; shared via the provider
 }
@@ -223,8 +229,13 @@ func NewProvider(cfg Config) (Provider, error) {
 			cfg.BaseURL = envOr("OPENAI_BASE_URL", "https://api.openai.com/v1")
 		}
 		return &openaiResponsesProvider{cfg: cfg}, nil
+	case FormatCursor:
+		if cfg.BaseURL == "" {
+			cfg.BaseURL = envOr("CURSOR_BASE_URL", "https://api2.cursor.sh")
+		}
+		return newCursorProvider(cfg)
 	default:
-		return nil, fmt.Errorf("llm: unknown format %q (use anthropic, openai or openai-responses)", cfg.Format)
+		return nil, fmt.Errorf("llm: unknown format %q (use anthropic, openai, openai-responses or cursor)", cfg.Format)
 	}
 }
 

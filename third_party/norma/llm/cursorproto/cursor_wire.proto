@@ -1,0 +1,184 @@
+syntax = "proto3";
+
+package agent.v1;
+
+option go_package = "github.com/Autumn-27/norma/llm/cursorproto;cursorproto";
+
+message BidiRequestId {
+  string request_id = 1;
+}
+
+message UserMessage {
+  string text = 1;
+  string message_id = 2;
+}
+
+message UserMessageAction {
+  UserMessage user_message = 1;
+  RequestContext request_context = 2;
+}
+
+message RequestContext {
+  repeated McpToolDefinition tools = 7;
+}
+
+message ConversationAction {
+  oneof action {
+    UserMessageAction user_message_action = 1;
+  }
+}
+
+message ConversationStateStructure {}
+
+message ModelDetails {
+  string model_id = 1;
+  string display_model_id = 3;
+  string display_name = 4;
+}
+
+message RequestedModel {
+  string model_id = 1;
+}
+
+message McpToolDefinition {
+  string name = 1;
+  string provider_identifier = 4;
+  string tool_name = 5;
+  string description = 2;
+  bytes input_schema = 3;
+  optional string input_schema_json = 6;
+}
+
+message McpTools {
+  repeated McpToolDefinition mcp_tools = 1;
+}
+
+message AgentRunRequest {
+  ConversationStateStructure conversation_state = 1;
+  ConversationAction action = 2;
+  ModelDetails model_details = 3;
+  RequestedModel requested_model = 9;
+  McpTools mcp_tools = 4;
+  optional string custom_system_prompt = 8;
+}
+
+message AgentClientMessage {
+  oneof message {
+    AgentRunRequest run_request = 1;
+    ExecClientMessage exec_client_message = 2;
+  }
+}
+
+message TextDeltaUpdate {
+  string text = 1;
+}
+
+message ThinkingDeltaUpdate {
+  string text = 1;
+}
+
+message ToolCall {
+  oneof tool {
+    McpToolCall mcp_tool_call = 15;
+  }
+}
+
+message McpToolCall {
+  McpArgs args = 1;
+}
+
+message McpArgs {
+  string name = 1;
+  map<string, bytes> args = 2;
+  string tool_call_id = 3;
+  string tool_name = 5;
+}
+
+message ToolCallStartedUpdate {
+  string call_id = 1;
+  ToolCall tool_call = 2;
+}
+
+message ToolCallDeltaUpdate {
+  string call_id = 1;
+  ToolCallDelta tool_call_delta = 2;
+}
+
+message ToolCallDelta {
+  // reserved for partial args
+}
+
+message PartialToolCallUpdate {
+  string call_id = 1;
+  ToolCall tool_call = 2;
+  string args_text_delta = 3;
+}
+
+message TurnEndedUpdate {
+  optional int64 input_tokens = 1;
+  optional int64 output_tokens = 2;
+  optional int64 cache_read_tokens = 3;
+  optional int64 cache_write_tokens = 4;
+}
+
+message InteractionUpdate {
+  oneof message {
+    TextDeltaUpdate text_delta = 1;
+    PartialToolCallUpdate partial_tool_call = 7;
+    ToolCallDeltaUpdate tool_call_delta = 15;
+    ToolCallStartedUpdate tool_call_started = 2;
+    ThinkingDeltaUpdate thinking_delta = 4;
+    TurnEndedUpdate turn_ended = 14;
+  }
+}
+
+message ExecServerMessage {
+  uint32 id = 1;
+  string exec_id = 15;
+  oneof message {
+    McpArgs mcp_args = 11;
+  }
+}
+
+message McpTextContent {
+  string text = 1;
+}
+
+message McpToolResultContentItem {
+  oneof content {
+    McpTextContent text = 1;
+  }
+}
+
+message McpSuccess {
+  repeated McpToolResultContentItem content = 1;
+  bool is_error = 2;
+}
+
+message McpResult {
+  oneof result {
+    McpSuccess success = 1;
+  }
+}
+
+message ExecClientMessage {
+  uint32 id = 1;
+  string exec_id = 15;
+  oneof message {
+    McpResult mcp_result = 11;
+  }
+}
+
+message AgentServerMessage {
+  oneof message {
+    InteractionUpdate interaction_update = 1;
+    ExecServerMessage exec_server_message = 2;
+  }
+}
+
+// aiserver.v1 BidiAppend
+message BidiAppendRequest {
+  agent.v1.BidiRequestId request_id = 2;
+  int64 append_seqno = 3;
+  bytes data_binary = 4;
+}

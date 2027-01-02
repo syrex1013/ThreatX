@@ -2278,6 +2278,23 @@ func (s *Server) pgSaveProfile(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if p.Format == "cursor" {
+		validate := agent.ConfigFrom(p.Format, p.Model, p.BaseURL, p.APIKey, p.Proxy)
+		if p.ID != 0 {
+			stored, _ := pg.ProfileByID(p.ID)
+			if stored != nil && sameLLMRoute(p.Format, p.BaseURL, p.Proxy, stored.Format, stored.BaseURL, stored.Proxy) && validate.APIKey == "" {
+				validate.APIKey = stored.APIKey
+			}
+		}
+		if strings.TrimSpace(validate.APIKey) == "" {
+			writeErr(w, 400, "Cursor OAuth credential JSON or access token is required")
+			return
+		}
+		if _, err := validate.NewProvider(); err != nil {
+			writeErr(w, 400, err.Error())
+			return
+		}
+	}
 	id, err := pg.SaveProfile(&p)
 	if err != nil {
 		writeErr(w, 500, err.Error())
@@ -2807,6 +2824,10 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	provider := strings.TrimSpace(req.Provider)
+	if provider == "cursor" && apiKey == "" {
+		writeJSON(w, 200, map[string]any{"ok": true, "models": append([]string(nil), llm.DefaultCursorModels...)})
+		return
+	}
 	// Ollama serves its model list keyless on the local server: no key gate.
 	if apiKey == "" && provider != "ollama" {
 		msg := "no API Key provided"
@@ -2917,6 +2938,28 @@ func (s *Server) pgListModels(w http.ResponseWriter, r *http.Request) {
 		Transport:     transport,
 		Timeout:       30 * time.Second,
 		CheckRedirect: guard.CheckRedirect,
+	}
+
+	if provider == "cursor" {
+		suggestions := append([]string(nil), llm.DefaultCursorModels...)
+		base := agent.DefaultCursorBaseURL
+		if storedProfile != nil && strings.TrimSpace(storedProfile.BaseURL) != "" {
+			base = strings.TrimRight(storedProfile.BaseURL, "/")
+		}
+		if b := strings.TrimRight(strings.TrimSpace(req.BaseURL), "/"); b != "" {
+			base = b
+		}
+		if _, err := guard.validateURL(r.Context(), base, "endpoint"); err != nil {
+			writeJSON(w, 200, map[string]any{"ok": false, "error": err.Error()})
+			return
+		}
+		if apiKey != "" {
+			if live, err := llm.FetchCursorModels(r.Context(), client, base, apiKey); err == nil && len(live) > 0 {
+				suggestions = live
+			}
+		}
+		writeJSON(w, 200, map[string]any{"ok": true, "models": suggestions})
+		return
 	}
 
 	// Try each candidate; return the first that yields a non-empty model list.

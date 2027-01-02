@@ -76,7 +76,8 @@ const MAX_TOKENS_FIELD_HINTS: Record<string, string> = {
 };
 // LLM profile formats. The default in the create form is "anthropic"; "ollama" is the
 // keyless local-server format (base URL defaults to http://127.0.0.1:11434/v1).
-type ProfileFormat = "anthropic" | "openai" | "openai-responses" | "ollama" | "bedrock-gateway";
+type ProfileFormat = "anthropic" | "openai" | "openai-responses" | "ollama" | "bedrock-gateway" | "cursor";
+const CURSOR_DEFAULT_BASE_URL = "https://api2.cursor.sh";
 const OLLAMA_DEFAULT_BASE_URL = "http://127.0.0.1:11434/v1";
 const EFFORT_LEVELS: { value: string; label: string }[] = [
   { value: NONE, label: t("Not sent (default)") },
@@ -390,7 +391,8 @@ function ProfileSheet({
       profile?.format === "openai" ||
         profile?.format === "openai-responses" ||
         profile?.format === "ollama" ||
-        profile?.format === "bedrock-gateway"
+        profile?.format === "bedrock-gateway" ||
+        profile?.format === "cursor"
         ? profile.format
         : "anthropic",
     );
@@ -563,6 +565,11 @@ function ProfileSheet({
     keyLabel = "Bearer token";
     basePlaceholder = "https://gateway.example.com/bedrock";
     if (keyHint) keyPlaceholder = t("Set ({hint}); leave empty to keep it", { hint: keyHint });
+  } else if (format === "cursor") {
+    keyLabel = t("Cursor OAuth JSON");
+    keyPlaceholder = '{"access_token":"…","refresh_token":"…"}';
+    basePlaceholder = CURSOR_DEFAULT_BASE_URL;
+    if (keyHint) keyPlaceholder = t("Set ({hint}); paste OAuth JSON or access token", { hint: keyHint });
   } else if (keyHint) {
     keyPlaceholder = t("Set ({hint}); leave empty to keep it", { hint: keyHint });
   }
@@ -627,6 +634,7 @@ function ProfileSheet({
                   <SelectItem value={OPENAI_COMPATIBLE_PRESET}>Custom OpenAI-compatible</SelectItem>
                   <SelectItem value="ollama">{t("Ollama (local, no key needed)")}</SelectItem>
                   <SelectItem value="bedrock-gateway">Bedrock gateway</SelectItem>
+                  <SelectItem value="cursor">{t("Cursor (OAuth)")}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -638,7 +646,9 @@ function ProfileSheet({
               <Input
                 id="p-model"
                 className="font-mono"
-                placeholder={format === "ollama" ? "llama3.2" : "claude-opus-4-8"}
+                placeholder={
+                  format === "ollama" ? "llama3.2" : format === "cursor" ? "default" : "claude-opus-4-8"
+                }
                 value={model}
                 onChange={(e) => setModel(e.target.value)}
               />
@@ -707,7 +717,11 @@ function ProfileSheet({
 
           <div className="grid gap-2">
             <Label htmlFor="p-base-url">
-              {format === "bedrock-gateway" ? "Gateway base URL (required)" : t("Base URL (optional)")}
+              {format === "bedrock-gateway"
+                ? "Gateway base URL (required)"
+                : format === "cursor"
+                  ? t("Cursor API base URL (optional)")
+                  : t("Base URL (optional)")}
             </Label>
             <Input
               id="p-base-url"
@@ -813,6 +827,17 @@ function ProfileSheet({
 
           <div className="grid gap-2">
             <Label htmlFor="p-api-key">{keyLabel}</Label>
+            {format === "cursor" ? (
+              <textarea
+                id="p-api-key"
+                className="min-h-24 w-full rounded-md border bg-background px-3 py-2 font-mono text-sm"
+                placeholder={keyPlaceholder}
+                value={apiKey}
+                onChange={(e) => setApiKey(e.target.value)}
+                spellCheck={false}
+                autoComplete="new-password"
+              />
+            ) : (
             <Input
               id="p-api-key"
               type="password"
@@ -827,6 +852,14 @@ function ProfileSheet({
               data-1p-ignore="true"
               data-lpignore="true"
             />
+            )}
+            {format === "cursor" && (
+              <p className="text-muted-foreground text-xs">
+                {t(
+                  "Paste OMP/Cursor OAuth JSON (access + refresh token) or a bare access token. Tokens refresh automatically before expiry.",
+                )}
+              </p>
+            )}
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">

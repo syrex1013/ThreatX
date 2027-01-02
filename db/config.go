@@ -193,7 +193,10 @@ func (d *DB) SaveProfile(p *LLMProfile) (int64, error) {
 	// leaks into paths that assign it directly (the llm/test fallback).
 	p.APIKey = strings.TrimSpace(p.APIKey)
 	hint := p.APIKeyHint
-	if len(p.APIKey) >= 4 {
+	switch {
+	case p.Format == "cursor" && p.APIKey != "":
+		hint = cursorCredentialHint(p.APIKey)
+	case len(p.APIKey) >= 4:
 		hint = "…" + p.APIKey[len(p.APIKey)-4:]
 	}
 	key, err := sealSecret(colLLMKey, p.APIKey)
