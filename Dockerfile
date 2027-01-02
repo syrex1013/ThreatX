@@ -15,7 +15,7 @@
 # export is architecture-independent. Pinned by digest like every other base.
 # bun.lock is the lockfile here; package-lock.json remains only for CI's npm
 # web job (its node --test scripts invoke node directly).
-FROM --platform=$BUILDPLATFORM oven/bun:1-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa AS web
+FROM --platform=$BUILDPLATFORM oven/bun:1-debian@sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709 AS web
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /src/web
 COPY web/package.json web/bun.lock ./
