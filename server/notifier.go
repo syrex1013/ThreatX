@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -153,12 +154,12 @@ func (n *Notifier) step(ctx context.Context) {
 		return
 	}
 	if _, _, err := n.pg.FanOutPendingEvents(ctx, notifyFanOutPerTick); err != nil {
-		log.Printf("[notify] failed to fan out events: %v", err)
+		slog.Info(fmt.Sprintf("[notify] failed to fan out events: %v", err))
 		return
 	}
 	channels, err := n.pg.ListNotificationChannels(ctx)
 	if err != nil {
-		log.Printf("[notify] failed to read channels: %v", err)
+		slog.Info(fmt.Sprintf("[notify] failed to read channels: %v", err))
 		return
 	}
 	baseURL := n.publicBaseURL()
@@ -224,7 +225,7 @@ func digestTickPlan() (tokens, claimLimit int) {
 func (n *Notifier) stepRealtime(ctx context.Context, ch *db.NotificationChannel, allow int, baseURL string) {
 	deliveries, err := n.pg.ClaimRealtimeDeliveries(ctx, ch.ID, allow, notifyLease)
 	if err != nil {
-		log.Printf("[notify] failed to claim realtime deliveries channel=%d: %v", ch.ID, err)
+		slog.Info(fmt.Sprintf("[notify] failed to claim realtime deliveries channel=%d: %v", ch.ID, err))
 		return
 	}
 	if len(deliveries) == 0 {
@@ -253,7 +254,7 @@ func (n *Notifier) stepDigest(ctx context.Context, ch *db.NotificationChannel, a
 	window := n.digestInterval()
 	due, err := n.pg.DigestBatchDue(ctx, ch.ID, window)
 	if err != nil {
-		log.Printf("[notify] failed to check digest batch channel=%d: %v", ch.ID, err)
+		slog.Info(fmt.Sprintf("[notify] failed to check digest batch channel=%d: %v", ch.ID, err))
 		return
 	}
 	if !due {
@@ -261,7 +262,7 @@ func (n *Notifier) stepDigest(ctx context.Context, ch *db.NotificationChannel, a
 	}
 	deliveries, err := n.pg.ClaimDigestBatch(ctx, ch.ID, allow, notifyLease)
 	if err != nil {
-		log.Printf("[notify] failed to claim digest batch channel=%d: %v", ch.ID, err)
+		slog.Info(fmt.Sprintf("[notify] failed to claim digest batch channel=%d: %v", ch.ID, err))
 		return
 	}
 	if len(deliveries) == 0 {
@@ -285,9 +286,9 @@ func (n *Notifier) stepDigest(ctx context.Context, ch *db.NotificationChannel, a
 	if skipped := excludeDeliveries(deliveries, included); len(skipped) > 0 {
 		reason := "event snapshot could not be parsed; this vulnerability cannot be rendered into a message"
 		if fErr := n.pg.FailDeliveries(ctx, deliveryIDs(skipped), reason); fErr != nil {
-			log.Printf("[notify] failed to mark broken-snapshot deliveries failed channel=%s ids=%v: %v", ch.Kind, deliveryIDs(skipped), fErr)
+			slog.Info(fmt.Sprintf("[notify] failed to mark broken-snapshot deliveries failed channel=%s ids=%v: %v", ch.Kind, deliveryIDs(skipped), fErr))
 		}
-		log.Printf("[notify] skipped %d deliveries with unparseable snapshots channel=%d", len(skipped), ch.ID)
+		slog.Info(fmt.Sprintf("[notify] skipped %d deliveries with unparseable snapshots channel=%d", len(skipped), ch.ID))
 	}
 	// Only pass those that made it into the message to send: included[i]
 	// corresponds strictly to msg.Items[i], and send relies on this correspondence
@@ -320,13 +321,13 @@ func (n *Notifier) send(ctx context.Context, channel notify.Channel, cfg map[str
 			// are deliveries; if it does, the render layer miscounted. Treat it as
 			// fully delivered and record the problem — better than corrupting the
 			// records.
-			log.Printf("[notify] channel reported %d delivered entries, more than the %d deliveries channel=%s; treating as fully delivered",
-				delivered, len(deliveries), channel.Kind())
+			slog.Info(fmt.Sprintf("[notify] channel reported %d delivered entries, more than the %d deliveries channel=%s; treating as fully delivered",
+				delivered, len(deliveries), channel.Kind()))
 			delivered = len(deliveries)
 		}
 		sent, rest := deliveries[:delivered], deliveries[delivered:]
 		if err := n.pg.MarkDeliveriesSent(ctx, deliveryIDs(sent)); err != nil {
-			log.Printf("[notify] failed to mark as sent channel=%s ids=%v: %v", channel.Kind(), deliveryIDs(sent), err)
+			slog.Info(fmt.Sprintf("[notify] failed to mark as sent channel=%s ids=%v: %v", channel.Kind(), deliveryIDs(sent), err))
 		}
 		if len(rest) > 0 {
 			// This message has reached the channel's length limit: the remainder
@@ -336,7 +337,7 @@ func (n *Notifier) send(ctx context.Context, channel notify.Channel, cfg map[str
 			// optimistically incremented attempts by +1, which this will undo).
 			if err := n.pg.DeferDeliveries(ctx, deliveryIDs(rest),
 				fmt.Sprintf("this message reached the channel length limit; only the first %d entries were delivered, the rest are left for the next batch", delivered)); err != nil {
-				log.Printf("[notify] failed to queue segmented continuation channel=%s ids=%v: %v", channel.Kind(), deliveryIDs(rest), err)
+				slog.Info(fmt.Sprintf("[notify] failed to queue segmented continuation channel=%s ids=%v: %v", channel.Kind(), deliveryIDs(rest), err))
 			}
 		}
 		return
@@ -374,13 +375,13 @@ func (n *Notifier) send(ctx context.Context, channel notify.Channel, cfg map[str
 
 	if len(failIDs) > 0 {
 		if fErr := n.pg.FailDeliveries(ctx, failIDs, err.Error()); fErr != nil {
-			log.Printf("[notify] error marking failed state channel=%s ids=%v: %v", channel.Kind(), failIDs, fErr)
+			slog.Info(fmt.Sprintf("[notify] error marking failed state channel=%s ids=%v: %v", channel.Kind(), failIDs, fErr))
 		}
 	}
 	if len(exhaustedIDs) > 0 {
 		reason := fmt.Sprintf("still failing after %d retries: %s", db.MaxNotifyAttempts, err)
 		if fErr := n.pg.FailDeliveries(ctx, exhaustedIDs, reason); fErr != nil {
-			log.Printf("[notify] error marking failed state channel=%s ids=%v: %v", channel.Kind(), exhaustedIDs, fErr)
+			slog.Info(fmt.Sprintf("[notify] error marking failed state channel=%s ids=%v: %v", channel.Kind(), exhaustedIDs, fErr))
 		}
 	}
 	// Reschedule grouped by delay: with only 3 backoff tiers the number of groups
@@ -388,12 +389,12 @@ func (n *Notifier) send(ctx context.Context, channel notify.Channel, cfg map[str
 	// (which would turn a 500-row batch into 500 round trips).
 	for delay, group := range byDelay {
 		if rErr := n.pg.RescheduleDeliveries(ctx, group, delay, err.Error()); rErr != nil {
-			log.Printf("[notify] failed to reschedule deliveries channel=%s ids=%v: %v", channel.Kind(), group, rErr)
+			slog.Info(fmt.Sprintf("[notify] failed to reschedule deliveries channel=%s ids=%v: %v", channel.Kind(), group, rErr))
 		}
 	}
 	if len(failIDs)+len(exhaustedIDs) > 0 {
-		log.Printf("[notify] delivery failed channel=%d kind=%s permanent=%d retries-exhausted=%d pending-retry=%d: %s",
-			deliveries[0].ChannelID, channel.Kind(), len(failIDs), len(exhaustedIDs), len(byDelay), err)
+		slog.Info(fmt.Sprintf("[notify] delivery failed channel=%d kind=%s permanent=%d retries-exhausted=%d pending-retry=%d: %s",
+			deliveries[0].ChannelID, channel.Kind(), len(failIDs), len(exhaustedIDs), len(byDelay), err))
 	}
 }
 
@@ -468,7 +469,7 @@ func (n *Notifier) renderBatch(ctx context.Context, deliveries []*db.Notificatio
 			// A broken snapshot goes neither into the message nor into included —
 			// handling it is the caller's responsibility (explicitly marking it
 			// failed, rather than sneaking it through among the "sent" ones).
-			log.Printf("[notify] skipping unparseable snapshot in digest batch delivery=%d: %v", dl.ID, err)
+			slog.Info(fmt.Sprintf("[notify] skipping unparseable snapshot in digest batch delivery=%d: %v", dl.ID, err))
 			continue
 		}
 		item, err := n.itemFor(ctx, snap, baseURL)
@@ -498,7 +499,7 @@ func (n *Notifier) itemFor(ctx context.Context, snap notify.Snapshot, baseURL st
 		// Failing to resolve asset names must not block delivery: missing names is
 		// far less severe than missing the notification — the message just has one
 		// fewer asset line.
-		log.Printf("[notify] failed to resolve asset names finding=%d: %v", snap.FindingID, err)
+		slog.Info(fmt.Sprintf("[notify] failed to resolve asset names finding=%d: %v", snap.FindingID, err))
 	}
 	item := notify.Item{
 		FindingID:  snap.FindingID,

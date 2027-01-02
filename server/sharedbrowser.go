@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"bufio"
 	"context"
 	"crypto/sha256"
@@ -10,7 +12,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -369,7 +370,7 @@ func (b *sharedBrowser) Ensure(ctx context.Context, scope, proxy, caCertPath, ho
 		hash, err := certSPKIHash(caCertPath)
 		if err != nil {
 			// Fail closed: never fall back to --ignore-certificate-errors.
-			log.Printf("[browser] capture CA %q unreadable (%v); refusing to disable TLS verification", caCertPath, err)
+			slog.Info(fmt.Sprintf("[browser] capture CA %q unreadable (%v); refusing to disable TLS verification", caCertPath, err))
 		} else {
 			caSPKI = hash
 		}
@@ -394,7 +395,7 @@ func (b *sharedBrowser) Ensure(ctx context.Context, scope, proxy, caCertPath, ho
 		return errors.New("shared browser is currently held by the human operator")
 	}
 	if running {
-		log.Printf("[browser] profile/proxy changed (%s -> %s); restarting shared browser", b.profileScope, scope)
+		slog.Info(fmt.Sprintf("[browser] profile/proxy changed (%s -> %s); restarting shared browser", b.profileScope, scope))
 		b.stopLocked()
 	}
 	err := b.launch(ctx, scope, proxy, caSPKI)
@@ -470,7 +471,7 @@ func (b *sharedBrowser) launch(ctx context.Context, scope, proxy, caSPKI string)
 	}
 	go b.watch(cmd, conn, exited)
 	go b.captchaLoop(conn)
-	log.Printf("[browser] shared browser up (scope %s, profile %s, pipe=%v)", scope, profileDir, sharedBrowserUsesPipe)
+	slog.Info(fmt.Sprintf("[browser] shared browser up (scope %s, profile %s, pipe=%v)", scope, profileDir, sharedBrowserUsesPipe))
 	return nil
 }
 
@@ -494,7 +495,7 @@ func drainBrowserLog(r interface{ Read([]byte) (int, error) }) {
 			continue
 		}
 		if n < 20 {
-			log.Printf("[browser] %s", line)
+			slog.Info(fmt.Sprintf("[browser] %s", line))
 			n++
 		}
 	}
@@ -551,7 +552,7 @@ func (b *sharedBrowser) watch(cmd *exec.Cmd, conn *cdpConn, exited <-chan struct
 		b.operator = false
 		b.operatorSince = time.Time{}
 		if b.parent.Err() == nil {
-			log.Printf("[browser] shared browser stopped")
+			slog.Info(fmt.Sprintf("[browser] shared browser stopped"))
 		}
 	}
 	b.mu.Unlock()

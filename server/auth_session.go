@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"bytes"
 	"context"
 	"database/sql"
@@ -8,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -189,7 +190,7 @@ func (m *Manager) reloadAuthSessions() {
 	m.authSessionMu.Unlock()
 	rows, err := m.pg.ListAuthSessions()
 	if err != nil {
-		log.Printf("[auth-session] sessions not reloaded: %v", err)
+		slog.Info(fmt.Sprintf("[auth-session] sessions not reloaded: %v", err))
 		return
 	}
 	rules := make([]traffic.AuthSessionRule, 0, len(rows))

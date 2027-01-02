@@ -3,10 +3,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"errors"
 	"fmt"
 	"io/fs"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -169,7 +170,7 @@ func prepareNormaTaskDir(dir string, p ExecPrivilege) error {
 		return err
 	}
 	if warning != "" {
-		log.Printf("[exec] %s (uid %d, mode %v) %s", dir, st.Uid, fi.Mode().Perm(), warning)
+		slog.Info(fmt.Sprintf("[exec] %s (uid %d, mode %v) %s", dir, st.Uid, fi.Mode().Perm(), warning))
 	}
 	return nil
 }
@@ -292,7 +293,7 @@ func PrepareExecPrivilege(p *ExecPrivilege, dataDir, keyDir, configPath string) 
 	if agent.FileToolIdentitySupported() {
 		agent.SetFileToolIdentity(&agent.FileToolIdentity{UID: p.UID, GID: p.GID})
 	} else {
-		log.Printf("[exec] the agent's file tools keep the server's identity on this platform: only their path confinement applies")
+		slog.Info(fmt.Sprintf("[exec] the agent's file tools keep the server's identity on this platform: only their path confinement applies"))
 	}
 	if err := prepareExecHome(*p, dataDir); err != nil {
 		return fmt.Errorf("prepare the executor home: %w", err)
@@ -331,7 +332,7 @@ func PrepareExecPrivilege(p *ExecPrivilege, dataDir, keyDir, configPath string) 
 	// Files and directories the server creates from now on are group-writable, so
 	// the executor can write what the server puts in a run directory.
 	syscall.Umask(0o002)
-	log.Printf("[exec] agent processes run as uid %d gid %d; the run directories under %s are shared with that group", p.UID, p.GID, tasks)
+	slog.Info(fmt.Sprintf("[exec] agent processes run as uid %d gid %d; the run directories under %s are shared with that group", p.UID, p.GID, tasks))
 	return nil
 }
 
@@ -361,7 +362,7 @@ func restrictConfigFile(path string, rootOwned bool) error {
 	if err := os.Chmod(path, 0o600); err != nil {
 		return fmt.Errorf("restrict %s to 0600: %w", path, err)
 	}
-	log.Printf("[config] %s set to 0600: it can hold the database DSN", path)
+	slog.Info(fmt.Sprintf("[config] %s set to 0600: it can hold the database DSN", path))
 	return nil
 }
 
@@ -381,7 +382,7 @@ func ownByRoot(path string) error {
 	if err := os.Chown(path, 0, -1); err != nil {
 		return err
 	}
-	log.Printf("[exec] %s was owned by uid %d; it is now owned by root", path, st.Uid)
+	slog.Info(fmt.Sprintf("[exec] %s was owned by uid %d; it is now owned by root", path, st.Uid))
 	return nil
 }
 

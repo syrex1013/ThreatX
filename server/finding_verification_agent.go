@@ -1,11 +1,13 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"log"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,7 +39,7 @@ func (s *Server) autoVerifyRecordedFinding(findingID int64, severity string) {
 	}
 	f, err := pg.GetFinding(findingID)
 	if err != nil || f == nil {
-		log.Printf("[verify] auto-verify skipped for finding %d: %v", findingID, err)
+		slog.Info(fmt.Sprintf("[verify] auto-verify skipped for finding %d: %v", findingID, err))
 		return
 	}
 	sev := strings.ToLower(strings.TrimSpace(severity))
@@ -56,18 +58,18 @@ func (s *Server) autoVerifyRecordedFinding(findingID int64, severity string) {
 	}
 	a, err := pg.GetAgentByKey(db.FindingVerifyAgentKey)
 	if err != nil || a == nil || !a.Enabled {
-		log.Printf("[verify] auto-verify skipped for finding %d: verifier agent unavailable (%v)", findingID, err)
+		slog.Info(fmt.Sprintf("[verify] auto-verify skipped for finding %d: verifier agent unavailable (%v)", findingID, err))
 		return
 	}
 	for _, key := range []string{"get_finding_verify_context", "record_finding_verification"} {
 		t, err := pg.GetTool(key)
 		if err != nil || t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
-			log.Printf("[verify] auto-verify skipped for finding %d: tool %s not bound (%v)", findingID, key, err)
+			slog.Info(fmt.Sprintf("[verify] auto-verify skipped for finding %d: tool %s not bound (%v)", findingID, key, err))
 			return
 		}
 	}
 	if s.resolveChatAgent(&db.Conversation{AgentKey: a.Key}) == nil {
-		log.Printf("[verify] auto-verify skipped for finding %d: chat agent unavailable", findingID)
+		slog.Info(fmt.Sprintf("[verify] auto-verify skipped for finding %d: chat agent unavailable", findingID))
 		return
 	}
 	if s.ctx.Err() != nil {
@@ -75,7 +77,7 @@ func (s *Server) autoVerifyRecordedFinding(findingID int64, severity string) {
 	}
 	run, conv, created, err := pg.CreateFindingVerifyRun(s.ctx, findingID, "auto-verify: queued at record time for "+sev+" finding")
 	if err != nil {
-		log.Printf("[verify] auto-verify queue failed for finding %d: %v", findingID, err)
+		slog.Info(fmt.Sprintf("[verify] auto-verify queue failed for finding %d: %v", findingID, err))
 		return
 	}
 	if created && conv != nil {
@@ -205,7 +207,7 @@ func (s *Server) findingVerifyTools() []actool.CoreTool {
 				}
 				if a.Verdict == "false_positive" && f.TaskID != nil {
 					if _, err := s.m.pg.ExtractLessonsForTask(ctx, *f.TaskID); err != nil {
-						log.Printf("[verify] lesson sync for finding %d: %v", f.ID, err)
+						slog.Info(fmt.Sprintf("[verify] lesson sync for finding %d: %v", f.ID, err))
 					}
 				}
 				return jsonResult(map[string]any{"saved": true, "verdict": a.Verdict, "verification": status, "note": note})
@@ -279,6 +281,6 @@ func (s *Server) seedFindingVerifier() error {
 
 func (s *Server) finishVerify(id int64, status, reason string) {
 	if err := s.m.pg.FinishFindingVerifyRun(id, status, reason); err != nil {
-		log.Printf("[verify %d] finish: %v", id, err)
+		slog.Info(fmt.Sprintf("[verify %d] finish: %v", id, err))
 	}
 }

@@ -222,7 +222,13 @@ func (d *DB) CreateTaskWithOptions(description, goal string, opts TaskCreateOpti
 		return nil, err
 	}
 	defer tx.Rollback()
-	if opts.EngagementID != nil {
+	if opts.EngagementID == nil {
+		defID, derr := ensureDefaultEngagementTx(tx)
+		if derr != nil {
+			return nil, derr
+		}
+		opts.EngagementID = &defID
+	} else {
 		var engID int64
 		if err := tx.QueryRow(`SELECT id FROM engagements WHERE id = $1`, *opts.EngagementID).Scan(&engID); err != nil {
 			if err == sql.ErrNoRows {

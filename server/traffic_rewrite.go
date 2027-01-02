@@ -1,11 +1,12 @@
 package server
 
 import (
+	"log/slog"
+
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"strings"
 	"time"
@@ -155,21 +156,21 @@ func (m *Manager) reloadRewriteRules() {
 	defer m.rewriteMu.Unlock()
 	rows, err := m.pg.ListTrafficRewriteRules()
 	if err != nil {
-		log.Printf("[traffic] rewrite rules not reloaded: %v", err)
+		slog.Info(fmt.Sprintf("[traffic] rewrite rules not reloaded: %v", err))
 		return
 	}
 	rules := make([]rewrite.Rule, 0, len(rows))
 	for _, row := range rows {
 		r, err := decodeRewriteRule(row)
 		if err != nil {
-			log.Printf("[traffic] rewrite rule %d not loaded: %s", row.ID, rewriteUndecodable)
+			slog.Info(fmt.Sprintf("[traffic] rewrite rule %d not loaded: %s", row.ID, rewriteUndecodable))
 			continue
 		}
 		rules = append(rules, r)
 	}
 	set := rewrite.Compile(rules, rewrite.Options{TraceKey: db.TrafficTraceKey(), Errors: &m.rewriteErrors})
 	for id, reason := range set.LoadErrors() {
-		log.Printf("[traffic] rewrite rule %d not loaded: %q", id, reason)
+		slog.Info(fmt.Sprintf("[traffic] rewrite rule %d not loaded: %q", id, reason))
 	}
 	m.rewriteSet.Store(set)
 	if m.traffic != nil {

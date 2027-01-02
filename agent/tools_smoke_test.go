@@ -84,7 +84,7 @@ func TestEveryToolCatalogWiring(t *testing.T) {
 		"oob_probe", "fingerprint_response", "attack_state", "failed_angles",
 		"coverage_domains", "credential_matrix", "dead_host", "route_catalog", "auth_matrix", "c2_lab", "postex_toolchain",
 		"fofa_query", "apk_analyze", "wechat_pipeline", "vulndb_lookup",
-		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "challenge_solve", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema", "exploitdb_search", "exploitdb_inspect", "exploitdb_download", "exploitdb_sync", "exploitdb_use", "exploitdb_modify",
+		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "challenge_solve", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema", "coverage_advisor", "exploitdb_search", "exploitdb_inspect", "exploitdb_download", "exploitdb_sync", "exploitdb_use", "exploitdb_modify", "exploitdb_poc_prepare",
 	}
 	for _, key := range newTools {
 		for _, agentKey := range []string{"worker", "planner", "mainagent"} {

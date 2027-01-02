@@ -1,9 +1,11 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"context"
 	"encoding/json"
-	"log"
 	"path/filepath"
 	"strings"
 
@@ -83,6 +85,6 @@ func (m *meteredSkill) record(input json.RawMessage) {
 		Found:         found,
 	})
 	if err != nil {
-		log.Printf("[skillusage] insert: %v", err)
+		slog.Info(fmt.Sprintf("[skillusage] insert: %v", err))
 	}
 }

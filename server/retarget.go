@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -67,7 +68,7 @@ func (s *Server) RetargetTask(ctx context.Context, taskID, oldHost, newBaseURL s
 		})
 	}
 	t.Notify()
-	log.Printf("[retarget] task %s retargeted %s -> %s (stale_intents=%d)", taskID, res.OldHost, res.NewHost, staleCount)
+	slog.Info(fmt.Sprintf("[retarget] task %s retargeted %s -> %s (stale_intents=%d)", taskID, res.OldHost, res.NewHost, staleCount))
 	return res, staleCount, nil
 }
 

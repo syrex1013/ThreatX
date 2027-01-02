@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
-
 )
 
 func TestC2StatusUnconfigured(t *testing.T) {
@@ -56,7 +55,6 @@ func TestC2StatusBadConfig(t *testing.T) {
 		t.Fatalf("expected unconfigured + error, got %+v", out)
 	}
 }
-
 
 func writeTestFile(path, content string) error {
 	return os.WriteFile(path, []byte(content), 0o600)

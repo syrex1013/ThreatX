@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"net"
 	"net/http"
 	"strconv"
@@ -33,7 +34,7 @@ func (e *Engine) seedOffenseAutouse(ctx context.Context, t *Task) {
 	pg := e.m.pg
 	for _, label := range []string{"unauth", "userA", "userB", "admin"} {
 		if _, err := pg.EnsureAuthRole(tid, label); err != nil {
-			log.Printf("[offense] task %s auth role %s: %v", t.ID, label, err)
+			slog.Info(fmt.Sprintf("[offense] task %s auth role %s: %v", t.ID, label, err))
 		}
 	}
 

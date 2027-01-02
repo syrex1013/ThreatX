@@ -323,19 +323,18 @@ func (s *Server) c2Build(w http.ResponseWriter, r *http.Request) {
 		}
 		pruneC2Builds(dir, c2BuildKeep)
 		writeJSON(w, 200, map[string]any{
-			"ok":              true,
-			"filename":        bname,
-			"size":            len(file.GetData()),
-			"path":            outPath,
-			"implant_name":    res.GetImplantName(),
-			"implant_build":   res.GetImplantBuildID(),
-			"beacon":          beacon,
-			"os":              req.OS,
-			"arch":            req.Arch,
+			"ok":            true,
+			"filename":      bname,
+			"size":          len(file.GetData()),
+			"path":          outPath,
+			"implant_name":  res.GetImplantName(),
+			"implant_build": res.GetImplantBuildID(),
+			"beacon":        beacon,
+			"os":            req.OS,
+			"arch":          req.Arch,
 		})
 	})
 }
-
 
 func (s *Server) c2StartHTTPListener(w http.ResponseWriter, r *http.Request) {
 	var req struct {

@@ -1,9 +1,10 @@
 package server
 
 import (
+	"log/slog"
+
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/syrex1013/ThreatX/db"
@@ -89,7 +90,7 @@ func (s *Server) continueAttackChain(findingID int64) {
 	}
 	f, err := pg.GetFinding(findingID)
 	if err != nil {
-		log.Printf("[attack-chain] finding %d read: %v", findingID, err)
+		slog.Info(fmt.Sprintf("[attack-chain] finding %d read: %v", findingID, err))
 		return
 	}
 	if f == nil {
@@ -98,7 +99,7 @@ func (s *Server) continueAttackChain(findingID int64) {
 	reproduced := false
 	if f.VerificationStatus == db.VerificationVerified && f.PoELevel < verificationMinPOE {
 		if reproduced, err = pg.FindingHasReproducedRetest(findingID); err != nil {
-			log.Printf("[attack-chain] finding %d retest read: %v", findingID, err)
+			slog.Info(fmt.Sprintf("[attack-chain] finding %d retest read: %v", findingID, err))
 			return
 		}
 	}
@@ -113,7 +114,7 @@ func (s *Server) continueAttackChain(findingID int64) {
 	for i, step := range steps {
 		reservation, fresh, err := pg.ReserveFindingAttackChainStep(findingID, template, i+1, maxAttackChainStepsPerFinding)
 		if err != nil {
-			log.Printf("[attack-chain] finding %d step %s/%d claim: %v", findingID, template, i+1, err)
+			slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d claim: %v", findingID, template, i+1, err))
 			return
 		}
 		if !fresh {
@@ -131,7 +132,7 @@ func (s *Server) spawnAttackChainStep(t *Task, f *db.DBFinding, template string,
 	pg := s.m.PG()
 	if !s.engine.beginTaskOperation(t.ID) {
 		if err := pg.ReleaseFindingAttackChainStep(reservation); err != nil {
-			log.Printf("[attack-chain] finding %d step %s/%d release: %v", f.ID, template, index+1, err)
+			slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d release: %v", f.ID, template, index+1, err))
 		}
 		return
 	}
@@ -152,9 +153,9 @@ func (s *Server) spawnAttackChainStep(t *Task, f *db.DBFinding, template string,
 	}
 	intentID, audit, err := t.Store.AddFindingFollowUpIntent(f.ID, *f.NodeID, step, audit)
 	if err != nil {
-		log.Printf("[attack-chain] finding %d step %s/%d intent: %v", f.ID, template, index+1, err)
+		slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d intent: %v", f.ID, template, index+1, err))
 		if rerr := pg.ReleaseFindingAttackChainStep(reservation); rerr != nil {
-			log.Printf("[attack-chain] finding %d step %s/%d release: %v", f.ID, template, index+1, rerr)
+			slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d release: %v", f.ID, template, index+1, rerr))
 		}
 		return
 	}
@@ -162,21 +163,21 @@ func (s *Server) spawnAttackChainStep(t *Task, f *db.DBFinding, template string,
 		if rollbackErr := t.Store.DiscardOpenIntent(intentID); rollbackErr != nil {
 			// The intent survived the rollback: keep its claim attached so the
 			// step is never spawned a second time.
-			log.Printf("[attack-chain] finding %d step %s/%d discard: %v", f.ID, template, index+1, rollbackErr)
+			slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d discard: %v", f.ID, template, index+1, rollbackErr))
 			if aerr := pg.AttachFindingAttackChainIntent(reservation, intentID); aerr != nil {
-				log.Printf("[attack-chain] finding %d step %s/%d attach: %v", f.ID, template, index+1, aerr)
+				slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d attach: %v", f.ID, template, index+1, aerr))
 			}
 			return
 		}
 		if rerr := pg.ReleaseFindingAttackChainStep(reservation); rerr != nil {
-			log.Printf("[attack-chain] finding %d step %s/%d release: %v", f.ID, template, index+1, rerr)
+			slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d release: %v", f.ID, template, index+1, rerr))
 		}
-		log.Printf("[attack-chain] finding %d step %s/%d admission: %v", f.ID, template, index+1, err)
+		slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d admission: %v", f.ID, template, index+1, err))
 		return
 	}
 	if err := pg.AttachFindingAttackChainIntent(reservation, intentID); err != nil {
 		// The claim stays unattached, so the unique row still blocks a respawn.
-		log.Printf("[attack-chain] finding %d step %s/%d attach: %v", f.ID, template, index+1, err)
+		slog.Info(fmt.Sprintf("[attack-chain] finding %d step %s/%d attach: %v", f.ID, template, index+1, err))
 	}
 	// The audit row committed atomically with the intent. Publish that exact
 	// row; emitActivity would insert a second copy.

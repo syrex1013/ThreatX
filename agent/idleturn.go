@@ -1,8 +1,10 @@
 package agent
 
 import (
+	"fmt"
+	"log/slog"
+
 	"context"
-	"log"
 	"strings"
 	"sync/atomic"
 
@@ -141,19 +143,19 @@ func NudgeIdleTurn(ctx context.Context, messages []llm.Message, nudges *atomic.I
 		return nil
 	}
 	if stop := LastStopReason(ctx); IsRefusalStop(stop) {
-		log.Printf("[work %s] provider refused the turn (stop_reason=%s), not injecting an idle-turn rerun", label, stop)
+		slog.Info(fmt.Sprintf("[work %s] provider refused the turn (stop_reason=%s), not injecting an idle-turn rerun", label, stop))
 		return nil
 	}
 	n := nudges.Add(1)
 	if n > int64(limit) {
-		log.Printf("[work %s] idle turns (thinking only, no body text, no tools) reached the rerun cap %d, letting it finish", label, limit)
+		slog.Info(fmt.Sprintf("[work %s] idle turns (thinking only, no body text, no tools) reached the rerun cap %d, letting it finish", label, limit))
 		return nil
 	}
 	if n == int64(limit) {
-		log.Printf("[work %s] idle turn reached the final rerun (%d/%d), injecting wrap-up instruction", label, n, limit)
+		slog.Info(fmt.Sprintf("[work %s] idle turn reached the final rerun (%d/%d), injecting wrap-up instruction", label, n, limit))
 		return []string{idleTurnWrapupNudge}
 	}
-	log.Printf("[work %s] idle turn (thinking only, no body text, no tools), injecting rerun instruction (%d/%d)", label, n, limit)
+	slog.Info(fmt.Sprintf("[work %s] idle turn (thinking only, no body text, no tools), injecting rerun instruction (%d/%d)", label, n, limit))
 	return []string{IdleTurnNudge}
 }
 
@@ -241,7 +243,7 @@ func NudgeWriteBack(ctx context.Context, messages []llm.Message, fired *atomic.B
 	if !fired.CompareAndSwap(false, true) {
 		return nil
 	}
-	log.Printf("[work %s] probes with no persisted write-back, injecting one reminder", label)
+	slog.Info(fmt.Sprintf("[work %s] probes with no persisted write-back, injecting one reminder", label))
 	return []string{WriteBackNudge}
 }
 

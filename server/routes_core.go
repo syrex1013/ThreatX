@@ -9,6 +9,8 @@ func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/auth/init", s.authInit)
 	mux.HandleFunc("POST /api/auth/login", s.authLogin)
 	mux.HandleFunc("POST /api/auth/change-password", s.authChangePassword)
+	mux.HandleFunc("GET /api/auth/oidc/login", s.oidcLogin)
+	mux.HandleFunc("GET /api/auth/oidc/callback", s.oidcCallback)
 
 	mux.HandleFunc("GET /api/health", s.health)
 	mux.HandleFunc("POST /api/a2a", s.a2aRPC) // A2A JSON-RPC endpoint (JWT via /api/ mux)

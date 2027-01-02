@@ -1201,3 +1201,24 @@ ON CONFLICT (agent_id,resource_kind,resource_id,mcp_tool_name) DO UPDATE SET ena
 	_, err := d.Exec(`DELETE FROM agent_visibility WHERE agent_id=$1 AND resource_kind=$2 AND resource_id=$3`, agentID, kind, resourceID)
 	return err
 }
+
+// ActivatePromptVersion points an agent at an existing prompt version (used by
+// the evaluation lab auto-rollback when a candidate regresses).
+func (d *DB) ActivatePromptVersion(agentID int64, version int) (bool, error) {
+	tx, err := d.Begin()
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback()
+	var pid int64
+	if err := tx.QueryRow(`SELECT id FROM agent_prompts WHERE agent_id=$1 AND version=$2`, agentID, version).Scan(&pid); err != nil {
+		if err == sql.ErrNoRows {
+			return false, nil
+		}
+		return false, err
+	}
+	if _, err := tx.Exec(`UPDATE agents SET current_prompt_id=$1 WHERE id=$2`, pid, agentID); err != nil {
+		return false, err
+	}
+	return true, tx.Commit()
+}

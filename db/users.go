@@ -292,3 +292,86 @@ func NormalizeUsername(raw string) (string, bool) {
 	}
 	return u, true
 }
+
+// UserByOIDCSubject finds a user provisioned by an OIDC subject.
+func (d *DB) UserByOIDCSubject(sub string) (*User, error) {
+	var u User
+	err := d.QueryRow(`SELECT id, username, password_hash, role, disabled, token_version, created_at, updated_at FROM users WHERE oidc_subject=$1`, sub).
+		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Disabled, &u.TokenVersion, &u.CreatedAt, &u.UpdatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+// CreateOIDCUser provisions a users-table account for an OIDC subject.
+func (d *DB) CreateOIDCUser(username, email, subject, role string) (*User, error) {
+	if !ValidRole(role) {
+		return nil, errors.New("invalid role")
+	}
+	var u User
+	err := d.QueryRow(`INSERT INTO users(username, password_hash, role, email, oidc_subject)
+		VALUES($1, '!', $2, $3, $4)
+		RETURNING id, username, password_hash, role, disabled, token_version, created_at, updated_at`,
+		username, role, email, subject).
+		Scan(&u.ID, &u.Username, &u.PasswordHash, &u.Role, &u.Disabled, &u.TokenVersion, &u.CreatedAt, &u.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	return &u, nil
+}
+
+// UserEngagementScope reports whether the user is engagement-restricted and
+// which engagement ids are allowed. Administrators are always unrestricted.
+func (d *DB) UserEngagementScope(userID int64) (restricted bool, ids []int64, err error) {
+	if err := d.QueryRow(`SELECT engagement_restricted FROM users WHERE id=$1`, userID).Scan(&restricted); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil, nil
+		}
+		return false, nil, err
+	}
+	if !restricted {
+		return false, nil, nil
+	}
+	rows, err := d.Query(`SELECT engagement_id FROM user_engagements WHERE user_id=$1 ORDER BY engagement_id`, userID)
+	if err != nil {
+		return true, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return true, nil, err
+		}
+		ids = append(ids, id)
+	}
+	return true, ids, rows.Err()
+}
+
+// SetUserEngagementScope replaces a user's engagement restriction.
+func (d *DB) SetUserEngagementScope(userID int64, restricted bool, ids []int64) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`UPDATE users SET engagement_restricted=$2, updated_at=now() WHERE id=$1`, userID, restricted)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return sql.ErrNoRows
+	}
+	if _, err := tx.Exec(`DELETE FROM user_engagements WHERE user_id=$1`, userID); err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if _, err := tx.Exec(`INSERT INTO user_engagements(user_id, engagement_id) VALUES($1,$2) ON CONFLICT DO NOTHING`, userID, id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

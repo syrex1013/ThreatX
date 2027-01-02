@@ -1,11 +1,12 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -42,9 +43,9 @@ func (s *Server) initTaskArchiveStore() {
 	}
 	s.archiveStore, s.archiveStoreErr = archivestore.FromEnv()
 	if s.archiveStoreErr != nil {
-		log.Printf("[task-archive] storage configuration: %v", s.archiveStoreErr)
+		slog.Info(fmt.Sprintf("[task-archive] storage configuration: %v", s.archiveStoreErr))
 	} else if s.archiveStore != nil {
-		log.Printf("[task-archive] new archives use S3 object storage with full SHA-256 readback verification")
+		slog.Info(fmt.Sprintf("[task-archive] new archives use S3 object storage with full SHA-256 readback verification"))
 	}
 }
 
@@ -53,23 +54,23 @@ func (s *Server) startTaskArchiveWorker() {
 		return
 	}
 	if err := s.m.pg.RecoverTaskArchiveJobs(); err != nil {
-		log.Printf("[task-archive] recover jobs: %v", err)
+		slog.Info(fmt.Sprintf("[task-archive] recover jobs: %v", err))
 	}
 	recoveryFailed := false
 	if err := recoverTaskArchiveStages(s.m.dir, s.m.pg); err != nil {
-		log.Printf("[task-archive] recover file staging: %v", err)
+		slog.Info(fmt.Sprintf("[task-archive] recover file staging: %v", err))
 		recoveryFailed = true
 	}
 	if err := recoverTaskArchiveRestoreStages(s.m.dir, s.m.pg); err != nil {
-		log.Printf("[task-archive] recover restore staging: %v", err)
+		slog.Info(fmt.Sprintf("[task-archive] recover restore staging: %v", err))
 		recoveryFailed = true
 	}
 	if err := recoverTaskArchiveDeletePackages(s.m.dir, s.m.pg); err != nil {
-		log.Printf("[task-archive] recover delete packages: %v", err)
+		slog.Info(fmt.Sprintf("[task-archive] recover delete packages: %v", err))
 		recoveryFailed = true
 	}
 	if recoveryFailed {
-		log.Printf("[task-archive] worker disabled because startup recovery is incomplete")
+		slog.Info(fmt.Sprintf("[task-archive] worker disabled because startup recovery is incomplete"))
 		return
 	}
 	s.archiveWG.Add(1)
@@ -79,7 +80,7 @@ func (s *Server) startTaskArchiveWorker() {
 		defer ticker.Stop()
 		for {
 			if err := s.runOneTaskArchiveJob(); err != nil {
-				log.Printf("[task-archive] worker: %v", err)
+				slog.Info(fmt.Sprintf("[task-archive] worker: %v", err))
 			}
 			select {
 			case <-s.ctx.Done():
@@ -109,7 +110,7 @@ func (s *Server) runOneTaskArchiveJob() error {
 	// Retry deferred remote cleanup before claiming more work. Failed cleanup
 	// keeps its durable journal and does not block unrelated local archives.
 	if err := s.recoverRemoteArchiveJournals(); err != nil {
-		log.Printf("[task-archive] deferred object cleanup: %v", err)
+		slog.Info(fmt.Sprintf("[task-archive] deferred object cleanup: %v", err))
 	}
 	job, err := s.m.pg.ClaimTaskArchiveJob(s.ctx)
 	if err != nil || job == nil {
@@ -135,7 +136,7 @@ func (s *Server) runOneTaskArchiveJob() error {
 func (s *Server) runClaimedTaskArchiveJob(job *pgdb.TaskArchive) (runErr error) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("[task-archive] archive job %d (%s) panicked: %v\n%s", job.ID, job.State, r, debug.Stack())
+			slog.Info(fmt.Sprintf("[task-archive] archive job %d (%s) panicked: %v\n%s", job.ID, job.State, r, debug.Stack()))
 			runErr = fmt.Errorf("archive worker panic: %v", r)
 		}
 	}()
@@ -283,13 +284,13 @@ func (s *Server) archiveTask(job *pgdb.TaskArchive) (runErr error) {
 	if trafficStage != nil {
 		if err := trafficStage.Commit(); err != nil {
 			warning := "archive completed, but cleaning the exclusive traffic hot store failed (the archive package can still restore it): " + err.Error()
-			log.Printf("[task-archive] task %s: %s", taskID, warning)
+			slog.Info(fmt.Sprintf("[task-archive] task %s: %s", taskID, warning))
 			_ = s.m.pg.AppendTaskArchiveWarning(job.ID, warning)
 		}
 	}
 	if err := fileStage.commit(); err != nil {
 		warning := "archive completed, but cleaning the staging directory failed: " + err.Error()
-		log.Printf("[task-archive] task %s: %s", taskID, warning)
+		slog.Info(fmt.Sprintf("[task-archive] task %s: %s", taskID, warning))
 		_ = s.m.pg.AppendTaskArchiveWarning(job.ID, warning)
 	}
 	s.engine.StopTask(taskID)
@@ -412,13 +413,13 @@ func (s *Server) restoreTaskArchivePayload(job *pgdb.TaskArchive, snapshot *pgdb
 		return err
 	}
 	for _, warning := range warnings {
-		log.Printf("[task-archive] restored task %d with warning: %s", job.TaskID, warning)
+		slog.Info(fmt.Sprintf("[task-archive] restored task %d with warning: %s", job.TaskID, warning))
 	}
 	if len(warnings) > 0 {
 		if _, err := s.m.pg.Exploration(snapshot.ExplorationID).AppendActivity(pgdb.Activity{
 			Worker: "system", Kind: "system", Summary: "task restore completed, but some associations were degraded", Detail: strings.Join(warnings, "\n"),
 		}); err != nil {
-			log.Printf("[task-archive] persist restore warnings for task %d: %v", job.TaskID, err)
+			slog.Info(fmt.Sprintf("[task-archive] persist restore warnings for task %d: %v", job.TaskID, err))
 		}
 	}
 	databaseRestored = true
@@ -483,7 +484,7 @@ func (s *Server) deleteTaskArchive(job *pgdb.TaskArchive) error {
 	}
 	if moved {
 		if err := os.Remove(staged); err != nil && !os.IsNotExist(err) {
-			log.Printf("[task-archive] archived task %d metadata deleted; stale package cleanup failed: %v", job.TaskID, err)
+			slog.Info(fmt.Sprintf("[task-archive] archived task %d metadata deleted; stale package cleanup failed: %v", job.TaskID, err))
 		}
 	}
 	return nil

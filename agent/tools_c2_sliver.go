@@ -7,10 +7,10 @@ import (
 	"strings"
 	"time"
 
+	actool "github.com/Autumn-27/norma/tool"
 	"github.com/bishopfox/sliver/protobuf/clientpb"
 	"github.com/bishopfox/sliver/protobuf/commonpb"
 	"github.com/bishopfox/sliver/protobuf/sliverpb"
-	actool "github.com/Autumn-27/norma/tool"
 	"google.golang.org/protobuf/proto"
 
 	"github.com/syrex1013/ThreatX/sliver"
@@ -215,7 +215,6 @@ func (t *ToolSet) sliverC2Tool() actool.CoreTool {
 			}
 		})
 }
-
 
 // beaconTaskOutputFromProto is used by tests: unmarshal a beacon task response
 // into the captured output string.

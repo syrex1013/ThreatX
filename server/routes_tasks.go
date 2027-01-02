@@ -5,6 +5,9 @@ import "net/http"
 // registerTaskRoutes registers the task route group on mux.
 func (s *Server) registerTaskRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks", s.listTasks)
+	mux.HandleFunc("GET /api/tasks/{id}/coverage/advisor", s.taskCoverageAdvisor)
+	mux.HandleFunc("POST /api/tasks/import", s.importTask)
+	mux.HandleFunc("GET /api/tasks/{id}/export", s.exportTask)
 	mux.HandleFunc("POST /api/tasks", s.createTask)
 	mux.HandleFunc("GET /api/skill-gaps", s.skillGaps)
 	mux.HandleFunc("GET /api/task-categories", s.pgListTaskCategories)

@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"math"
 	"net/http"
 	"os"
@@ -233,7 +234,7 @@ func (s *Server) pgDeleteConversation(w http.ResponseWriter, r *http.Request) {
 func (s *Server) removeConversationSpill(id int64) {
 	dir := agent.SessionSpillDir(s.m.dir, s.convBusyKey(id))
 	if err := os.RemoveAll(dir); err != nil {
-		log.Printf("[conv %d] remove the spill directory %s: %v", id, dir, err)
+		slog.Info(fmt.Sprintf("[conv %d] remove the spill directory %s: %v", id, dir, err))
 	}
 }
 
@@ -465,7 +466,7 @@ func (s *Server) pgSendConversationMessage(w http.ResponseWriter, r *http.Reques
 		ua.Detail = msg
 	}
 	if _, err := pg.AppendConvActivity(c.ID, ua); err != nil {
-		log.Printf("[conv %d] append user msg failed: %v", c.ID, err)
+		slog.Info(fmt.Sprintf("[conv %d] append user msg failed: %v", c.ID, err))
 	}
 	if c.Title == "" || c.Title == "New conversation" {
 		title := firstLine(msg, 40)
@@ -541,9 +542,9 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 		if err != nil {
 			// The sealing defer below needs r.ID, which we do not have here. Seal by
 			// conversation instead, otherwise the row stays 'pending' forever.
-			log.Printf("[conv %d] load retest: %v", c.ID, err)
+			slog.Info(fmt.Sprintf("[conv %d] load retest: %v", c.ID, err))
 			if err := s.m.pg.FailPendingRetestForConversation(c.ID, "failed to read retest status; please start it again"); err != nil {
-				log.Printf("[conv %d] seal retest: %v", c.ID, err)
+				slog.Info(fmt.Sprintf("[conv %d] seal retest: %v", c.ID, err))
 			}
 			return
 		}
@@ -572,9 +573,9 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 	if c.AgentKey == db.FindingVerifyAgentKey {
 		r, err := s.m.pg.FindingVerifyRunForConversation(context.Background(), c.ID)
 		if err != nil {
-			log.Printf("[conv %d] load verify run: %v", c.ID, err)
+			slog.Info(fmt.Sprintf("[conv %d] load verify run: %v", c.ID, err))
 			if err := s.m.pg.FailPendingFindingVerifyRunForConversation(c.ID, "failed to read verification status; please start it again"); err != nil {
-				log.Printf("[conv %d] seal verify run: %v", c.ID, err)
+				slog.Info(fmt.Sprintf("[conv %d] seal verify run: %v", c.ID, err))
 			}
 			return
 		}
@@ -617,7 +618,7 @@ func (s *Server) runConversationTurn(ctx context.Context, cancel context.CancelC
 	sessionID := s.convBusyKey(c.ID) // "conv-<id>" transcript session
 	emit := func(rec db.Activity) {
 		if _, err := pg.AppendConvActivity(c.ID, rec); err != nil {
-			log.Printf("[conv %d] append activity failed: %v", c.ID, err)
+			slog.Info(fmt.Sprintf("[conv %d] append activity failed: %v", c.ID, err))
 		}
 	}
 	// Approval scope of this turn's tool calls for the target gate (chat and retester).
@@ -905,18 +906,18 @@ func mergeAllRuns(items []triggeredRun) triggeredRun {
 func (s *Server) runTriggeredRun(item triggeredRun) {
 	defer func() {
 		if r := recover(); r != nil {
-			log.Printf("[trigger] run for %s panicked: %v", item.agentKey, r)
+			slog.Info(fmt.Sprintf("[trigger] run for %s panicked: %v", item.agentKey, r))
 		}
 	}()
 	pg := s.m.pg
 	c, err := pg.CreateConversationGated(item.agentKey, firstLine(item.title, 60), nil, item.targetGate)
 	if err != nil {
-		log.Printf("[trigger] create conversation for %s failed: %v", item.agentKey, err)
+		slog.Info(fmt.Sprintf("[trigger] create conversation for %s failed: %v", item.agentKey, err))
 		return
 	}
 	msg := finalTriggerMessage(item) // prepend the task-context header for single (non-merged) fires
 	if _, err := pg.AppendConvActivity(c.ID, db.Activity{Worker: item.agentKey, Kind: "user", Summary: firstLine(msg, 200), Detail: msg}); err != nil {
-		log.Printf("[trigger] append msg failed: %v", err)
+		slog.Info(fmt.Sprintf("[trigger] append msg failed: %v", err))
 	}
 	busyKey := s.convBusyKey(c.ID)
 	s.chatMu.Lock()

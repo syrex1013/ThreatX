@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -48,23 +49,23 @@ func (s *Server) fetchProgramIntoEngagement(ctx context.Context, id int64) {
 	now := time.Now().UTC().Format(time.RFC3339)
 	if disableProgramFetch() {
 		if err := es.SetEngagementProgramFetch(id, "", nil, now, "program fetch disabled by THREATX_DISABLE_PROGRAM_FETCH"); err != nil {
-			log.Printf("[program-fetch] engagement %d disabled-record: %v", id, err)
+			slog.Info(fmt.Sprintf("[program-fetch] engagement %d disabled-record: %v", id, err))
 		}
 		return
 	}
 	body, err := fetchProgramPage(ctx, eng.ProgramURL)
 	if err != nil {
 		msg := truncateRunes(notify.RedactTransportError(err), 300)
-		log.Printf("[program-fetch] engagement %d fetch failed: %v", id, err)
+		slog.Info(fmt.Sprintf("[program-fetch] engagement %d fetch failed: %v", id, err))
 		if serr := es.SetEngagementProgramFetch(id, "", nil, now, msg); serr != nil {
-			log.Printf("[program-fetch] engagement %d record error: %v", id, serr)
+			slog.Info(fmt.Sprintf("[program-fetch] engagement %d record error: %v", id, serr))
 		}
 		return
 	}
 	text := extractProgramText(body)
 	hosts := extractProgramHosts(body, text, eng.ProgramPlatform)
 	if err := es.SetEngagementProgramFetch(id, text, hosts, now, ""); err != nil {
-		log.Printf("[program-fetch] engagement %d store: %v", id, err)
+		slog.Info(fmt.Sprintf("[program-fetch] engagement %d store: %v", id, err))
 	}
 }
 
@@ -169,7 +170,7 @@ func (s *Server) seedBugBountyCredentialsForTask(ctx context.Context, taskID int
 		if _, err := s.m.PG().UpsertTaskCredential(taskID, db.TaskCredentialInput{
 			Domain: domain, Username: username, Password: pw, Source: "user", Note: "bugbounty engagement auto-seed",
 		}); err != nil {
-			log.Printf("[program-fetch] seed credential task=%d domain=%s: %v", taskID, domain, err)
+			slog.Info(fmt.Sprintf("[program-fetch] seed credential task=%d domain=%s: %v", taskID, domain, err))
 		}
 	}
 	if u := strings.TrimSpace(eng.HackerOneUsername); u != "" {
@@ -190,7 +191,7 @@ func (s *Server) seedBugBountyCredentialsForEngagement(ctx context.Context, eng 
 	}
 	ids, err := es.EngagementTaskIDs(eng.ID)
 	if err != nil {
-		log.Printf("[program-fetch] engagement %d task ids: %v", eng.ID, err)
+		slog.Info(fmt.Sprintf("[program-fetch] engagement %d task ids: %v", eng.ID, err))
 		return
 	}
 	for _, taskID := range ids {

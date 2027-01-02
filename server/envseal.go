@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"bytes"
 	"errors"
 	"fmt"
@@ -57,16 +59,16 @@ func SealProcessEnv() {
 	}
 	payload := encodeSealedEnv(kvs)
 	if len(payload) > sealMaxPayload {
-		log.Printf("[env] server environment not sealed: the secrets are too large for the handoff; they remain readable from /proc/<pid>/environ")
+		slog.Info(fmt.Sprintf("[env] server environment not sealed: the secrets are too large for the handoff; they remain readable from /proc/<pid>/environ"))
 		return
 	}
 	// reexecSealed returns only when the exec did not happen.
 	err := reexecSealed(withoutSecretEnv(os.Environ()), payload)
 	if errors.Is(err, errSealUnsupported) {
-		log.Printf("[env] server environment not sealed on this platform: secrets remain in the process environment")
+		slog.Info(fmt.Sprintf("[env] server environment not sealed on this platform: secrets remain in the process environment"))
 		return
 	}
-	log.Printf("[env] server environment not sealed (%v): secrets remain readable from /proc/<pid>/environ", err)
+	slog.Info(fmt.Sprintf("[env] server environment not sealed (%v): secrets remain readable from /proc/<pid>/environ", err))
 }
 
 // restoreSealedEnv reads the handoff from the descriptor named by raw and sets the

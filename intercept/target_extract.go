@@ -64,7 +64,7 @@ var noTargetTools = toolSet(
 	"wechat_pipeline", "vulndb_lookup", "protocol_probe", "surface_toolchain",
 	"sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "challenge_solve", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema", "jepa_hint", "set_task_mode", "batch_probe", "second_order",
 	// local ExploitDB catalog/workspace operations: server-configured remote only
-	"exploitdb_search", "exploitdb_inspect", "exploitdb_download", "exploitdb_sync", "exploitdb_use", "exploitdb_modify",
+	"coverage_advisor", "exploitdb_search", "exploitdb_inspect", "exploitdb_download", "exploitdb_sync", "exploitdb_use", "exploitdb_modify", "exploitdb_poc_prepare",
 )
 
 func toolSet(names ...string) map[string]bool {

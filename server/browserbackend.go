@@ -1,8 +1,10 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"encoding/json"
-	"log"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -101,7 +103,7 @@ func camoufoxMCPOptions() map[string]any {
 				opts[k] = v
 			}
 		} else {
-			log.Printf("[browser] THREATX_CAMOUFOX_OPTIONS is not a JSON object, ignoring: %v", err)
+			slog.Info(fmt.Sprintf("[browser] THREATX_CAMOUFOX_OPTIONS is not a JSON object, ignoring: %v", err))
 		}
 	}
 	return opts
@@ -130,7 +132,7 @@ func ensureCamoufoxMCPConfig(dataDir string) string {
 		}
 	}
 	if err != nil {
-		log.Printf("[browser] could not write camoufox MCP config %s: %v (running with server defaults)", path, err)
+		slog.Info(fmt.Sprintf("[browser] could not write camoufox MCP config %s: %v (running with server defaults)", path, err))
 		return ""
 	}
 	camoufoxConfigOnce.Store(path, struct{}{})

@@ -1,11 +1,12 @@
 package agent
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 
 	"github.com/Autumn-27/norma/agentcore"
@@ -241,7 +242,7 @@ func DecomposeGoalsWithProvider(ctx context.Context, prov llm.Provider, dataDir,
 
 	// No valid structured set_goals call succeeded on the first pass: allow
 	// exactly one strict retry before failing explicitly.
-	log.Printf("[goals] task %d: goal decomposer produced no structured set_goals tool call; retrying once with stricter instruction", taskID)
+	slog.Info(fmt.Sprintf("[goals] task %d: goal decomposer produced no structured set_goals tool call; retrying once with stricter instruction", taskID))
 	finalText, _, runErr = captureRunSession(ctx, session, goalsStrictRetryPrompt, captureEmit)
 	if ctx.Err() != nil {
 		return nil, ctx.Err()

@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -63,7 +64,7 @@ func (s *Server) bridgeTaskFor(ctx context.Context, req chatbridge.Request, arg 
 	if id == "" {
 		selected, err := s.m.PG().ChatBridgeTask(ctx, req.Kind, req.ChatID)
 		if err != nil {
-			log.Printf("%s read the selected task of chat %s: %v", chatBridgeLogTag(req.Kind), req.ChatID, err)
+			slog.Info(fmt.Sprintf("%s read the selected task of chat %s: %v", chatBridgeLogTag(req.Kind), req.ChatID, err))
 			return nil, "Could not read the selected task. Try again."
 		}
 		if selected == "" {
@@ -90,7 +91,7 @@ func (s *Server) bridgeTasks(ctx context.Context, req chatbridge.Request) string
 	}
 	metrics, err := s.m.PG().TaskListMetricsAll()
 	if err != nil {
-		log.Printf("%s task list metrics: %v", chatBridgeLogTag(req.Kind), err)
+		slog.Info(fmt.Sprintf("%s task list metrics: %v", chatBridgeLogTag(req.Kind), err))
 	}
 	selected, _ := s.m.PG().ChatBridgeTask(ctx, req.Kind, req.ChatID)
 	share := s.bridgeShareText(ctx, req.Kind)
@@ -127,10 +128,10 @@ func (s *Server) bridgeTask(ctx context.Context, req chatbridge.Request) string 
 	}
 	id, _ := strconv.ParseInt(t.ID, 10, 64)
 	if err := s.m.PG().SetChatBridgeTask(ctx, req.Kind, req.ChatID, req.ChatType, id); err != nil {
-		log.Printf("%s select task %s in chat %s: %v", chatBridgeLogTag(req.Kind), t.ID, req.ChatID, err)
+		slog.Info(fmt.Sprintf("%s select task %s in chat %s: %v", chatBridgeLogTag(req.Kind), t.ID, req.ChatID, err))
 		return "Could not select task #" + t.ID + ". Try again."
 	}
-	log.Printf("%s chat %s selected task %s (user %s)", chatBridgeLogTag(req.Kind), req.ChatID, t.ID, req.UserID)
+	slog.Info(fmt.Sprintf("%s chat %s selected task %s (user %s)", chatBridgeLogTag(req.Kind), req.ChatID, t.ID, req.UserID))
 	return s.bridgeTaskSummary(ctx, req, t, "Selected task") + "\n\nMessages without a slash now go to this task's main agent."
 }
 
@@ -172,7 +173,7 @@ func (s *Server) bridgeControl(ctx context.Context, req chatbridge.Request, acti
 		// shows too ("task is already paused").
 		return fmt.Sprintf("Could not %s task #%s: %v.", action, t.ID, err)
 	}
-	log.Printf("%s user %s in chat %s: %s task %s", chatBridgeLogTag(req.Kind), req.UserID, req.ChatID, action, t.ID)
+	slog.Info(fmt.Sprintf("%s user %s in chat %s: %s task %s", chatBridgeLogTag(req.Kind), req.UserID, req.ChatID, action, t.ID))
 	switch {
 	case action == "pause":
 		return "Task #" + t.ID + " paused. Its main agent still answers messages."
@@ -191,7 +192,7 @@ func (s *Server) bridgeFindings(ctx context.Context, req chatbridge.Request) str
 	list, err := s.m.PG().ListFindingsFiltered(db.FindingFilter{TaskID: t.ID, Sort: "severity"}, chatBridgeListLimit)
 	secrets := s.bridgeTaskSecrets(t.ID)
 	if err != nil {
-		log.Printf("%s findings of task %s: %v", chatBridgeLogTag(req.Kind), t.ID, err)
+		slog.Info(fmt.Sprintf("%s findings of task %s: %v", chatBridgeLogTag(req.Kind), t.ID, err))
 		return "Could not read the findings. Try again."
 	}
 	var b strings.Builder
@@ -241,7 +242,7 @@ func (s *Server) bridgeText(ctx context.Context, req chatbridge.Request) string 
 	case err != nil:
 		return "Task #" + t.ID + " cannot take messages now: " + err.Error() + "."
 	}
-	log.Printf("%s user %s in chat %s sent a message to the main agent of task %s", chatBridgeLogTag(req.Kind), req.UserID, req.ChatID, t.ID)
+	slog.Info(fmt.Sprintf("%s user %s in chat %s sent a message to the main agent of task %s", chatBridgeLogTag(req.Kind), req.UserID, req.ChatID, t.ID))
 	if mode == "rule" {
 		// The rule handler answers with counts it wrote itself; it is still
 		// filtered like any reply, with the task's credentials masked.
@@ -271,7 +272,7 @@ func (s *Server) bridgeRelayAnswer(req chatbridge.Request, taskID, answer string
 	ctx, cancel := context.WithTimeout(s.ctx, 30*time.Second)
 	defer cancel()
 	if err := s.chatBridges.Deliver(ctx, req, b.String()); err != nil && s.ctx.Err() == nil {
-		log.Printf("%s answer of task %s to chat %s not delivered: %v", chatBridgeLogTag(req.Kind), taskID, req.ChatID, err)
+		slog.Info(fmt.Sprintf("%s answer of task %s to chat %s not delivered: %v", chatBridgeLogTag(req.Kind), taskID, req.ChatID, err))
 	}
 }
 
@@ -300,7 +301,7 @@ func (s *Server) bridgeTaskSecrets(taskID string) []string {
 	}
 	creds, err := s.m.PG().TaskCredentials(id)
 	if err != nil {
-		log.Printf("[chatbridge] read credentials of task %s to mask them: %v", taskID, err)
+		slog.Info(fmt.Sprintf("[chatbridge] read credentials of task %s to mask them: %v", taskID, err))
 		return nil
 	}
 	out := make([]string, 0, len(creds))

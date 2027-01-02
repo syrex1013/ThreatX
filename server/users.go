@@ -1,13 +1,15 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log"
 	"net/http"
 	"strconv"
 	"strings"
@@ -31,7 +33,7 @@ func (s *Server) auditEvent(actor, role, action, target string, detail any) {
 		raw = []byte(`{}`)
 	}
 	if err := s.m.pg.RecordAudit(db.AuditEvent{Actor: actor, Role: role, Action: action, Target: target, Detail: raw}); err != nil {
-		log.Printf("[audit] record %s failed: %v", action, err)
+		slog.Info(fmt.Sprintf("[audit] record %s failed: %v", action, err))
 	}
 }
 
@@ -49,6 +51,8 @@ func (s *Server) registerUserRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/tokens", s.createToken)
 	mux.HandleFunc("DELETE /api/tokens/{id}", s.revokeToken)
 	mux.HandleFunc("GET /api/audit/events", s.listAuditEvents)
+	mux.HandleFunc("GET /api/users/{id}/engagements", s.getUserEngagements)
+	mux.HandleFunc("PUT /api/users/{id}/engagements", s.setUserEngagements)
 }
 
 func (s *Server) listUsers(w http.ResponseWriter, r *http.Request) {
@@ -141,9 +145,11 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req struct {
-		Role     *string `json:"role"`
-		Disabled *bool   `json:"disabled"`
-		Password *string `json:"password"`
+		Role                 *string `json:"role"`
+		Disabled             *bool   `json:"disabled"`
+		Password             *string `json:"password"`
+		EngagementRestricted *bool   `json:"engagement_restricted"`
+		EngagementIDs        []int64 `json:"engagement_ids"`
 	}
 	if err := decode(w, r, &req); err != nil {
 		writeErr(w, 400, "Invalid request format")
@@ -198,10 +204,87 @@ func (s *Server) updateUser(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
+	if req.EngagementRestricted != nil || req.EngagementIDs != nil {
+		restricted := target.Username != authUsername
+		if req.EngagementRestricted != nil {
+			restricted = *req.EngagementRestricted
+		}
+		ids := req.EngagementIDs
+		if req.EngagementIDs == nil {
+			_, existing, _ := pg.UserEngagementScope(id)
+			ids = existing
+		}
+		if err := pg.SetUserEngagementScope(id, restricted, ids); err != nil {
+			writeErr(w, 500, err.Error())
+			return
+		}
+	}
 	s.auditRequest(r, "user.update", target.Username, map[string]any{
 		"user_id": id, "role": req.Role != nil, "disabled": req.Disabled != nil, "password": req.Password != nil,
 	})
 	writeJSON(w, 200, map[string]any{"user": updated})
+}
+
+func (s *Server) getUserEngagements(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad user id")
+		return
+	}
+	u, err := pg.UserByID(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if u == nil {
+		writeErr(w, 404, "user not found")
+		return
+	}
+	restricted, ids, err := pg.UserEngagementScope(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	writeJSON(w, 200, map[string]any{"restricted": restricted, "engagement_ids": ids})
+}
+
+func (s *Server) setUserEngagements(w http.ResponseWriter, r *http.Request) {
+	pg := s.pg(w)
+	if pg == nil {
+		return
+	}
+	id, ok := pathInt(r, "id")
+	if !ok || id <= 0 {
+		writeErr(w, 400, "bad user id")
+		return
+	}
+	u, err := pg.UserByID(id)
+	if err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	if u == nil {
+		writeErr(w, 404, "user not found")
+		return
+	}
+	var req struct {
+		Restricted    bool    `json:"restricted"`
+		EngagementIDs []int64 `json:"engagement_ids"`
+	}
+	if err := decode(w, r, &req); err != nil {
+		writeErr(w, 400, "Invalid request format")
+		return
+	}
+	if err := pg.SetUserEngagementScope(id, req.Restricted, req.EngagementIDs); err != nil {
+		writeErr(w, 500, err.Error())
+		return
+	}
+	s.auditRequest(r, "user.engagements", u.Username, map[string]any{"restricted": req.Restricted, "engagement_ids": req.EngagementIDs})
+	writeJSON(w, 200, map[string]any{"restricted": req.Restricted, "engagement_ids": req.EngagementIDs})
 }
 
 func (s *Server) deleteUser(w http.ResponseWriter, r *http.Request) {

@@ -1,12 +1,13 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -262,7 +263,7 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 				if os.Getenv("THREATX_CHALLENGE_DEBUG") != "" {
 					switch env.Method {
 					case "Runtime.exceptionThrown", "Log.entryAdded", "Network.loadingFailed", "Runtime.consoleAPICalled":
-						log.Printf("[challenge] event %s: %.500s", env.Method, string(env.Params))
+						slog.Info(fmt.Sprintf("[challenge] event %s: %.500s", env.Method, string(env.Params)))
 					case "Network.responseReceived":
 						var pr struct {
 							Type     string `json:"type"`
@@ -272,7 +273,7 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 							} `json:"response"`
 						}
 						if json.Unmarshal(env.Params, &pr) == nil {
-							log.Printf("[challenge] resp %d %s (%s)", pr.Response.Status, pr.Response.URL, pr.Type)
+							slog.Info(fmt.Sprintf("[challenge] resp %d %s (%s)", pr.Response.Status, pr.Response.URL, pr.Type))
 						}
 					case "Network.requestWillBeSent":
 						var rr struct {
@@ -283,7 +284,7 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 							} `json:"request"`
 						}
 						if json.Unmarshal(env.Params, &rr) == nil && rr.Type == "Document" {
-							log.Printf("[challenge] req %s headers=%v", rr.Request.URL, rr.Request.Headers)
+							slog.Info(fmt.Sprintf("[challenge] req %s headers=%v", rr.Request.URL, rr.Request.Headers))
 						}
 					}
 				}
@@ -362,7 +363,7 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 				// The challenge issued cf_clearance but the interstitial is still
 				// shown (verification loop): reload the original URL with the cookie.
 				if _, err := conn.Call(ctx, sid, "Page.navigate", map[string]any{"url": rawURL}); err == nil {
-					log.Printf("[challenge] reloading %s with fresh cf_clearance", rawURL)
+					slog.Info(fmt.Sprintf("[challenge] reloading %s with fresh cf_clearance", rawURL))
 				}
 				reloadedAfterClearance = true
 				nextClick = time.Time{}
@@ -370,7 +371,7 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 			}
 			if cfNow == "" && time.Now().After(nextClick) {
 				if clicked := clickChallengeWidget(ctx, conn, sid); clicked {
-					log.Printf("[challenge] clicked page verification widget")
+					slog.Info(fmt.Sprintf("[challenge] clicked page verification widget"))
 				}
 				nextClick = time.Now().Add(4 * time.Second)
 			}
@@ -420,15 +421,15 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 	}
 	if !solved {
 		if os.Getenv("THREATX_CHALLENGE_DEBUG") != "" {
-			log.Printf("[challenge] debug page: %s", evalChallengeDebug(ctx, conn, sid))
+			slog.Info(fmt.Sprintf("[challenge] debug page: %s", evalChallengeDebug(ctx, conn, sid)))
 			for _, c := range res.Cookies {
 				v := c.Value
 				if len(v) > 12 {
 					v = v[:6] + "..." + v[len(v)-4:]
 				}
-				log.Printf("[challenge] cookie %s=%s domain=%s path=%s secure=%v httpOnly=%v expires=%.0f", c.Name, v, c.Domain, c.Path, c.Secure, c.HTTPOnly, c.Expires)
+				slog.Info(fmt.Sprintf("[challenge] cookie %s=%s domain=%s path=%s secure=%v httpOnly=%v expires=%.0f", c.Name, v, c.Domain, c.Path, c.Secure, c.HTTPOnly, c.Expires))
 			}
-			log.Printf("[challenge] last doc: %+v", readDoc())
+			slog.Info(fmt.Sprintf("[challenge] last doc: %+v", readDoc()))
 			if shot, err := conn.Call(ctx, sid, "Page.captureScreenshot", map[string]any{"format": "png"}); err == nil {
 				var r struct {
 					Data string `json:"data"`
@@ -436,7 +437,7 @@ func solveChallengeWithBrowser(ctx context.Context, priv ExecPrivilege, req agen
 				if json.Unmarshal(shot, &r) == nil && r.Data != "" {
 					if raw, derr := base64.StdEncoding.DecodeString(r.Data); derr == nil {
 						_ = os.WriteFile("/tmp/threatx-challenge-debug.png", raw, 0o600)
-						log.Printf("[challenge] debug screenshot: /tmp/threatx-challenge-debug.png")
+						slog.Info(fmt.Sprintf("[challenge] debug screenshot: /tmp/threatx-challenge-debug.png"))
 					}
 				}
 			}

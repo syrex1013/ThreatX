@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -64,7 +65,7 @@ func (e *Engine) bootstrapTask(ctx context.Context, t *Task) {
 	}
 	res := probe.Bootstrap(ctx, client, rawURL, probe.BootstrapOptions{})
 	if res.Error != "" && res.Status == 0 {
-		log.Printf("[bootstrap] task %s (%s): %s", t.ID, rawURL, res.Error)
+		slog.Info(fmt.Sprintf("[bootstrap] task %s (%s): %s", t.ID, rawURL, res.Error))
 		return
 	}
 	fp := traffic.AnalyzeResponse(res.Status, res.Headers, res.BodySample)

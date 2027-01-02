@@ -1,11 +1,12 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -373,7 +374,7 @@ func (s *Server) fingerprintTaskAsync(t *Task, seedText string) {
 	}
 	go func() {
 		if _, _, err := s.FingerprintTarget(s.ctx, t, urlStr); err != nil {
-			log.Printf("[fingerprint] task %s (%q): %v", t.ID, urlStr, err)
+			slog.Info(fmt.Sprintf("[fingerprint] task %s (%q): %v", t.ID, urlStr, err))
 		}
 	}()
 }

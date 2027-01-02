@@ -1,8 +1,10 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"context"
-	"log"
 
 	"github.com/syrex1013/ThreatX/agent"
 	"github.com/syrex1013/ThreatX/llmrec"
@@ -39,14 +41,14 @@ func (e *Engine) seedBudget(taskID string, ledger *agent.BudgetLedger) {
 	}
 	tokens, turns, err := e.m.pg.TaskLLMSpend(taskID)
 	if err != nil {
-		log.Printf("[budget] task %s: cannot restore spend from llm_usage: %v", taskID, err)
+		slog.Info(fmt.Sprintf("[budget] task %s: cannot restore spend from llm_usage: %v", taskID, err))
 		return
 	}
 	if tokens == 0 && turns == 0 {
 		return
 	}
 	ledger.RestoreSpend(agent.Spend{Tokens: tokens, Turns: turns})
-	log.Printf("[budget] task %s restored %d tokens / %d turns from llm_usage", taskID, tokens, turns)
+	slog.Info(fmt.Sprintf("[budget] task %s restored %d tokens / %d turns from llm_usage", taskID, tokens, turns))
 }
 
 // budgetStop is the enforcement point of a planner round: it logs the remaining
@@ -59,13 +61,13 @@ func (e *Engine) budgetStop(ctx context.Context, t *Task) bool {
 		return false
 	}
 	st := l.State()
-	log.Printf("[budget] task %s planner round: %s", t.ID, st.Line())
+	slog.Info(fmt.Sprintf("[budget] task %s planner round: %s", t.ID, st.Line()))
 	if st.Plan {
 		return false
 	}
 	if l.BeginWrapup() {
-		log.Printf("[budget] task %s cannot afford another planner+worker cycle (planner estimate %d tokens / %d turns, worker estimate %d tokens / %d turns), forced wrap-up",
-			t.ID, st.PlannerEstimate.Tokens, st.PlannerEstimate.Turns, st.Estimate.Tokens, st.Estimate.Turns)
+		slog.Info(fmt.Sprintf("[budget] task %s cannot afford another planner+worker cycle (planner estimate %d tokens / %d turns, worker estimate %d tokens / %d turns), forced wrap-up",
+			t.ID, st.PlannerEstimate.Tokens, st.PlannerEstimate.Turns, st.Estimate.Tokens, st.Estimate.Turns))
 		e.settleTask(ctx, t, true)
 	}
 	return true

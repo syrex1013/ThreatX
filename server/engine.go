@@ -1,11 +1,12 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -254,7 +255,7 @@ func (e *Engine) teardownSandboxTask(taskID string) {
 	dctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	if _, err := e.sandboxClient.Delete(dctx, taskID); err != nil && !errors.Is(err, sandbox.ErrNotFound) {
-		log.Printf("[sandbox] delete task %s containers: %v", taskID, err)
+		slog.Info(fmt.Sprintf("[sandbox] delete task %s containers: %v", taskID, err))
 	}
 }
 
@@ -282,7 +283,7 @@ func (e *Engine) prewarmSandbox(ctx context.Context, t *Task) {
 	if _, err := e.sandboxClient.Exec(pctx, t.ID, sandbox.ExecRequest{
 		Argv: []string{"true"}, TimeoutMS: 10000, ScopeDomains: domains, ScopeCIDRs: cidrs,
 	}); err != nil {
-		log.Printf("[sandbox] prewarm task %s failed (first Exec will retry): %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[sandbox] prewarm task %s failed (first Exec will retry): %v", t.ID, err))
 	}
 }
 
@@ -545,7 +546,7 @@ func (e *Engine) ResumePlanning(t *Task) {
 		t.planResets.Add(1)
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 		if err := t.Store.ResetPlanningProgress(ctx); err != nil {
-			log.Printf("[planner] task %s could not clear recovery state on resume: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[planner] task %s could not clear recovery state on resume: %v", t.ID, err))
 		}
 		cancel()
 	}
@@ -854,11 +855,11 @@ func (e *Engine) emitActivity(t *Task, r db.Activity) db.Activity {
 					storeID, t.ExpID, exists, refs, maxID)
 			}
 		}
-		log.Printf("[activity] task %s dropping activity record (%d dropped for this task so far) worker=%s kind=%s tool=%s tuid=%s reason=%s summary=%q: %v%s",
-			t.ID, n, r.Worker, r.Kind, r.Tool, r.ToolUseID, dropReason(err), preview(r.Summary, 80), err, diag)
+		slog.Info(fmt.Sprintf("[activity] task %s dropping activity record (%d dropped for this task so far) worker=%s kind=%s tool=%s tuid=%s reason=%s summary=%q: %v%s",
+			t.ID, n, r.Worker, r.Kind, r.Tool, r.ToolUseID, dropReason(err), preview(r.Summary, 80), err, diag))
 		if t.Store != nil {
 			if qerr := t.Store.EnqueueActivity(r, err.Error()); qerr != nil {
-				log.Printf("[activity] task %s outbox: %v", t.ID, qerr)
+				slog.Info(fmt.Sprintf("[activity] task %s outbox: %v", t.ID, qerr))
 			}
 		}
 		// The row has no database id. Publish an error copy so a live session
@@ -896,13 +897,13 @@ func (e *Engine) appendActivity(t *Task, r db.Activity) (int64, error) {
 	for attempt := 1; attempt <= 3; attempt++ {
 		if id, err = t.Store.AppendActivity(r); err == nil {
 			if attempt > 1 {
-				log.Printf("[activity] task %s write retry %d succeeded (worker=%s kind=%s tool=%s)",
-					t.ID, attempt, r.Worker, r.Kind, r.Tool)
+				slog.Info(fmt.Sprintf("[activity] task %s write retry %d succeeded (worker=%s kind=%s tool=%s)",
+					t.ID, attempt, r.Worker, r.Kind, r.Tool))
 			}
 			return id, nil
 		}
-		log.Printf("[activity] task %s write failed (attempt %d/3, worker=%s kind=%s tool=%s expID=%d): %v",
-			t.ID, attempt, r.Worker, r.Kind, r.Tool, t.Store.ID(), err)
+		slog.Info(fmt.Sprintf("[activity] task %s write failed (attempt %d/3, worker=%s kind=%s tool=%s expID=%d): %v",
+			t.ID, attempt, r.Worker, r.Kind, r.Tool, t.Store.ID(), err))
 		time.Sleep(time.Duration(attempt) * 25 * time.Millisecond)
 	}
 	return 0, err
@@ -960,7 +961,7 @@ func (e *Engine) ReadyFor(t *Task) bool {
 func (e *Engine) Run(ctx context.Context, t *Task) {
 	if e.sandboxMode == sandbox.ModeRequired {
 		if e.sandboxClient == nil {
-			log.Printf("[sandbox] refusing to start task %s: runner client unavailable (THREATX_SANDBOX=required)", t.ID)
+			slog.Info(fmt.Sprintf("[sandbox] refusing to start task %s: runner client unavailable (THREATX_SANDBOX=required)", t.ID))
 			e.paused.Store(t.ID, true)
 			return
 		}
@@ -968,7 +969,7 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 		h, err := e.sandboxClient.Health(hctx)
 		cancel()
 		if err != nil || !h.OK || !h.Docker {
-			log.Printf("[sandbox] refusing to start task %s: runner unavailable (err=%v ok=%v docker=%v)", t.ID, err, h.OK, h.Docker)
+			slog.Info(fmt.Sprintf("[sandbox] refusing to start task %s: runner unavailable (err=%v ok=%v docker=%v)", t.ID, err, h.OK, h.Docker))
 			e.paused.Store(t.ID, true)
 			if t.Store != nil {
 				_, _ = t.Store.AppendActivity(db.Activity{
@@ -1194,7 +1195,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 				// Frontier drained and no running intents → settle. Use the Guarded variant for
 				// the CAS, to avoid stepping on concurrent pause/delete/timeout-settlement state transitions.
 				if won, err := e.m.SetTaskStatusGuarded(t.ID, "done", ""); err != nil {
-					log.Printf("[goalless] task %s failed to settle into done: %v", t.ID, err)
+					slog.Info(fmt.Sprintf("[goalless] task %s failed to settle into done: %v", t.ID, err))
 				} else if won {
 					e.emitActivity(t, db.Activity{Worker: "system", Kind: "text",
 						Summary: "All goals have been met, the direct-injected intents have finished executing, and the task is over"})
@@ -1209,7 +1210,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		}
 		allowed, progressErr := t.Store.PlanningAllowed(ctx, time.Now())
 		if progressErr != nil {
-			log.Printf("[planner] task %s cannot validate recovery state: %v", t.ID, progressErr)
+			slog.Info(fmt.Sprintf("[planner] task %s cannot validate recovery state: %v", t.ID, progressErr))
 			return
 		}
 		if !allowed {
@@ -1221,7 +1222,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// need a fresh plan. Drain the triggers so they do not accumulate.
 		if src == "edge" && t.PlanQuietMode && e.quietSkipEdge(t) {
 			t.drainTriggers()
-			log.Printf("[planner] task %s quiet: work in flight, goals unchanged, edge round skipped", t.ID)
+			slog.Info(fmt.Sprintf("[planner] task %s quiet: work in flight, goals unchanged, edge round skipped", t.ID))
 			return
 		}
 		if !e.beginTaskOperation(t.ID) {
@@ -1235,7 +1236,7 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		if ectx.Err() != nil || e.IsDeleting(t.ID) {
 			return
 		}
-		log.Printf("[planner] task %s planning… (trigger: %s)", t.ID, src)
+		slog.Info(fmt.Sprintf("[planner] task %s planning… (trigger: %s)", t.ID, src))
 		// round marker: each Plan() is one planner round; emit a boundary so the
 		// UI can separate rounds in the transcript (kind='round').
 		e.emitActivity(t, db.Activity{Worker: "planner", Kind: "round",
@@ -1261,9 +1262,9 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// ran on: reset the planner session and plan once more so the task keeps
 		// planning instead of erroring on every wake-up.
 		if err != nil && errors.Is(err, agent.ErrNoaBudget) && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.IsDeleting(t.ID) {
-			log.Printf("[planner] task %s hit the noa context budget, resetting the planner session and retrying: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[planner] task %s hit the noa context budget, resetting the planner session and retrying: %v", t.ID, err))
 			if rerr := planner.CheckpointAndResetSession(pctx, e.m.pg, t.Store.ID()); rerr != nil {
-				log.Printf("[planner] task %s failed to reset the planner session: %v", t.ID, rerr)
+				slog.Info(fmt.Sprintf("[planner] task %s failed to reset the planner session: %v", t.ID, rerr))
 			} else {
 				e.BeginLLMCall(t.ID)
 				met, reason, err = planner.Plan(pctx, taskIDInt, e.m.assets, t.Store, t.Goal, triggers, t.TargetGuard.Hooks(), emit)
@@ -1276,26 +1277,26 @@ func (e *Engine) plannerLoop(ctx context.Context, t *Task) {
 		// reset wins: clear it again and plan once more.
 		if t.planResets.Load() != resets {
 			if err := t.Store.ResetPlanningProgress(ctx); err != nil {
-				log.Printf("[planner] task %s could not clear recovery state after a resume: %v", t.ID, err)
+				slog.Info(fmt.Sprintf("[planner] task %s could not clear recovery state after a resume: %v", t.ID, err))
 			}
 			t.Notify()
 		}
 		switch {
 		case err != nil && ectx.Err() == nil:
-			log.Printf("[planner] task %s planning error: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[planner] task %s planning error: %v", t.ID, err))
 			e.settleIfPlanningStopped(ctx, t)
 		case met:
-			log.Printf("[planner] task %s judged all goals met: %q", t.ID, reason)
+			slog.Info(fmt.Sprintf("[planner] task %s judged all goals met: %q", t.ID, reason))
 			// All goals met → persist the task state as done (the frontend DTO shows this terminal state first).
 			if err := e.m.SetTaskStatus(t.ID, "done"); err != nil {
-				log.Printf("[planner] task %s failed to persist completion: %v", t.ID, err)
+				slog.Info(fmt.Sprintf("[planner] task %s failed to persist completion: %v", t.ID, err))
 			}
 			// Task judged complete → cancel the running workers at once: whatever their
 			// in-flight intents produce no longer matters. The next worker-loop pass claims
 			// nothing new at the terminal gate; the cancelled ones take the "task completed" branch below and end up stopped (not blocked).
 			e.cancelExec(t.ID, agent.AbortGoalMet)
 		default:
-			log.Printf("[planner] task %s planning finished", t.ID)
+			slog.Info(fmt.Sprintf("[planner] task %s planning finished", t.ID))
 			e.settleIfPlanningStopped(ctx, t)
 		}
 		// Record the post-round open-goal fingerprint for quiet-mode (#79):
@@ -1350,7 +1351,7 @@ func (e *Engine) settleIfPlanningStopped(ctx context.Context, t *Task) {
 	}
 	// needs_attention waits for an operator resume. Marking the task failed
 	// makes that resume impossible, because failed is terminal.
-	log.Printf("[engine] task %s planning needs_attention with no runnable intents (%s)", t.ID, state.Reason)
+	slog.Info(fmt.Sprintf("[engine] task %s planning needs_attention with no runnable intents (%s)", t.ID, state.Reason))
 }
 
 // staleHeartbeat reports whether a heartbeat tick fired before the last real
@@ -1381,9 +1382,9 @@ func (e *Engine) claimSweepLoop(ctx context.Context, t *Task) {
 		n, err := t.Store.ResetRunningIntents()
 		e.decInflight(t.ID)
 		if err != nil {
-			log.Printf("[engine] task %s expired-claim sweep failed: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[engine] task %s expired-claim sweep failed: %v", t.ID, err))
 		} else if n > 0 {
-			log.Printf("[engine] task %s returned %d expired intent claims to open", t.ID, n)
+			slog.Info(fmt.Sprintf("[engine] task %s returned %d expired intent claims to open", t.ID, n))
 		}
 	}
 }
@@ -1408,12 +1409,12 @@ func startClaimHeartbeat(store *db.ExplorationStore, interval time.Duration, lab
 			}
 			err := store.HeartbeatIntentClaim(intentID, token)
 			if errors.Is(err, db.ErrIntentClaimLost) {
-				log.Printf("[worker %s] intent #%d heartbeat rejected, cancelling this run: %v", label, intentID, err)
+				slog.Info(fmt.Sprintf("[worker %s] intent #%d heartbeat rejected, cancelling this run: %v", label, intentID, err))
 				cancel(agent.AbortWorkClaimLost)
 				return
 			}
 			if err != nil {
-				log.Printf("[worker %s] intent #%d heartbeat failed, retrying: %v", label, intentID, err)
+				slog.Info(fmt.Sprintf("[worker %s] intent #%d heartbeat failed, retrying: %v", label, intentID, err))
 			}
 		}
 	}()
@@ -1444,13 +1445,13 @@ func (e *Engine) reviveBlockedLoop(ctx context.Context, t *Task) {
 		ids, err := t.Store.ReviveBlockedIntents(minReviveBlockedAfter, reviveAttemptsCap)
 		e.decInflight(t.ID)
 		if err != nil {
-			log.Printf("[engine] task %s blocked-intent revive failed: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[engine] task %s blocked-intent revive failed: %v", t.ID, err))
 			continue
 		}
 		if len(ids) == 0 {
 			continue
 		}
-		log.Printf("[engine] task %s revived %d blocked worker_error intent(s) %v", t.ID, len(ids), ids)
+		slog.Info(fmt.Sprintf("[engine] task %s revived %d blocked worker_error intent(s) %v", t.ID, len(ids), ids))
 		t.NotifyWorkers()
 		t.Notify()
 	}
@@ -1550,7 +1551,7 @@ func (e *Engine) runWorkerStep(ctx context.Context, t *Task, name string, worker
 	if intent == nil {
 		return false
 	}
-	log.Printf("[worker %s] task %s claimed intent #%d", name, t.ID, intent.ID)
+	slog.Info(fmt.Sprintf("[worker %s] task %s claimed intent #%d", name, t.ID, intent.ID))
 	e.wakePlannerIfStarved(t)
 	return e.runIntent(ctx, t, name, worker, intent, token, "", "")
 }
@@ -1622,7 +1623,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	ectx, workCtx, workCancel, ok := e.intentWorkContext(ctx, t)
 	if !ok {
 		if err := t.Store.SettleIntentClaim(intent.ID, token, "open"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d claim rollback failed: %v", name, t.ID, intent.ID, err)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d claim rollback failed: %v", name, t.ID, intent.ID, err))
 		}
 		return true
 	}
@@ -1701,8 +1702,8 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		retryableWorkerModelError(reason, err) &&
 		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID) &&
 		retryRunRemainOK(workCtx, retryBackoff); attempt++ {
-		log.Printf("[worker %s] task %s intent #%d finished with model_error, retrying after %v (%d/%d)",
-			name, t.ID, intent.ID, retryBackoff, attempt, maxRetries)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d finished with model_error, retrying after %v (%d/%d)",
+			name, t.ID, intent.ID, retryBackoff, attempt, maxRetries))
 		if sleepCtx(workCtx, retryBackoff) {
 			break // cancelled during backoff (kill/pause) → handled by the branches below
 		}
@@ -1720,10 +1721,10 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	for attempt := 1; attempt <= stalledSessionRetries &&
 		stalledSessionReason(reason, err, finalText, stopReason, wrote) != "" &&
 		workCtx.Err() == nil && ectx.Err() == nil && !e.IsPaused(t.ID) && !e.isSettling(t.ID); attempt++ {
-		log.Printf("[worker %s] task %s intent #%d resetting the intent session and retrying (%d/%d): %s",
-			name, t.ID, intent.ID, attempt, stalledSessionRetries, stalledSessionReason(reason, err, finalText, stopReason, wrote))
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d resetting the intent session and retrying (%d/%d): %s",
+			name, t.ID, intent.ID, attempt, stalledSessionRetries, stalledSessionReason(reason, err, finalText, stopReason, wrote)))
 		if rerr := worker.CheckpointAndResetIntentSession(workCtx, e.m.pg, t.Store.ID(), intent.ID); rerr != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to reset the intent session: %v", name, t.ID, intent.ID, rerr)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to reset the intent session: %v", name, t.ID, intent.ID, rerr))
 			break
 		}
 		e.BeginLLMCall(t.ID)
@@ -1762,10 +1763,10 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	if action == "pause" {
 		controlErr = t.Store.SettleIntentClaim(intent.ID, token, "paused")
 		if controlErr != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to persist the paused state: %v", name, t.ID, intent.ID, controlErr)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to persist the paused state: %v", name, t.ID, intent.ID, controlErr))
 			return true
 		}
-		log.Printf("[worker %s] task %s intent #%d paused", name, t.ID, intent.ID)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d paused", name, t.ID, intent.ID))
 		e.touch(t.ID)
 		return true
 	}
@@ -1775,10 +1776,10 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		// a later cancel can finish cleanup instead of leaving a phantom running row.
 		controlErr = t.Store.SettleIntentClaim(intent.ID, token, "paused")
 		if controlErr != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to persist the cancel barrier: %v", name, t.ID, intent.ID, controlErr)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to persist the cancel barrier: %v", name, t.ID, intent.ID, controlErr))
 			return true
 		}
-		log.Printf("[worker %s] task %s intent #%d stopped, waiting for cancel cleanup", name, t.ID, intent.ID)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d stopped, waiting for cancel cleanup", name, t.ID, intent.ID))
 		e.touch(t.ID)
 		return true
 	}
@@ -1786,7 +1787,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// intent over. This run's result is void and the intent state is not ours to
 	// write (the fence would reject every write below).
 	if errors.Is(workCause, agent.AbortWorkClaimLost) {
-		log.Printf("[worker %s] task %s intent #%d claim lost to another worker, result discarded", name, t.ID, intent.ID)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d claim lost to another worker, result discarded", name, t.ID, intent.ID))
 		return true
 	}
 	// Hard wall-clock backstop fired: treat it like the timeout budget rather
@@ -1794,9 +1795,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// continues instead of mistaking it for a stopped direction.
 	if errors.Is(workCause, context.DeadlineExceeded) && ectx.Err() == nil && err != nil {
 		if err := t.Store.SettleIntentClaimDetailed(intent.ID, token, "exhausted", "", agent.ExhaustedTimeCap); err != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to persist the hard-timeout state: %v", name, t.ID, intent.ID, err)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to persist the hard-timeout state: %v", name, t.ID, intent.ID, err))
 		}
-		log.Printf("[worker %s] task %s intent #%d ended by hard wall-clock timeout (exhausted)", name, t.ID, intent.ID)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d ended by hard wall-clock timeout (exhausted)", name, t.ID, intent.ID))
 		e.touch(t.ID)
 		t.NotifyDone(intent.ID)
 		return true
@@ -1805,7 +1806,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		workCancel(agent.AbortOperatorHandoff)
 		e.emitSweepLoopOperatorHandoff(t, name, intent.ID)
 		if perr := t.Store.SettleIntentClaim(intent.ID, token, "paused"); perr != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to pause after sweep loop: %v", name, t.ID, intent.ID, perr)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to pause after sweep loop: %v", name, t.ID, intent.ID, perr))
 		}
 		e.touch(t.ID)
 		t.Notify()
@@ -1815,7 +1816,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		workCancel(agent.AbortOperatorHandoff)
 		e.emitPollLoopOperatorHandoff(t, name, intent.ID)
 		if perr := t.Store.SettleIntentClaim(intent.ID, token, "paused"); perr != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to pause after poll loop: %v", name, t.ID, intent.ID, perr)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to pause after poll loop: %v", name, t.ID, intent.ID, perr))
 		}
 		e.touch(t.ID)
 		return true
@@ -1825,7 +1826,7 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// conversation from its transcript instead of restarting from scratch.
 	if ectx.Err() != nil && taskExecutionPaused(context.Cause(ectx)) {
 		if err := t.Store.SettleIntentClaim(intent.ID, token, "open"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d task-pause rollback failed: %v", name, t.ID, intent.ID, err)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d task-pause rollback failed: %v", name, t.ID, intent.ID, err))
 		}
 		return true
 	}
@@ -1833,9 +1834,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// this run → classify it as exhausted (settled), not mislabeled blocked. By then the worker has usually written its result back during the settlement phase.
 	if ectx.Err() != nil && e.isSettling(t.ID) {
 		if err := t.Store.SettleIntentClaimDetailed(intent.ID, token, "exhausted", "", agent.ExhaustedTimeCap); err != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to persist the timeout-settlement state: %v", name, t.ID, intent.ID, err)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to persist the timeout-settlement state: %v", name, t.ID, intent.ID, err))
 		}
-		log.Printf("[worker %s] task %s intent #%d ended by task-timeout settlement (exhausted), wrote back %s", name, t.ID, intent.ID, wrote)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d ended by task-timeout settlement (exhausted), wrote back %s", name, t.ID, intent.ID, wrote))
 		e.touch(t.ID)
 		return true
 	}
@@ -1843,9 +1844,9 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// run. The intent's result is meaningless now; mark it stopped (not blocked) and do not pollute the intent states of a completed task.
 	if ectx.Err() != nil && isTerminalStatus(e.m.TaskStatus(t.ID)) {
 		if err := t.Store.SettleIntentClaim(intent.ID, token, "stopped"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to persist the terminal stop: %v", name, t.ID, intent.ID, err)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to persist the terminal stop: %v", name, t.ID, intent.ID, err))
 		}
-		log.Printf("[worker %s] task %s intent #%d cancelled because the task completed (stopped)", name, t.ID, intent.ID)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d cancelled because the task completed (stopped)", name, t.ID, intent.ID))
 		e.touch(t.ID)
 		return true
 	}
@@ -1853,21 +1854,21 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 	// says restart resets leftover running intents to open. Settling done or blocked
 	// here would make that reset miss the intent, so the task would resume without it.
 	if ectx.Err() != nil && errors.Is(context.Cause(ectx), agent.AbortShutdown) {
-		log.Printf("[worker %s] task %s intent #%d shutdown: leaving the claim running", name, t.ID, intent.ID)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d shutdown: leaving the claim running", name, t.ID, intent.ID))
 		return true
 	}
 	// killed by the planner: mark stopped (don't write back results, don't auto-reclaim).
 	if killed {
 		if err := t.Store.SettleIntentClaim(intent.ID, token, "stopped"); err != nil {
-			log.Printf("[worker %s] task %s intent #%d failed to persist the planner stop: %v", name, t.ID, intent.ID, err)
+			slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to persist the planner stop: %v", name, t.ID, intent.ID, err))
 		}
-		log.Printf("[worker %s] task %s intent #%d killed (stopped)", name, t.ID, intent.ID)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d killed (stopped)", name, t.ID, intent.ID))
 		e.touch(t.ID)
 		t.Notify()
 		return true
 	}
 	if err != nil {
-		log.Printf("[worker %s] intent %d: %v", name, intent.ID, err)
+		slog.Info(fmt.Sprintf("[worker %s] intent %d: %v", name, intent.ID, err))
 	}
 	// Terminal routing: hitting the turn cap is not completion. max_turns → exhausted
 	// (so the planner knows this direction was tried but not truly finished and needs a different angle, instead of skipping it forever as covered); error → blocked; normal → done.
@@ -1877,13 +1878,13 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		state = "blocked"
 	case reason == harness.ReasonMaxTurns:
 		state = "exhausted"
-		log.Printf("[worker %s] intent %d hit the turn cap (exhausted), wrote back %s", name, intent.ID, wrote)
+		slog.Info(fmt.Sprintf("[worker %s] intent %d hit the turn cap (exhausted), wrote back %s", name, intent.ID, wrote))
 	case reason == harness.ReasonTimeout:
 		state = "exhausted"
-		log.Printf("[worker %s] intent %d ran out of time (exhausted), wrote back %s after settling", name, intent.ID, wrote)
+		slog.Info(fmt.Sprintf("[worker %s] intent %d ran out of time (exhausted), wrote back %s after settling", name, intent.ID, wrote))
 	case err == nil && agent.IdleIncomplete(reason, finalText, stopReason, wrote):
 		state = "exhausted"
-		log.Printf("[worker %s] intent %d ended on an idle turn with nothing written back (exhausted)", name, intent.ID)
+		slog.Info(fmt.Sprintf("[worker %s] intent %d ended on an idle turn with nothing written back (exhausted)", name, intent.ID))
 	}
 	var stateErr error
 	exhaustedReason := agent.ExhaustedReason(reason, err)
@@ -1896,12 +1897,12 @@ func (e *Engine) runIntent(ctx context.Context, t *Task, name string, worker *ag
 		stateErr = t.Store.SettleIntentClaimDetailed(intent.ID, token, state, "", exhaustedReason)
 	}
 	if stateErr != nil {
-		log.Printf("[worker %s] task %s intent #%d failed to persist terminal state %s: %v", name, t.ID, intent.ID, state, stateErr)
+		slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d failed to persist terminal state %s: %v", name, t.ID, intent.ID, state, stateErr))
 		if errors.Is(stateErr, db.ErrIntentClaimLost) {
 			return true // taken over: the intent is not finished, its new claimer reports the result
 		}
 	}
-	log.Printf("[worker %s] task %s intent #%d finished: %s (wrote back %s)", name, t.ID, intent.ID, state, wrote)
+	slog.Info(fmt.Sprintf("[worker %s] task %s intent #%d finished: %s (wrote back %s)", name, t.ID, intent.ID, state, wrote))
 	agent.HarvestIntentMemory(context.Background(), t.Store, e.m.assets, e.m.pg, agent.IntentHarvestInput{
 		TaskID: wTaskID, ExplorationID: t.Store.ID(), IntentID: intent.ID, WorkerName: name,
 		IntentSummary: agent.IntentSummaryOf(intent), State: state, Wrote: wrote,
@@ -1995,7 +1996,7 @@ func (e *Engine) claimNext(t *Task, name string) (*db.Node, string) {
 	}
 	intent, token, err := t.Store.ClaimNextReadyIntent(name)
 	if err != nil {
-		log.Printf("[worker %s] task %s claim failed: %v", name, t.ID, err)
+		slog.Info(fmt.Sprintf("[worker %s] task %s claim failed: %v", name, t.ID, err))
 		return nil, ""
 	}
 	return intent, token

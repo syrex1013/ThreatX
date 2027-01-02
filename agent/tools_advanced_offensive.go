@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"github.com/syrex1013/ThreatX/db"
 	"io"
 	"net/http"
 	"os"
@@ -72,7 +73,29 @@ func (t *ToolSet) chainPlanTool() actool.CoreTool {
 				}
 				return jsonResult(map[string]any{"chains": out})
 			}
-			return jsonResult(map[string]any{"chains": chains.Synthesize(a.Findings)})
+			cs := chains.Synthesize(a.Findings)
+			if t.ts != nil && t.taskID > 0 {
+				pg := t.ts.DB()
+				for i := range cs {
+					steps := make([]db.ChainStepState, 0, len(cs[i].Steps))
+					for _, st := range cs[i].Steps {
+						step := db.ChainStepState{Index: st.Index, Action: st.Action, FindingID: st.FindingID, Status: st.Status}
+						if step.Status == "" {
+							step.Status = "pending"
+						}
+						if st.Probe != nil {
+							if raw, err := json.Marshal(st.Probe); err == nil {
+								step.Probe = raw
+							}
+						}
+						steps = append(steps, step)
+					}
+					if run, err := pg.CreateChainRun(t.taskID, cs[i].ID, cs[i].Name, cs[i].Summary, cs[i].Severity, steps); err == nil && run != nil {
+						cs[i].RunID = run.ID
+					}
+				}
+			}
+			return jsonResult(map[string]any{"chains": cs})
 		})
 }
 

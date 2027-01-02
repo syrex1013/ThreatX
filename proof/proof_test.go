@@ -119,3 +119,53 @@ func TestBodiesDifferential(t *testing.T) {
 		t.Fatal("missing baseline must fail")
 	}
 }
+
+func TestDeepOracles(t *testing.T) {
+	// Blind SSRF requires OOB confirmation.
+	in := baseInput()
+	in.VulnClass = "blind_ssrf"
+	in.Oracle.OOBToken = "canary-abc123"
+	if dec := VerifyFinding(in); dec.Verified || dec.Code != CodeClassOracle {
+		t.Fatalf("blind class without hit must fail: %+v", dec)
+	}
+	in.Oracle.OOBHits = []string{"GET /cb?token=canary-abc123"}
+	if dec := VerifyFinding(in); !dec.Verified {
+		t.Fatalf("blind class with OOB hit should verify: %+v", dec)
+	}
+	// Time-blind SQLi requires a controlled timing delta.
+	in = baseInput()
+	in.Quotes = nil // no body quote needed for timing oracle
+	in.Oracle.TimeDelayMS = 5200
+	in.Oracle.BaselineDelayMS = 300
+	if dec := VerifyFinding(in); !dec.Verified {
+		t.Fatalf("time-blind sqli should verify: %+v", dec)
+	}
+	in.Oracle.TimeDelayMS = 800
+	if dec := VerifyFinding(in); dec.Verified {
+		t.Fatalf("insufficient time delta must not verify: %+v", dec)
+	}
+	// RCE marker echo.
+	in = baseInput()
+	in.VulnClass = "rce"
+	in.Quotes = nil
+	in.Oracle.Marker = "pwn-9f31c"
+	in.Proofs[0].Body = "HTTP/1.1 200 OK\nuid=0; pwn-9f31c"
+	if dec := VerifyFinding(in); !dec.Verified {
+		t.Fatalf("rce marker should verify: %+v", dec)
+	}
+	in.Oracle.Marker = "missing-marker"
+	if dec := VerifyFinding(in); dec.Verified {
+		t.Fatalf("missing marker must fail: %+v", dec)
+	}
+	// IDOR requires owner-equivalent response.
+	in = baseInput()
+	in.VulnClass = "idor"
+	in.Oracle.SecondPrincipal = []Snapshot{{Body: "different"}}
+	if dec := VerifyFinding(in); dec.Verified || dec.Code != CodeClassOracle {
+		t.Fatalf("IDOR without owner match must fail: %+v", dec)
+	}
+	in.Oracle.SecondPrincipal = []Snapshot{{Body: "HTTP/1.1 200 OK\nuser admin: x7\nend of dump"}}
+	if dec := VerifyFinding(in); !dec.Verified {
+		t.Fatalf("IDOR with owner match should verify: %+v", dec)
+	}
+}

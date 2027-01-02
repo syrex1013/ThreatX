@@ -1,7 +1,9 @@
 package server
 
 import (
-	"log"
+	"fmt"
+	"log/slog"
+
 	"net/http"
 	"strconv"
 )
@@ -22,7 +24,7 @@ func (s *Server) skillGaps(w http.ResponseWriter, r *http.Request) {
 	}
 	gaps, err := s.m.PG().SkillGaps(r.Context(), limit)
 	if err != nil {
-		log.Printf("[skills] gap query failed: %v", err)
+		slog.Info(fmt.Sprintf("[skills] gap query failed: %v", err))
 		writeErr(w, 500, "skill gap query failed")
 		return
 	}

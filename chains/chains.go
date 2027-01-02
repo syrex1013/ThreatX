@@ -70,6 +70,7 @@ type Step struct {
 // Chain is an ordered exploit path with verification state per step.
 type Chain struct {
 	ID         string   `json:"id"`
+	RunID      int64    `json:"run_id,omitempty"`
 	Name       string   `json:"name"`
 	Severity   string   `json:"severity"`
 	Summary    string   `json:"summary"`

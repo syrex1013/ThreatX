@@ -56,7 +56,27 @@ type EngagementStore struct{ db *DB }
 var (
 	ErrEngagementNotFound = errors.New("engagement not found")
 	ErrEngagementInvalid  = errors.New("invalid engagement")
+	ErrEngagementHasTasks = errors.New("engagement still has tasks; move them to another engagement first")
 )
+
+// DefaultEngagementName is the engagement automatically assigned to tasks
+// created without an explicit engagement.
+const DefaultEngagementName = "Default"
+
+// ensureDefaultEngagementTx returns the Default engagement id, creating it if
+// needed. The advisory lock serialises concurrent lazy creation.
+func ensureDefaultEngagementTx(tx *sql.Tx) (int64, error) {
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(7337741020)`); err != nil {
+		return 0, err
+	}
+	var id int64
+	err := tx.QueryRow(`SELECT id FROM engagements WHERE name=$1 ORDER BY id LIMIT 1`, DefaultEngagementName).Scan(&id)
+	if err == sql.ErrNoRows {
+		err = tx.QueryRow(`INSERT INTO engagements(name, description, status) VALUES($1,$2,'active') RETURNING id`,
+			DefaultEngagementName, "Default engagement for tasks created without an explicit engagement").Scan(&id)
+	}
+	return id, err
+}
 
 // Engagements returns the engagement store.
 func (d *DB) Engagements() *EngagementStore { return &EngagementStore{db: d} }
@@ -524,6 +544,13 @@ func (s *EngagementStore) SetEngagementCompanies(id int64, companyIDs []int64) (
 
 // DeleteEngagement deletes the engagement row (company links cascade; tasks detach via FK).
 func (s *EngagementStore) DeleteEngagement(id int64) error {
+	var taskCount int64
+	if err := s.db.QueryRow(`SELECT count(*) FROM tasks WHERE engagement_id = $1`, id).Scan(&taskCount); err != nil {
+		return err
+	}
+	if taskCount > 0 {
+		return ErrEngagementHasTasks
+	}
 	res, err := s.db.Exec(`DELETE FROM engagements WHERE id = $1`, id)
 	if err != nil {
 		return err
@@ -538,7 +565,8 @@ func (s *EngagementStore) DeleteEngagement(id int64) error {
 	return nil
 }
 
-// AssignTasks sets tasks.engagement_id for the given ids. engagementID 0 unassigns.
+// AssignTasks sets tasks.engagement_id for the given ids. engagementID 0 moves
+// the tasks to the Default engagement (tasks always belong to an engagement).
 // Returns the number of alive tasks actually updated.
 func (s *EngagementStore) AssignTasks(engagementID int64, taskIDs []int64) (assigned int, err error) {
 	if len(taskIDs) == 0 {
@@ -557,9 +585,13 @@ func (s *EngagementStore) AssignTasks(engagementID int64, taskIDs []int64) (assi
 		return 0, err
 	}
 	defer tx.Rollback()
-	var engArg any
+	var engArg int64
 	if engagementID == 0 {
-		engArg = nil
+		defID, derr := ensureDefaultEngagementTx(tx)
+		if derr != nil {
+			return 0, derr
+		}
+		engArg = defID
 	} else {
 		var exists int64
 		if err := tx.QueryRow(`SELECT id FROM engagements WHERE id = $1`, engagementID).Scan(&exists); err != nil {

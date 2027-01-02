@@ -1,8 +1,10 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"context"
-	"log"
 	"regexp"
 	"strings"
 	"time"
@@ -47,7 +49,7 @@ func (s *Server) recordCompletedRetest(findingID, retestID int64) {
 	}
 	recID, err := s.m.assets.CreateRetestRecording(findingID, retestID, 0, recording.Identity(cmds))
 	if err != nil {
-		log.Printf("[retest %d] recording row: %v", retestID, err)
+		slog.Info(fmt.Sprintf("[retest %d] recording row: %v", retestID, err))
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

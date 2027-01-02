@@ -1,10 +1,11 @@
 package agent
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -30,7 +31,7 @@ func (t *ToolSet) relevantMemoryForPlanner(ctx context.Context, overview map[str
 	}
 	hits, lat, err := hybridRecall(ctx, t.ts, q, plannerRecallHits, false)
 	if err != nil {
-		log.Printf("[recall] planner query failed: %v", err)
+		slog.Info(fmt.Sprintf("[recall] planner query failed: %v", err))
 		return ""
 	}
 	hits = excludeRecentFactHits(hits, overview)
@@ -38,7 +39,7 @@ func (t *ToolSet) relevantMemoryForPlanner(ctx context.Context, overview map[str
 	if body == "" {
 		return ""
 	}
-	log.Printf("[recall] planner hits=%d latency=%s query=%q", len(hits), lat, truncOutput(q, 80))
+	slog.Info(fmt.Sprintf("[recall] planner hits=%d latency=%s query=%q", len(hits), lat, truncOutput(q, 80)))
 	return env.wrap("relevant_memory", body)
 }
 
@@ -52,7 +53,7 @@ func (t *ToolSet) relevantMemoryForWorker(ctx context.Context, intentSummary str
 	}
 	hits, lat, err := hybridRecall(ctx, t.ts, q, workerRecallHits, false)
 	if err != nil {
-		log.Printf("[recall] worker query failed: %v", err)
+		slog.Info(fmt.Sprintf("[recall] worker query failed: %v", err))
 		return ""
 	}
 	hits = excludeRecentFactHits(hits, overview)
@@ -60,7 +61,7 @@ func (t *ToolSet) relevantMemoryForWorker(ctx context.Context, intentSummary str
 	if body == "" {
 		return ""
 	}
-	log.Printf("[recall] worker hits=%d latency=%s", len(hits), lat)
+	slog.Info(fmt.Sprintf("[recall] worker hits=%d latency=%s", len(hits), lat))
 	return env.wrap("relevant_memory", body)
 }
 
@@ -171,7 +172,7 @@ func rememberCompanySemantic(ctx context.Context, pg *db.DB, explorationID int64
 			continue
 		}
 		if _, _, err := store.Company(cid).Remember(ctx, entry); err != nil {
-			log.Printf("[memory] company promote failed company=%d: %v", cid, err)
+			slog.Info(fmt.Sprintf("[memory] company promote failed company=%d: %v", cid, err))
 		}
 	}
 }
@@ -209,7 +210,7 @@ func supersedeCompanySemantic(ctx context.Context, pg *db.DB, explorationID int6
 			continue
 		}
 		if err := store.Company(cid).SupersedeContent(ctx, old.Category, old.Content, neu); err != nil {
-			log.Printf("[memory] company supersede failed company=%d: %v", cid, err)
+			slog.Info(fmt.Sprintf("[memory] company supersede failed company=%d: %v", cid, err))
 		}
 	}
 }

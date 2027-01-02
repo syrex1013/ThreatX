@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"errors"
 	"fmt"
-	"log"
 	"sort"
 	"strconv"
 	"strings"
@@ -79,7 +80,7 @@ func (s *Server) taskExecutionMode(t *Task) *db.TaskExecutionMode {
 	}
 	rec, err := s.m.pg.GetTaskExecutionMode(taskID)
 	if err != nil {
-		log.Printf("[task-mode] task %s mode lookup failed: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[task-mode] task %s mode lookup failed: %v", t.ID, err))
 		return nil
 	}
 	return rec
@@ -137,7 +138,7 @@ func (s *Server) launchTask(t *Task, seedText string, seedFirstIntent bool) {
 	}
 	s.engine.decInflight(t.ID)
 	if _, err := s.admitTask(t, "bootstrap"); err != nil {
-		log.Printf("[concurrency] task %s failed to start: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[concurrency] task %s failed to start: %v", t.ID, err))
 	}
 }
 
@@ -167,7 +168,7 @@ func (s *Server) startTaskEngine(t *Task) {
 		return
 	}
 	if err != nil {
-		log.Printf("[goals] task %s goal decomposition failed: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[goals] task %s goal decomposition failed: %v", t.ID, err))
 		s.engine.emitActivity(t, db.Activity{
 			Worker:  "planner",
 			Kind:    "result",
@@ -176,7 +177,7 @@ func (s *Server) startTaskEngine(t *Task) {
 			Detail:  err.Error(),
 		})
 		if won, ferr := s.m.SetTaskStatusGuarded(t.ID, "failed", ""); ferr != nil {
-			log.Printf("[goals] task %s failed to persist failed status: %v", t.ID, ferr)
+			slog.Info(fmt.Sprintf("[goals] task %s failed to persist failed status: %v", t.ID, ferr))
 		} else if won {
 			go s.reconcileConcurrency()
 		}
@@ -413,7 +414,7 @@ func (s *Server) reconcileConcurrency() {
 				"the task currently cannot resolve a runnable Planner/Worker LLM and has released its concurrency slot; it continues in queue order once the configuration recovers"))
 			if err := s.m.EnqueueTask(task.ID, mode); err != nil {
 				s.engine.Resume(task)
-				log.Printf("[concurrency] task %s failed to enqueue due to LLM unavailability: %v", task.ID, err)
+				slog.Info(fmt.Sprintf("[concurrency] task %s failed to enqueue due to LLM unavailability: %v", task.ID, err))
 				continue
 			}
 			s.engine.emitActivity(task, db.Activity{Worker: "system", Kind: "text",
@@ -500,7 +501,7 @@ func (s *Server) reviveTask(t *Task) {
 		return
 	}
 	if _, err := s.admitTask(t, "resume"); err != nil {
-		log.Printf("[revive] task %s failed to revive: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[revive] task %s failed to revive: %v", t.ID, err))
 	}
 }
 
@@ -513,7 +514,7 @@ func (s *Server) reviveTaskFromAgent(t *Task) {
 		return
 	}
 	if _, err := s.admitTaskWhen(t, "resume", false, true); err != nil {
-		log.Printf("[revive] task %s skipped automatic agent revival: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[revive] task %s skipped automatic agent revival: %v", t.ID, err))
 	}
 }
 
@@ -548,7 +549,7 @@ func (s *Server) createGoals(ctx context.Context, t *Task, emit func(db.Activity
 			// stays alive until an LLM is configured. Structured contract failures
 			// from an actual model remain strict and fail the task.
 			g := strings.TrimSpace(t.Goal)
-			log.Printf("[goals] task %s: no LLM provider configured, seeding raw goal as a single goal", t.ID)
+			slog.Info(fmt.Sprintf("[goals] task %s: no LLM provider configured, seeding raw goal as a single goal", t.ID))
 			origin, _ := t.Store.OriginFactID()
 			id, addErr := t.Store.AddNode(db.KindGoal, map[string]any{"text": g}, 0, "open", "system", nil)
 			if addErr != nil {

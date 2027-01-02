@@ -1,13 +1,14 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -60,7 +61,7 @@ func (s *Server) initSideQuestions() {
 		return
 	}
 	if err := s.m.pg.InterruptSideRequests(s.ctx); err != nil {
-		log.Printf("[btw] recover: %v", err)
+		slog.Info(fmt.Sprintf("[btw] recover: %v", err))
 	}
 	s.ctx = sidequestion.WithPublisher(s.ctx, func(snap sidequestion.Snapshot) {
 		s.side.mu.Lock()
@@ -114,7 +115,7 @@ func (s *Server) flushSideSnapshots() {
 		}
 		s.side.mu.Unlock()
 		if err != nil && !errors.Is(err, db.ErrSideParentGone) {
-			log.Printf("[btw] checkpoint persistence: %v", err)
+			slog.Info(fmt.Sprintf("[btw] checkpoint persistence: %v", err))
 		}
 	}
 }
@@ -457,7 +458,7 @@ func (s *Server) runSide(ctx context.Context, cancel context.CancelFunc, e sideq
 		defer stop()
 		ok, err := s.m.pg.UpdateSideRequest(writeCtx, e)
 		if err != nil {
-			log.Printf("[btw] answer persistence: %v", err)
+			slog.Info(fmt.Sprintf("[btw] answer persistence: %v", err))
 			return true, err
 		}
 		return ok, nil

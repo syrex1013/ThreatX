@@ -1,0 +1,19 @@
+{
+  "title": "ThreatX Overview",
+  "uid": "threatx-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "templating": { "list": [] },
+  "panels": [
+    { "type": "stat", "title": "Uptime", "gridPos": { "h": 4, "w": 4, "x": 0, "y": 0 }, "targets": [{ "expr": "threatx_uptime_seconds" }] },
+    { "type": "stat", "title": "In-flight HTTP", "gridPos": { "h": 4, "w": 4, "x": 4, "y": 0 }, "targets": [{ "expr": "threatx_http_requests_in_flight" }] },
+    { "type": "stat", "title": "Goroutines", "gridPos": { "h": 4, "w": 4, "x": 8, "y": 0 }, "targets": [{ "expr": "go_goroutines" }] },
+    { "type": "timeseries", "title": "HTTP requests rate", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 }, "targets": [{ "expr": "sum by (status) (rate(threatx_http_requests_total[5m]))", "legendFormat": "{{status}}" }] },
+    { "type": "timeseries", "title": "HTTP latency p50/p95 (avg)", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 }, "targets": [{ "expr": "sum(rate(threatx_http_request_duration_seconds_sum[5m])) / sum(rate(threatx_http_request_duration_seconds_count[5m]))" }] },
+    { "type": "timeseries", "title": "LLM calls", "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 }, "targets": [{ "expr": "sum by (model, status) (rate(threatx_llm_calls_total[5m]))", "legendFormat": "{{model}} {{status}}" }] },
+    { "type": "timeseries", "title": "LLM tokens / min", "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 }, "targets": [{ "expr": "sum by (kind) (rate(threatx_llm_tokens_total[5m])) * 60", "legendFormat": "{{kind}}" }] },
+    { "type": "timeseries", "title": "Verification outcomes", "gridPos": { "h": 8, "w": 24, "x": 0, "y": 20 }, "targets": [{ "expr": "sum by (status) (rate(threatx_verification_total[5m]))", "legendFormat": "{{status}}" }] }
+  ]
+}

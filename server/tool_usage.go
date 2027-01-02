@@ -1,9 +1,11 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"context"
 	"encoding/json"
-	"log"
 
 	actool "github.com/Autumn-27/norma/tool"
 
@@ -50,7 +52,7 @@ func (m *meteredTool) Call(ctx context.Context, input json.RawMessage, tc *actoo
 		IntentID:      m.ri.IntentID,
 		SessionID:     m.ri.SessionID,
 	}); err != nil {
-		log.Printf("[toolusage] insert %s: %v", m.toolKey, err)
+		slog.Info(fmt.Sprintf("[toolusage] insert %s: %v", m.toolKey, err))
 	}
 	return m.CoreTool.Call(ctx, input, tc)
 }

@@ -1,10 +1,11 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -28,6 +29,11 @@ type Scheduler struct {
 
 	retestMu        sync.Mutex
 	lastRetestSweep time.Time
+
+	retentionMu        sync.Mutex
+	lastRetentionSweep time.Time
+	exploitSyncMu      sync.Mutex
+	lastExploitSync    time.Time
 }
 
 const (
@@ -57,6 +63,8 @@ func (sc *Scheduler) Run(ctx context.Context) {
 		case <-t.C:
 			sc.s.reconcileConcurrency() // concurrency cap: start queued tasks as free slots appear
 			sc.step()
+			sc.sweepRetention()
+			sc.sweepExploitDBSync()
 		}
 	}
 }
@@ -438,6 +446,6 @@ func (sc *Scheduler) saveFiredSet(key string, set map[int64]bool) {
 	}
 	b, _ := json.Marshal(ids)
 	if err := sc.pg.SetSchedState(key, string(b)); err != nil {
-		log.Printf("[scheduler] save %s failed: %v", key, err)
+		slog.Info(fmt.Sprintf("[scheduler] save %s failed: %v", key, err))
 	}
 }

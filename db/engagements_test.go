@@ -144,11 +144,20 @@ func TestEngagementCreateGetListUpdateCompaniesDeleteAssign(t *testing.T) {
 		t.Fatal(err)
 	}
 	engID, err = es.EngagementIDForTask(task1.ID)
-	if err != nil || engID != nil {
-		t.Fatalf("unassign eng=%v err=%v", engID, err)
+	if err != nil || engID == nil {
+		t.Fatalf("unassign moves to Default, eng=%v err=%v", engID, err)
+	}
+	if def, derr := es.GetEngagement(*engID); derr != nil || def == nil || def.Name != DefaultEngagementName {
+		t.Fatalf("default engagement after unassign: %+v err=%v", def, derr)
 	}
 
 	if _, err := es.AssignTasks(e.ID, []int64{task2.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := es.DeleteEngagement(e.ID); !errors.Is(err, ErrEngagementHasTasks) {
+		t.Fatalf("delete engagement with task: %v, want ErrEngagementHasTasks", err)
+	}
+	if _, err := es.AssignTasks(0, []int64{task2.ID}); err != nil {
 		t.Fatal(err)
 	}
 	if err := es.DeleteEngagement(e.ID); err != nil {
@@ -159,8 +168,8 @@ func TestEngagementCreateGetListUpdateCompaniesDeleteAssign(t *testing.T) {
 		t.Fatalf("deleted get=%v err=%v", gone, err)
 	}
 	engID, err = es.EngagementIDForTask(task2.ID)
-	if err != nil || engID != nil {
-		t.Fatalf("delete should detach task2 eng=%v err=%v", engID, err)
+	if err != nil || engID == nil {
+		t.Fatalf("deleted engagement task should move to Default, eng=%v err=%v", engID, err)
 	}
 	if c, err := cs.GetCompany(c1); err != nil || c == nil {
 		t.Fatalf("company deleted by engagement delete: %v", err)

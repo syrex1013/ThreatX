@@ -1,9 +1,10 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"fmt"
-	"log"
 	"time"
 
 	"github.com/Autumn-27/norma/mcp"
@@ -86,7 +87,7 @@ func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error
 	if err := s.m.pg.SaveMCPTools(m.ID, tools); err != nil {
 		return err
 	}
-	log.Printf("[mcp] %s discovered %d tools and cached them", m.Name, len(tools))
+	slog.Info(fmt.Sprintf("[mcp] %s discovered %d tools and cached them", m.Name, len(tools)))
 	return nil
 }
 
@@ -97,7 +98,7 @@ func (s *Server) discoverAndCacheMCP(ctx context.Context, m *db.MCPServer) error
 func (s *Server) discoverEmptyMCPsOnStartup() {
 	servers, err := s.m.pg.ListMCP()
 	if err != nil {
-		log.Printf("[mcp] startup auto-discovery: failed to read the list: %v", err)
+		slog.Info(fmt.Sprintf("[mcp] startup auto-discovery: failed to read the list: %v", err))
 		return
 	}
 	for _, m := range servers {
@@ -106,7 +107,7 @@ func (s *Server) discoverEmptyMCPsOnStartup() {
 		}
 		ctx, cancel := context.WithTimeout(s.ctx, 90*time.Second)
 		if err := s.discoverAndCacheMCP(ctx, m); err != nil {
-			log.Printf("[mcp] startup auto-discovery of %s failed: %v", m.Name, err)
+			slog.Info(fmt.Sprintf("[mcp] startup auto-discovery of %s failed: %v", m.Name, err))
 		}
 		cancel()
 	}

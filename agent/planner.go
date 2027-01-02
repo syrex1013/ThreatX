@@ -1,11 +1,12 @@
 package agent
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 	"sync"
@@ -597,7 +598,7 @@ func hasNonEmptyGoalNodes(ts *db.ExplorationStore) bool {
 func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore, ts *db.ExplorationStore, goal string, triggers []TriggerEvent, hooks harness.HookRunner, emit func(db.Activity), beforeSnap *db.PlanningSnapshot) (met bool, reason string, err error) {
 	if ts == nil {
 		msg := fmt.Sprintf("task %d: refusing to plan on empty context (exploration store is nil)", taskID)
-		log.Printf("[planner] %s", msg)
+		slog.Info(fmt.Sprintf("[planner] %s", msg))
 		if emit != nil {
 			emit(db.Activity{Worker: "planner", Kind: "result", IsError: true, Summary: msg, Detail: msg})
 		}
@@ -610,7 +611,7 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	}
 	if effectiveGoal == "" && !hasNonEmptyGoalNodes(ts) {
 		msg := fmt.Sprintf("task %d: refusing to plan on empty context (empty task goal and no goals; description=%q)", taskID, strings.TrimSpace(rootDesc))
-		log.Printf("[planner] %s", msg)
+		slog.Info(fmt.Sprintf("[planner] %s", msg))
 		if emit != nil {
 			emit(db.Activity{Worker: "planner", Kind: "result", IsError: true, Summary: msg, Detail: msg})
 		}

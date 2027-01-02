@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"bytes"
 	"compress/flate"
 	"compress/gzip"
@@ -9,7 +11,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -151,13 +152,15 @@ func (s *Server) assessFindingVerification(ctx context.Context, findingID int64,
 	if err != nil {
 		return db.VerificationNotAssessed, "binding read error: " + err.Error()
 	}
-	var proofs, baselines []db.FindingTrafficBinding
+	var proofs, baselines, secondPrincipal []db.FindingTrafficBinding
 	for _, b := range tr.Bindings {
 		switch b.Role {
 		case "baseline":
 			baselines = append(baselines, b)
 		case "proof", "verification":
 			proofs = append(proofs, b)
+		case "second_principal", "owner":
+			secondPrincipal = append(secondPrincipal, b)
 		}
 	}
 	if len(proofs) == 0 {
@@ -186,12 +189,17 @@ func (s *Server) assessFindingVerification(ctx context.Context, findingID int64,
 	if readErr != "" {
 		return db.VerificationNotAssessed, readErr
 	}
+	ownerSnaps, _, readErr := readAll(secondPrincipal)
+	if readErr != "" {
+		return db.VerificationNotAssessed, readErr
+	}
 	dec := proof.VerifyFinding(proof.FindingInput{
 		VulnClass: finding.VulnClass,
 		POE:       poe,
 		Quotes:    quotes,
 		Proofs:    proofSnaps,
 		Baselines: baseSnaps,
+		Oracle:    proof.OracleData{SecondPrincipal: ownerSnaps},
 	})
 	if dec.Verified {
 		return db.VerificationVerified, ""
@@ -340,7 +348,7 @@ func shortQuote(q string) string {
 func (s *Server) seedFindingVerificationSchema() {
 	raw, err := json.Marshal(s.toolUpdateFindingReport().InputSchema())
 	if err != nil {
-		log.Printf("[verification] tool schema: %v", err)
+		slog.Info(fmt.Sprintf("[verification] tool schema: %v", err))
 		return
 	}
 	var obj map[string]json.RawMessage
@@ -358,7 +366,7 @@ func (s *Server) seedFindingVerificationSchema() {
 		_, err := s.m.pg.Exec(`UPDATE tools SET schema=jsonb_set(schema,ARRAY['properties',$2::text],$3::jsonb,true),updated_at=now()
 WHERE key=$1 AND system AND NOT(COALESCE(schema->'properties','{}'::jsonb) ? $2)`, "update_finding_report", name, string(properties[name]))
 		if err != nil {
-			log.Printf("[verification] upgrade update_finding_report.%s: %v", name, err)
+			slog.Info(fmt.Sprintf("[verification] upgrade update_finding_report.%s: %v", name, err))
 		}
 	}
 }
@@ -375,7 +383,7 @@ func (s *Server) seedFindingEvidenceSchema() {
 		}
 		raw, err := json.Marshal(seed.Schema)
 		if err != nil {
-			log.Printf("[evidence] report_finding schema: %v", err)
+			slog.Info(fmt.Sprintf("[evidence] report_finding schema: %v", err))
 			return
 		}
 		var obj map[string]json.RawMessage
@@ -393,7 +401,7 @@ func (s *Server) seedFindingEvidenceSchema() {
 			_, err := s.m.pg.Exec(`UPDATE tools SET schema=jsonb_set(schema,ARRAY['properties',$2::text],$3::jsonb,true),updated_at=now()
 WHERE key=$1 AND system AND NOT(COALESCE(schema->'properties','{}'::jsonb) ? $2)`, "report_finding", name, string(properties[name]))
 			if err != nil {
-				log.Printf("[evidence] upgrade report_finding.%s: %v", name, err)
+				slog.Info(fmt.Sprintf("[evidence] upgrade report_finding.%s: %v", name, err))
 			}
 		}
 		return

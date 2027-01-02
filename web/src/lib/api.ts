@@ -20,6 +20,8 @@ import type {
   Audit,
   BatchCategoryItem,
   BatchControlItem,
+  C2Build,
+  C2SmokeStep,
   ChatAttachment,
   ChatBridge,
   ChatBridgeIdentity,
@@ -70,17 +72,10 @@ import type {
   MCPServer,
   MCPTool,
   MissingSkill,
-  C2Build,
-  C2SmokeStep,
+  ModelTokenStat,
   MullvadFastest,
   MullvadRelay,
   MullvadStatus,
-  SliverBeacon,
-  SliverBeacons,
-  SliverJob,
-  SliverSession,
-  SliverStatus,
-  ModelTokenStat,
   NotificationChannel,
   NotificationDelivery,
   NotificationFilter,
@@ -99,6 +94,11 @@ import type {
   SharedBrowserStatus,
   SkillCall,
   SkillItem,
+  SliverBeacon,
+  SliverBeacons,
+  SliverJob,
+  SliverSession,
+  SliverStatus,
   SSProject,
   SSTask,
   Stats,
@@ -352,7 +352,7 @@ export const api = {
     }>("/health"),
 
   // ---- auth ----
-  authStatus: () => get<{ initialized: boolean }>("/auth/status"),
+  authStatus: () => get<{ initialized: boolean; oidc_enabled?: boolean; oidc_name?: string }>("/auth/status"),
   login: (username: string, password: string) => post<{ token: string }>("/auth/login", { username, password }),
   initPassword: (password: string, setupToken: string) =>
     post<{ token: string }>("/auth/init", { password, setup_token: setupToken }),
@@ -499,8 +499,7 @@ export const api = {
 
   // ---- mullvad (wireproxy sidecar) ----
   mullvadStatus: () => get<MullvadStatus>("/mullvad/status"),
-  mullvadServers: () =>
-    get<{ servers: MullvadRelay[]; count: number; error?: string }>("/mullvad/servers"),
+  mullvadServers: () => get<{ servers: MullvadRelay[]; count: number; error?: string }>("/mullvad/servers"),
   mullvadSetServer: (hostname: string) => put<MullvadStatus>("/mullvad/server", { hostname }),
   mullvadFastest: (input?: { country?: string; limit?: number }) => {
     const q = new URLSearchParams();
@@ -513,14 +512,18 @@ export const api = {
 
   // ---- c2 (Sliver) ----
   c2Status: () => get<SliverStatus>("/c2/status"),
-  c2Beacons: () =>
-    get<{ sessions: SliverSession[]; beacons: SliverBeacon[]; error?: string }>("/c2/beacons"),
+  c2Beacons: () => get<{ sessions: SliverSession[]; beacons: SliverBeacon[]; error?: string }>("/c2/beacons"),
   c2Listeners: () => get<{ jobs: SliverJob[]; error?: string }>("/c2/listeners"),
   c2Task: (input: { target: string; kind: "session" | "beacon"; command: string; args?: string }) =>
-    post<{ ok: boolean; output?: string; queued?: boolean; task_id?: string; completed?: boolean; message?: string; error?: string }>(
-      "/c2/task",
-      input,
-    ),
+    post<{
+      ok: boolean;
+      output?: string;
+      queued?: boolean;
+      task_id?: string;
+      completed?: boolean;
+      message?: string;
+      error?: string;
+    }>("/c2/task", input),
   c2Build: (input: {
     name: string;
     os: string;
@@ -531,7 +534,10 @@ export const api = {
     interval?: number;
     jitter?: number;
   }) =>
-    post<{ ok: boolean; filename?: string; size?: number; path?: string; beacon?: boolean; error?: string }>("/c2/build", input),
+    post<{ ok: boolean; filename?: string; size?: number; path?: string; beacon?: boolean; error?: string }>(
+      "/c2/build",
+      input,
+    ),
   c2StartHTTPListener: (input: { host: string; port: number; domain?: string }) =>
     post<{ ok: boolean; job_id?: number; type?: string; error?: string }>("/c2/listener/http", input),
   c2KillJob: (id: number) => del<{ ok: boolean; error?: string }>(`/c2/jobs/${id}`),
@@ -1870,4 +1876,27 @@ export const api = {
   // ledger, exact per call, covering per-agent bindings / pooling / interrupted spend).
   tokensByModel: (task: string) =>
     get<{ models: ModelTokenStat[] }>(`/llm/records/by-model?task=${encodeURIComponent(task)}`),
+  // ---- ops overview, RBAC, audit, integrations ----
+  opsOverview: () => get<any>("/ops/overview"),
+  users: () => get<{ users: any[] }>("/users"),
+  createUser: (body: { username: string; password: string; role: string }) => post<any>("/users", body),
+  updateUser: (id: number, body: any) => patch<any>(`/users/${id}`, body),
+  deleteUser: (id: number) => del<any>(`/users/${id}`),
+  tokens: () => get<{ tokens: any[] }>("/tokens"),
+  createToken: (body: { name: string; role?: string; user_id?: number; expires_in_days?: number }) =>
+    post<any>("/tokens", body),
+  revokeToken: (id: number) => del<any>(`/tokens/${id}`),
+  auditEvents: (limit = 100, before = 0) => get<{ events: any[] }>(`/audit/events?limit=${limit}&before=${before}`),
+  integrations: () => get<{ integrations: any[] }>("/integrations"),
+  saveIntegration: (body: { name: string; kind: string; config: Record<string, unknown>; enabled?: boolean }) =>
+    post<any>("/integrations", body),
+  deleteIntegration: (id: number) => del<any>(`/integrations/${id}`),
+  findingLinks: (id: number) => get<{ links: any[] }>(`/findings/${id}/links`),
+  pushFinding: (id: number, integrationId: number) => post<any>(`/findings/${id}/push/${integrationId}`),
+  syncFinding: (id: number) => post<any>(`/findings/${id}/sync`),
+  evalRuns: (suite = "", limit = 50) =>
+    get<{ runs: any[] }>(`/eval/runs?suite=${encodeURIComponent(suite)}&limit=${limit}`),
+  createEvalRun: (body: any) => post<any>("/eval/runs", body),
+  engagementSurfaceDiff: (id: number) => get<any>(`/engagements/${id}/surface-diff`),
+  taskCoverageAdvisor: (id: string) => get<any>(`/tasks/${encodeURIComponent(id)}/coverage/advisor`),
 };

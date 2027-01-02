@@ -1,12 +1,13 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 	"strings"
 	"time"
@@ -47,7 +48,7 @@ func (s *Server) hostTools() ([]actool.CoreTool, map[string][]string) {
 	tools = append(tools, s.platformTools()...) // platform operation tools (create/edit skills/tools/MCP, for Auto)
 	custom, err := s.customTools()
 	if err != nil {
-		log.Printf("[custom-tool] load failed: %v", err)
+		slog.Info(fmt.Sprintf("[custom-tool] load failed: %v", err))
 		return tools, nil
 	}
 	tools = append(tools, custom...)
@@ -648,7 +649,7 @@ func (s *Server) seedFactSourceSchema() {
 		}
 		raw, err := json.Marshal(seed.Schema)
 		if err != nil {
-			log.Printf("[facts] record_fact schema: %v", err)
+			slog.Info(fmt.Sprintf("[facts] record_fact schema: %v", err))
 			return
 		}
 		var obj map[string]json.RawMessage
@@ -677,7 +678,7 @@ func (s *Server) seedFactSourceSchema() {
 WHERE key='record_fact' AND system AND (schema->'properties'->'facts'->'items') ? 'properties'
   AND NOT(COALESCE(schema->'properties'->'facts'->'items'->'properties','{}'::jsonb) ? 'source')`, string(itemProps["source"]))
 		if err != nil {
-			log.Printf("[facts] upgrade record_fact.source: %v", err)
+			slog.Info(fmt.Sprintf("[facts] upgrade record_fact.source: %v", err))
 		}
 		return
 	}
@@ -705,7 +706,7 @@ func (s *Server) seedTaskScopeDescription() {
 		_, err := s.m.pg.Exec(`UPDATE tools SET description=$1,updated_at=now()
 WHERE key='add_task_scope' AND system AND description=$2`, seed.Desc, oldTaskScopeDescription)
 		if err != nil {
-			log.Printf("[tools] upgrade add_task_scope description: %v", err)
+			slog.Info(fmt.Sprintf("[tools] upgrade add_task_scope description: %v", err))
 		}
 		return
 	}
@@ -725,7 +726,7 @@ func (s *Server) refreshBuiltinToolSchemas() {
 	for _, t := range tools {
 		schema, _ := json.Marshal(t.InputSchema())
 		if err := s.m.pg.RefreshToolDefaults(t.Name(), t.Description(), schema); err != nil {
-			log.Printf("[tools] refresh %s schema failed: %v", t.Name(), err)
+			slog.Info(fmt.Sprintf("[tools] refresh %s schema failed: %v", t.Name(), err))
 		}
 	}
 	// Also refresh some built-in agent tools to the code defaults:
@@ -742,11 +743,11 @@ func (s *Server) refreshBuiltinToolSchemas() {
 		}
 		schema, _ := json.Marshal(sd.Schema)
 		if err := s.m.pg.RefreshToolDefaults(sd.Key, sd.Desc, schema); err != nil {
-			log.Printf("[tools] refresh %s desc failed: %v", sd.Key, err)
+			slog.Info(fmt.Sprintf("[tools] refresh %s desc failed: %v", sd.Key, err))
 		}
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
-	log.Printf("[tools] refreshed orchestration/platform tool schemas to code defaults (one-time)")
+	slog.Info(fmt.Sprintf("[tools] refreshed orchestration/platform tool schemas to code defaults (one-time)"))
 }
 
 // unbindGoalMetDefault removes goal_met's default "planner" binding ONCE (guarded by
@@ -760,7 +761,7 @@ func (s *Server) unbindGoalMetDefault() {
 		return
 	}
 	if err := s.m.pg.RemoveAgentFromTool("planner", "goal_met"); err != nil {
-		log.Printf("[tools] failed to unbind goal_met from planner: %v", err)
+		slog.Info(fmt.Sprintf("[tools] failed to unbind goal_met from planner: %v", err))
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -790,10 +791,10 @@ func (s *Server) reseedGoalsPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh goals prompt to the new default: %v", err)
+		slog.Info(fmt.Sprintf("[prompts] failed to refresh goals prompt to the new default: %v", err))
 		return
 	}
-	log.Printf("[prompts] goals prompt: appended a new default version (adds the extract-constraints step, one-time)")
+	slog.Info(fmt.Sprintf("[prompts] goals prompt: appended a new default version (adds the extract-constraints step, one-time)"))
 }
 
 // reseedMainAgentPrompt refreshes the mainagent prompt to [the current code default] — the default body gained the guidance "after all goals are
@@ -820,10 +821,10 @@ func (s *Server) reseedMainAgentPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh mainagent prompt to the new default: %v", err)
+		slog.Info(fmt.Sprintf("[prompts] failed to refresh mainagent prompt to the new default: %v", err))
 		return
 	}
-	log.Printf("[prompts] mainagent prompt: appended a new default version (orchestration-only rules, one-time)")
+	slog.Info(fmt.Sprintf("[prompts] mainagent prompt: appended a new default version (orchestration-only rules, one-time)"))
 }
 
 // reseedAutoPrompt refreshes the Auto agent prompt to the hardened orchestration
@@ -846,10 +847,10 @@ func (s *Server) reseedAutoPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh auto prompt to the new default: %v", err)
+		slog.Info(fmt.Sprintf("[prompts] failed to refresh auto prompt to the new default: %v", err))
 		return
 	}
-	log.Printf("[prompts] auto prompt: appended a new default version (explicit dispatch rules, one-time)")
+	slog.Info(fmt.Sprintf("[prompts] auto prompt: appended a new default version (explicit dispatch rules, one-time)"))
 }
 
 // reseedPlannerPrompt refreshes the planner prompt to [the current code default] — the default body was slimmed down and "restraint" demoted to
@@ -877,10 +878,10 @@ func (s *Server) reseedPlannerPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh planner prompt to the new default: %v", err)
+		slog.Info(fmt.Sprintf("[prompts] failed to refresh planner prompt to the new default: %v", err))
 		return
 	}
-	log.Printf("[prompts] planner prompt: appended a new default version (slimmed rework + restraint demoted to dedup + depth-first + bounded negative re-checks, one-time)")
+	slog.Info(fmt.Sprintf("[prompts] planner prompt: appended a new default version (slimmed rework + restraint demoted to dedup + depth-first + bounded negative re-checks, one-time)"))
 }
 
 // reseedWorkerPrompt refreshes the worker prompt to [the current code default] — the record_fact section of the default body dropped the whole "for negative conclusions,
@@ -907,10 +908,10 @@ func (s *Server) reseedWorkerPrompt() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh worker prompt to the new default: %v", err)
+		slog.Info(fmt.Sprintf("[prompts] failed to refresh worker prompt to the new default: %v", err))
 		return
 	}
-	log.Printf("[prompts] worker prompt: appended a new default version (context-lookup section narrowed to list_assets/list_findings, dropping list_facts/node_detail/asset_neighbors, one-time)")
+	slog.Info(fmt.Sprintf("[prompts] worker prompt: appended a new default version (context-lookup section narrowed to list_assets/list_findings, dropping list_facts/node_detail/asset_neighbors, one-time)"))
 }
 
 func (s *Server) reseedPlannerPromptV4() {
@@ -931,10 +932,10 @@ func (s *Server) reseedPlannerPromptV4() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh planner prompt to dual-graph v4 default: %v", err)
+		slog.Info(fmt.Sprintf("[prompts] failed to refresh planner prompt to dual-graph v4 default: %v", err))
 		return
 	}
-	log.Printf("[prompts] planner prompt: dual-graph v4 default appended (one-time)")
+	slog.Info(fmt.Sprintf("[prompts] planner prompt: dual-graph v4 default appended (one-time)"))
 }
 
 func (s *Server) reseedWorkerPromptV6() {
@@ -955,10 +956,10 @@ func (s *Server) reseedWorkerPromptV6() {
 		return
 	}
 	if _, err := s.m.pg.ResetPromptToDefault(a.ID, tmpl); err != nil {
-		log.Printf("[prompts] failed to refresh worker prompt to dual-graph v6 default: %v", err)
+		slog.Info(fmt.Sprintf("[prompts] failed to refresh worker prompt to dual-graph v6 default: %v", err))
 		return
 	}
-	log.Printf("[prompts] worker prompt: dual-graph v6 default appended (one-time)")
+	slog.Info(fmt.Sprintf("[prompts] worker prompt: dual-graph v6 default appended (one-time)"))
 }
 
 // reporterToolCallMessage must unconditionally require reading get_finding_traffic once before writing the report.
@@ -989,7 +990,7 @@ func (s *Server) upgradeReporterTriggerMessage() {
 	defer func() { _ = s.m.pg.SetSetting(flag, "true") }() // attempt once
 	triggers, err := s.m.pg.ListTriggersFor("reporter")
 	if err != nil {
-		log.Printf("[reporter] failed to read triggers: %v", err)
+		slog.Info(fmt.Sprintf("[reporter] failed to read triggers: %v", err))
 		return
 	}
 	for _, t := range triggers {
@@ -998,10 +999,10 @@ func (s *Server) upgradeReporterTriggerMessage() {
 		}
 		t.ToolCallMessage = reporterToolCallMessage
 		if err := s.m.pg.UpdateTrigger(t); err != nil {
-			log.Printf("[reporter] failed to upgrade trigger message: %v", err)
+			slog.Info(fmt.Sprintf("[reporter] failed to upgrade trigger message: %v", err))
 			return
 		}
-		log.Printf("[reporter] trigger message upgraded to read and return evidence_version")
+		slog.Info(fmt.Sprintf("[reporter] trigger message upgraded to read and return evidence_version"))
 	}
 }
 
@@ -1022,17 +1023,17 @@ func (s *Server) seedReporterAgent() {
 	a, err := s.m.pg.CreateAgent("reporter", "Report writer",
 		"Detailed vulnerability report writing: triggers automatically when a vulnerability is found, fetches evidence and execution traces, then writes a Markdown report and writes it back.")
 	if err != nil {
-		log.Printf("[reporter] failed to create agent: %v", err)
+		slog.Info(fmt.Sprintf("[reporter] failed to create agent: %v", err))
 		return
 	}
 	if err := s.m.pg.SeedPromptIfEmpty(a.ID, agent.ReporterDefaultPrompt); err != nil {
-		log.Printf("[reporter] seed prompt failed: %v", err)
+		slog.Info(fmt.Sprintf("[reporter] seed prompt failed: %v", err))
 	}
 	// Trigger run policy: parallel + none — one report per vulnerability, several findings concurrently each writing its own.
 	// merge must be none: otherwise (default all) a wave of findings merges into one run and parallelism is pointless.
 	// maxParallel=5: at most 5 report sessions at once, avoiding a burst of too many LLM calls.
 	if err := s.m.pg.SetAgentTriggerBehavior("reporter", "parallel", "none", 5); err != nil {
-		log.Printf("[reporter] failed to set trigger run policy: %v", err)
+		slog.Info(fmt.Sprintf("[reporter] failed to set trigger run policy: %v", err))
 	}
 	// Bind the tools it needs: report writing + reading evidence/execution traces/situation.
 	if err := s.m.pg.AddAgentToToolBinding("reporter", []string{
@@ -1040,7 +1041,7 @@ func (s *Server) seedReporterAgent() {
 		"get_task_worker_trace", "list_task_worker_traces", "search_task_worker_traces",
 		"get_task_graph",
 	}); err != nil {
-		log.Printf("[reporter] failed to bind tools: %v", err)
+		slog.Info(fmt.Sprintf("[reporter] failed to bind tools: %v", err))
 	}
 	// Trigger: fires whenever report_finding is called (the tool returns "finding recorded: <id>" carrying the finding_id,
 	// and the task id is also in the trigger message).
@@ -1051,9 +1052,9 @@ func (s *Server) seedReporterAgent() {
 		ToolNames:       []string{"report_finding"},
 		ToolCallMessage: reporterToolCallMessage,
 	}); err != nil {
-		log.Printf("[reporter] failed to create trigger: %v", err)
+		slog.Info(fmt.Sprintf("[reporter] failed to create trigger: %v", err))
 	}
-	log.Printf("[reporter] seeded the 'report writer' agent + finding trigger")
+	slog.Info(fmt.Sprintf("[reporter] seeded the 'report writer' agent + finding trigger"))
 }
 
 // seedAutoReportFindingBinding adds "auto" to report_finding's binding ONCE so
@@ -1064,7 +1065,7 @@ func (s *Server) seedAutoReportFindingBinding() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("auto", []string{"report_finding"}); err != nil {
-		log.Printf("[auto] report_finding default binding failed: %v", err)
+		slog.Info(fmt.Sprintf("[auto] report_finding default binding failed: %v", err))
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -1080,7 +1081,7 @@ func (s *Server) seedPlannerDefaultBindings() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"report_finding"}); err != nil {
-		log.Printf("[planner] report_finding default binding failed: %v", err)
+		slog.Info(fmt.Sprintf("[planner] report_finding default binding failed: %v", err))
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -1097,7 +1098,7 @@ func (s *Server) seedPlannerListAssetsBinding() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"list_assets"}); err != nil {
-		log.Printf("[planner] list_assets default binding failed: %v", err)
+		slog.Info(fmt.Sprintf("[planner] list_assets default binding failed: %v", err))
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -1115,11 +1116,11 @@ func (s *Server) seedCompanyScopeRebind() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("planner", []string{"add_company_scope"}); err != nil {
-		log.Printf("[planner] add_company_scope default binding failed: %v", err)
+		slog.Info(fmt.Sprintf("[planner] add_company_scope default binding failed: %v", err))
 		return
 	}
 	if err := s.m.pg.RemoveAgentFromTool("worker", "add_company_scope"); err != nil {
-		log.Printf("[worker] failed to unbind add_company_scope: %v", err)
+		slog.Info(fmt.Sprintf("[worker] failed to unbind add_company_scope: %v", err))
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -1146,7 +1147,7 @@ func (s *Server) seedWorkerReadToolsUnbind() {
 		"list_facts", "list_companies", "list_worker_traces",
 	} {
 		if err := s.m.pg.RemoveAgentFromTool("worker", k); err != nil {
-			log.Printf("[worker] failed to unbind %s from worker: %v", k, err)
+			slog.Info(fmt.Sprintf("[worker] failed to unbind %s from worker: %v", k, err))
 			return // on error the flag is not set; retried on next startup
 		}
 	}
@@ -1170,7 +1171,7 @@ func (s *Server) seedTaskCredentialBindings() {
 	}
 	for _, agentKey := range []string{"worker", "pentest"} {
 		if err := s.m.pg.AddAgentToToolBinding(agentKey, []string{"save_task_credential", "list_task_credentials"}); err != nil {
-			log.Printf("[%s] task-credential default binding failed: %v", agentKey, err)
+			slog.Info(fmt.Sprintf("[%s] task-credential default binding failed: %v", agentKey, err))
 			return // flag not set; retried on next startup
 		}
 	}
@@ -1186,7 +1187,7 @@ func (s *Server) seedTaskCredentialBindings() {
 // no longer matches, so this needs no settings flag and is a no-op afterwards.
 func (s *Server) healListTaskCredentialsSchema() {
 	if _, err := s.m.pg.Exec(`UPDATE tools SET schema = schema - 'required', updated_at=now() WHERE key='list_task_credentials' AND schema->'required' = '[""]'::jsonb`); err != nil {
-		log.Printf("[tools] heal list_task_credentials schema failed: %v", err)
+		slog.Info(fmt.Sprintf("[tools] heal list_task_credentials schema failed: %v", err))
 	}
 }
 
@@ -1198,7 +1199,7 @@ func (s *Server) seedWorkerReadbackRebind() {
 	if err := s.m.pg.AddAgentToToolBinding("worker", []string{
 		"search_all_worker_traces", "get_worker_trace", "node_detail",
 	}); err != nil {
-		log.Printf("[worker] failed to re-bind look-back/detail tools: %v", err)
+		slog.Info(fmt.Sprintf("[worker] failed to re-bind look-back/detail tools: %v", err))
 		return // on error the flag is not set; retried on next startup
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -1222,7 +1223,7 @@ func (s *Server) seedAutoDefaultBindings() {
 	// manages company scopes, and adds goals/constraints to existing tasks.
 	keys = append(keys, "insert_assets", "add_company_scope", "list_assets", "set_goals", "set_constraints")
 	if err := s.m.pg.AddAgentToToolBinding("auto", keys); err != nil {
-		log.Printf("[auto] default binding failed: %v", err)
+		slog.Info(fmt.Sprintf("[auto] default binding failed: %v", err))
 		return
 	}
 	_ = s.m.pg.SetSetting(flag, "true")
@@ -1237,7 +1238,7 @@ func (s *Server) seedAutoGoalConstraintBindings() {
 		return
 	}
 	if err := s.m.pg.AddAgentToToolBinding("auto", []string{"set_goals", "set_constraints"}); err != nil {
-		log.Printf("[auto] set_goals/set_constraints default binding failed: %v", err)
+		slog.Info(fmt.Sprintf("[auto] set_goals/set_constraints default binding failed: %v", err))
 		return
 	}
 	refresh := map[string]bool{"set_goals": true, "set_constraints": true}
@@ -1247,7 +1248,7 @@ func (s *Server) seedAutoGoalConstraintBindings() {
 		}
 		schema, _ := json.Marshal(sd.Schema)
 		if err := s.m.pg.RefreshToolDefaults(sd.Key, sd.Desc, schema); err != nil {
-			log.Printf("[tools] refresh %s schema failed: %v", sd.Key, err)
+			slog.Info(fmt.Sprintf("[tools] refresh %s schema failed: %v", sd.Key, err))
 			return
 		}
 	}

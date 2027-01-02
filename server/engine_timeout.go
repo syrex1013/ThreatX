@@ -1,9 +1,10 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"fmt"
-	"log"
 	"strconv"
 	"sync/atomic"
 	"time"
@@ -121,7 +122,7 @@ func (e *Engine) resetSettledRun(taskID string) {
 	if e.m != nil && e.m.pg != nil {
 		if n, err := strconv.ParseInt(taskID, 10, 64); err == nil {
 			if err := e.m.pg.ClearRunEndReason(n); err != nil {
-				log.Printf("[budget] task %s failed to clear end_reason: %v", taskID, err)
+				slog.Info(fmt.Sprintf("[budget] task %s failed to clear end_reason: %v", taskID, err))
 			}
 		}
 	}
@@ -138,13 +139,13 @@ func (e *Engine) stampFirstRun(t *Task) {
 	}
 	dl, err := e.m.StampTaskFirstRun(t.ID)
 	if err != nil {
-		log.Printf("[deadline] task %s failed to stamp first_run: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[deadline] task %s failed to stamp first_run: %v", t.ID, err))
 		e.stamped.Delete(t.ID) // allow the next attempt to retry
 		return
 	}
 	if dl > 0 {
 		e.deadline.Store(t.ID, dl)
-		log.Printf("[deadline] task %s first run, deadline at %s", t.ID, time.Unix(dl, 0).Format("2006-01-02 15:04:05"))
+		slog.Info(fmt.Sprintf("[deadline] task %s first run, deadline at %s", t.ID, time.Unix(dl, 0).Format("2006-01-02 15:04:05")))
 	}
 }
 
@@ -228,9 +229,9 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
 		return
 	}
 	if budget {
-		log.Printf("[budget] task %s run budget exhausted, entering the settle sequence", t.ID)
+		slog.Info(fmt.Sprintf("[budget] task %s run budget exhausted, entering the settle sequence", t.ID))
 	} else {
-		log.Printf("[deadline] task %s reached the timeout limit, entering the settle sequence", t.ID)
+		slog.Info(fmt.Sprintf("[deadline] task %s reached the timeout limit, entering the settle sequence", t.ID))
 	}
 
 	hardBudget := budget && e.budgetHardExhausted(t.ID)
@@ -247,7 +248,7 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
 	hardStop := time.Now().Add(settleDrainGrace)
 	for e.inflightCount(t.ID) > 0 {
 		if time.Now().After(hardStop) {
-			log.Printf("[deadline] task %s drain timed out (%s), hard-cancelling running runs", t.ID, settleDrainGrace)
+			slog.Info(fmt.Sprintf("[deadline] task %s drain timed out (%s), hard-cancelling running runs", t.ID, settleDrainGrace))
 			e.cancelExec(t.ID, agent.AbortSettleDrainTimeout)
 			_ = sleepCtx(ctx, 3*time.Second) // give the worker branches a moment to persist/classify
 			break
@@ -264,7 +265,7 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
 	var met bool
 	if hardBudget || (budget && e.budgetHardExhausted(t.ID)) {
 		hardBudget = true
-		log.Printf("[budget] task %s lifetime spend exceeded hard ceiling, skipping final planner round", t.ID)
+		slog.Info(fmt.Sprintf("[budget] task %s lifetime spend exceeded hard ceiling, skipping final planner round", t.ID))
 	} else {
 		met = e.runFinalPlannerRound(ctx, t, budget)
 	}
@@ -300,11 +301,11 @@ func (e *Engine) settleTask(ctx context.Context, t *Task, budget bool) {
 	won, err := e.m.SetTaskStatusGuarded(t.ID, status, endReason)
 	switch {
 	case err != nil:
-		log.Printf("[deadline] task %s failed to settle the terminal state: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[deadline] task %s failed to settle the terminal state: %v", t.ID, err))
 	case won:
-		log.Printf("[deadline] task %s settle complete, terminal state=%s", t.ID, status)
+		slog.Info(fmt.Sprintf("[deadline] task %s settle complete, terminal state=%s", t.ID, status))
 	default:
-		log.Printf("[deadline] task %s was already terminal when settling, keeping the original state", t.ID)
+		slog.Info(fmt.Sprintf("[deadline] task %s was already terminal when settling, keeping the original state", t.ID))
 	}
 }
 
@@ -351,9 +352,9 @@ func (e *Engine) runFinalPlannerRound(ctx context.Context, t *Task, budget bool)
 	met, reason, err := planner.Plan(fctx, tTaskID, e.m.assets, t.Store, t.Goal, t.drainTriggers(), t.TargetGuard.Hooks(), emit)
 	e.EndLLMCall(t.ID)
 	if err != nil {
-		log.Printf("[deadline] task %s final planning error: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[deadline] task %s final planning error: %v", t.ID, err))
 	} else if met {
-		log.Printf("[deadline] task %s final judgment: goal met: %q", t.ID, reason)
+		slog.Info(fmt.Sprintf("[deadline] task %s final judgment: goal met: %q", t.ID, reason))
 	}
 	return met
 }

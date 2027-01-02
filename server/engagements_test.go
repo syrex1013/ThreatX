@@ -99,9 +99,21 @@ func TestEngagementHTTPCreateGetAssignDelete(t *testing.T) {
 		t.Fatalf("live dto engagement=%v want %d", dto.EngagementID, created.ID)
 	}
 
+	// An engagement that still owns tasks cannot be deleted.
 	delReq := httptest.NewRequest(http.MethodDelete, "/api/engagements/"+i64s(created.ID), nil)
 	delReq.SetPathValue("id", i64s(created.ID))
 	delRec := httptest.NewRecorder()
+	s.deleteEngagement(delRec, delReq)
+	if delRec.Code != http.StatusConflict {
+		t.Fatalf("delete with task status=%d body=%s, want 409", delRec.Code, delRec.Body.String())
+	}
+	// Moving the task to the Default engagement allows the delete.
+	if _, err := m.pg.Engagements().AssignTasks(0, []int64{taskNum}); err != nil {
+		t.Fatal(err)
+	}
+	delReq = httptest.NewRequest(http.MethodDelete, "/api/engagements/"+i64s(created.ID), nil)
+	delReq.SetPathValue("id", i64s(created.ID))
+	delRec = httptest.NewRecorder()
 	s.deleteEngagement(delRec, delReq)
 	if delRec.Code != http.StatusOK {
 		t.Fatalf("delete status=%d body=%s", delRec.Code, delRec.Body.String())
@@ -113,16 +125,12 @@ func TestEngagementHTTPCreateGetAssignDelete(t *testing.T) {
 	if delResp["deleted"] != float64(1) {
 		t.Fatalf("delete resp=%v", delResp)
 	}
-	dto = taskDTO(task, "created")
-	if dto.EngagementID != nil {
-		t.Fatalf("live dto retained engagement after delete: %v", *dto.EngagementID)
-	}
 	persisted, err := m.pg.GetTask(taskNum)
 	if err != nil || persisted == nil {
 		t.Fatalf("get task: %v", err)
 	}
-	if persisted.EngagementID != nil {
-		t.Fatalf("persisted engagement=%v want nil", persisted.EngagementID)
+	if persisted.EngagementID == nil || *persisted.EngagementID == created.ID {
+		t.Fatalf("persisted engagement=%v want non-nil Default engagement", persisted.EngagementID)
 	}
 }
 

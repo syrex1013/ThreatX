@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"errors"
 	"fmt"
@@ -74,7 +76,7 @@ func (s *Server) ReconcileIdleSandboxes(ctx context.Context) {
 	}
 	pts, err := s.m.pg.ListTasks()
 	if err != nil {
-		log.Printf("[sandbox] reconcile list tasks: %v", err)
+		slog.Info(fmt.Sprintf("[sandbox] reconcile list tasks: %v", err))
 		return
 	}
 	removed := 0
@@ -87,7 +89,7 @@ func (s *Server) ReconcileIdleSandboxes(ctx context.Context) {
 		_, derr := s.sandboxClient.Delete(dctx, id)
 		cancel()
 		if derr != nil && !errors.Is(derr, sandbox.ErrNotFound) {
-			log.Printf("[sandbox] reconcile delete task %s: %v", id, derr)
+			slog.Info(fmt.Sprintf("[sandbox] reconcile delete task %s: %v", id, derr))
 			continue
 		}
 		if derr == nil {
@@ -95,7 +97,7 @@ func (s *Server) ReconcileIdleSandboxes(ctx context.Context) {
 		}
 	}
 	if removed > 0 {
-		log.Printf("[sandbox] reconcile removed idle sandbox resources for %d task(s)", removed)
+		slog.Info(fmt.Sprintf("[sandbox] reconcile removed idle sandbox resources for %d task(s)", removed))
 	}
 }
 

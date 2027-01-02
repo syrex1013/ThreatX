@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"bytes"
 	"context"
 	"database/sql"
@@ -8,7 +10,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"net/http"
 	"path/filepath"
 	"strconv"
@@ -46,7 +47,7 @@ func (s *Server) seedFindingTrafficTools() {
 		}
 		raw, err := json.Marshal(schema)
 		if err != nil {
-			log.Printf("[evidence] tool schema: %v", err)
+			slog.Info(fmt.Sprintf("[evidence] tool schema: %v", err))
 			return
 		}
 		var obj map[string]json.RawMessage
@@ -68,7 +69,7 @@ func (s *Server) seedFindingTrafficTools() {
 		_, err = s.m.pg.Exec(`UPDATE tools SET schema=jsonb_set(schema,ARRAY['properties',$2::text],$3::jsonb,true),updated_at=now()
 WHERE key=$1 AND system AND NOT(COALESCE(schema->'properties','{}'::jsonb) ? $2)`, key, name, string(properties[name]))
 		if err != nil {
-			log.Printf("[evidence] upgrade tool %s: %v", key, err)
+			slog.Info(fmt.Sprintf("[evidence] upgrade tool %s: %v", key, err))
 			return
 		}
 	}

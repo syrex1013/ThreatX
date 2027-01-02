@@ -1,11 +1,12 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"strconv"
 
 	actool "github.com/Autumn-27/norma/tool"
@@ -24,7 +25,7 @@ func (s *Server) seedFindingWorkflowTools() {
 			// Log and leave the flag unset so the next startup retries; do not
 			// return, or a transient error here would also skip the reporter
 			// migration below — the two are independent.
-			log.Printf("[evidence] upgrade traffic_search description: %v", err)
+			slog.Info(fmt.Sprintf("[evidence] upgrade traffic_search description: %v", err))
 		} else {
 			_ = s.m.pg.SetSetting(hostSearchDescriptionFlag, "true")
 		}
@@ -34,7 +35,7 @@ func (s *Server) seedFindingWorkflowTools() {
 		// Same rule: only the original built-in text is replaced.
 		legacy := "Fetch the raw request/response of one captured traffic record by id (truncated when too large). Use together with traffic_search to avoid re-curling. A WebSocket (status 101) or SSE (text/event-stream) record shows only its handshake here; read its messages with traffic_messages."
 		if _, err := s.m.pg.Exec(`UPDATE tools SET description=$1,updated_at=now() WHERE key='traffic_get' AND system AND description=$2`, traffic.TrafficGetDescription, legacy); err != nil {
-			log.Printf("[evidence] upgrade traffic_get description: %v", err)
+			slog.Info(fmt.Sprintf("[evidence] upgrade traffic_get description: %v", err))
 		} else {
 			_ = s.m.pg.SetSetting(getRewriteDescriptionFlag, "true")
 		}
@@ -46,7 +47,7 @@ func (s *Server) seedFindingWorkflowTools() {
 	for _, key := range []string{"report_finding", "add_hint", "add_task_hint"} {
 		row, err := s.m.pg.GetTool(key)
 		if err != nil {
-			log.Printf("[evidence] load %s: %v", key, err)
+			slog.Info(fmt.Sprintf("[evidence] load %s: %v", key, err))
 			return
 		}
 		if row == nil || !row.System {
@@ -54,11 +55,11 @@ func (s *Server) seedFindingWorkflowTools() {
 		}
 		var schema map[string]any
 		if err := json.Unmarshal(row.Schema, &schema); err != nil {
-			log.Printf("[evidence] invalid schema for %s: %v", key, err)
+			slog.Info(fmt.Sprintf("[evidence] invalid schema for %s: %v", key, err))
 			return
 		}
 		if schema == nil {
-			log.Printf("[evidence] missing object schema for %s", key)
+			slog.Info(fmt.Sprintf("[evidence] missing object schema for %s", key))
 			return
 		}
 		props := objectProperty(schema, "properties")
@@ -88,7 +89,7 @@ func (s *Server) seedFindingWorkflowTools() {
 		raw, _ := json.Marshal(schema)
 		result, err := s.m.pg.Exec(`UPDATE tools SET schema=$2::jsonb,updated_at=now() WHERE key=$1 AND system AND schema=$3::jsonb`, key, string(raw), string(row.Schema))
 		if err != nil {
-			log.Printf("[evidence] upgrade %s: %v", key, err)
+			slog.Info(fmt.Sprintf("[evidence] upgrade %s: %v", key, err))
 			return
 		}
 		if n, _ := result.RowsAffected(); n != 1 {

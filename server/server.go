@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"crypto/x509"
 	"encoding/base64"
@@ -236,13 +238,13 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 			Mode:   s.sandboxMode,
 			Runner: s.sandboxClient,
 			OnUnavailable: func(taskID string, err error) {
-				log.Printf("[sandbox] runner unavailable for task %s (%v): pausing task (no local fallback)", taskID, err)
+				slog.Info(fmt.Sprintf("[sandbox] runner unavailable for task %s (%v): pausing task (no local fallback)", taskID, err))
 				// Persist the pause (lifecycle + engine) so the task shows as
 				// paused and the resume path accepts it; an engine-only pause
 				// left status=running with no agents and no way back.
 				if t, ok := s.m.Task(taskID); ok {
 					if _, perr := s.applyTaskControlWithCause(t, "pause", agent.AbortPausedByOrchestrator); perr != nil {
-						log.Printf("[sandbox] persist pause for task %s failed: %v (engine pause only)", taskID, perr)
+						slog.Info(fmt.Sprintf("[sandbox] persist pause for task %s failed: %v (engine pause only)", taskID, perr))
 						s.engine.Pause(taskID, agent.AbortPausedByOrchestrator)
 					}
 				} else {
@@ -335,10 +337,10 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		warnBrokenSkills(s.skillDir) // surface skills whose frontmatter silently failed to parse
 		s.seedOrchestrationTools()   // seed P2 cross-task orchestration tools into the tools table (bindable per agent)
 		if err := s.seedFindingRetester(); err != nil {
-			log.Printf("[retester] seed: %v", err)
+			slog.Info(fmt.Sprintf("[retester] seed: %v", err))
 		}
 		if err := s.seedFindingVerifier(); err != nil {
-			log.Printf("[verifier] seed: %v", err)
+			slog.Info(fmt.Sprintf("[verifier] seed: %v", err))
 		}
 		go s.evidenceStore().RunGC(s.ctx)
 		s.seedPythonInterpreter()     // custom script tool: detect the python interpreter at boot and store it (only when empty)
@@ -359,18 +361,18 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 	// precedence: persisted DB config > env.
 	if cfg, ok := s.loadLLMConfig(); ok {
 		if err := s.applyLLM(cfg); err != nil {
-			log.Printf("[engine] saved LLM config init failed — engine idle: %v", err)
+			slog.Info(fmt.Sprintf("[engine] saved LLM config init failed — engine idle: %v", err))
 		} else {
-			log.Printf("[engine] LLM configured from DB: %s / %s", cfg.Provider(), cfg.Model)
+			slog.Info(fmt.Sprintf("[engine] LLM configured from DB: %s / %s", cfg.Provider(), cfg.Model))
 		}
 	} else if cfg, ok := agent.FromEnv(); ok {
 		if err := s.applyLLM(cfg); err != nil {
-			log.Printf("[engine] env provider init failed — engine idle: %v", err)
+			slog.Info(fmt.Sprintf("[engine] env provider init failed — engine idle: %v", err))
 		} else {
-			log.Printf("[engine] LLM configured from env: %s / %s", cfg.Provider(), cfg.Model)
+			slog.Info(fmt.Sprintf("[engine] LLM configured from env: %s / %s", cfg.Provider(), cfg.Model))
 		}
 	} else {
-		log.Printf("[engine] no LLM provider configured — engine idle until set via /api/llm or env")
+		slog.Info(fmt.Sprintf("[engine] no LLM provider configured — engine idle until set via /api/llm or env"))
 	}
 	s.initTaskArchiveStore()
 	// Startup env readers have now run (NewManager for the DSN, the LLM provider
@@ -405,14 +407,14 @@ func (s *Server) restoreTaskRuntimes() {
 		// clear stale 'running' intents from a prior crash/restart (no live worker
 		// owns them) so they re-claim instead of spinning forever in the UI.
 		if n, err := t.Store.ResetAllRunningIntentsOnBoot(); err != nil {
-			log.Printf("[engine] task %s reset leftover running intents on boot: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[engine] task %s reset leftover running intents on boot: %v", t.ID, err))
 		} else if n > 0 {
-			log.Printf("[engine] task %s reset %d leftover running intents to open on boot", t.ID, n)
+			slog.Info(fmt.Sprintf("[engine] task %s reset %d leftover running intents to open on boot", t.ID, n))
 		}
 		if n, err := t.Store.FlushActivityOutbox(); err != nil {
-			log.Printf("[activity] task %s outbox: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[activity] task %s outbox: %v", t.ID, err))
 		} else if n > 0 {
-			log.Printf("[activity] task %s stored %d activities recovered from the outbox", t.ID, n)
+			slog.Info(fmt.Sprintf("[activity] task %s stored %d activities recovered from the outbox", t.ID, n))
 		}
 		if lifecycle.Paused {
 			s.engine.Pause(t.ID, agent.AbortPausedOnReload)
@@ -571,10 +573,10 @@ func (s *Server) reapplyActiveProfile() {
 		return
 	}
 	if err := s.applyLLM(cfg); err != nil {
-		log.Printf("[engine] reapply active profile failed: %v", err)
+		slog.Info(fmt.Sprintf("[engine] reapply active profile failed: %v", err))
 		return
 	}
-	log.Printf("[engine] LLM reapplied from active profile: %s / %s", cfg.Provider(), cfg.Model)
+	slog.Info(fmt.Sprintf("[engine] LLM reapplied from active profile: %s / %s", cfg.Provider(), cfg.Model))
 }
 
 // webSearchFor gates the global web-search opts (backend/key) by an agent's own
@@ -758,7 +760,7 @@ func (s *Server) providerForProfile(id int64) (llm.Provider, agent.Config, bool)
 	}
 	prov, err := cfg.NewProvider()
 	if err != nil {
-		log.Printf("[engine] build provider for LLM profile %d failed: %v", id, err)
+		slog.Info(fmt.Sprintf("[engine] build provider for LLM profile %d failed: %v", id, err))
 		return nil, agent.Config{}, false
 	}
 	prov = wrapRoleOrder(prov)
@@ -776,7 +778,7 @@ func (s *Server) providerForProfile(id int64) (llm.Provider, agent.Config, bool)
 		prov, cfg = e.prov, e.cfg
 	} else {
 		s.provByProfile[id] = &provEntry{prov: prov, cfg: cfg}
-		log.Printf("[engine] built provider for LLM profile %d (%s / %s)", id, cfg.Provider(), cfg.Model)
+		slog.Info(fmt.Sprintf("[engine] built provider for LLM profile %d (%s / %s)", id, cfg.Provider(), cfg.Model))
 	}
 	s.provCacheMu.Unlock()
 	return prov, cfg, true
@@ -840,6 +842,9 @@ func (s *Server) Handler() http.Handler {
 
 	s.registerCoreRoutes(mux)
 	s.registerUserRoutes(mux)
+	s.registerChainRunRoutes(mux)
+	s.registerIntegrationRoutes(mux)
+	s.registerEvalRoutes(mux)
 	s.registerTaskRoutes(mux)
 	s.registerWorkspaceRoutes(mux)
 	s.registerLLMRoutes(mux)
@@ -1067,7 +1072,7 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 	list := s.m.List()
 	metrics, err := s.m.PG().TaskListMetricsAll()
 	if err != nil {
-		log.Printf("[tasks] list metrics query failed — metrics zeroed: %v", err)
+		slog.Info(fmt.Sprintf("[tasks] list metrics query failed — metrics zeroed: %v", err))
 	}
 	archiveBlockers, _ := s.m.PG().TaskArchiveBlockers()
 	// company keeps the tasks scoped to that company (the sidebar switcher). A
@@ -1093,9 +1098,13 @@ func (s *Server) listTasks(w http.ResponseWriter, r *http.Request) {
 			engagementMiss = true
 		}
 	}
+	caller, hasCaller := identityFrom(r.Context())
 	dtos := make([]TaskDTO, 0, len(list))
 	for _, t := range list {
 		lifecycle := t.lifecycleSnapshot()
+		if hasCaller && caller.Restricted && caller.Role != db.RoleAdmin && !caller.allowsTaskEngagement(lifecycle.EngagementID) {
+			continue
+		}
 		if companyParam != "" && (companyErr != nil || !slices.Contains(lifecycle.CompanyIDs, companyID)) {
 			continue
 		}
@@ -1305,7 +1314,7 @@ func (s *Server) rerunIntent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	log.Printf("[task] #%s intent #%d reopened (rerun)", t.ID, iid)
+	slog.Info(fmt.Sprintf("[task] #%s intent #%d reopened (rerun)", t.ID, iid))
 	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": iid, "queued": queued})
 }
 
@@ -1355,7 +1364,7 @@ func (s *Server) rerunBlocked(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, 500, err.Error())
 			return
 		}
-		log.Printf("[task] #%s batch-reopened %d blocked intents", t.ID, n)
+		slog.Info(fmt.Sprintf("[task] #%s batch-reopened %d blocked intents", t.ID, n))
 	}
 	writeJSON(w, 200, map[string]any{"id": t.ID, "reopened": n, "queued": queued})
 }
@@ -1450,7 +1459,7 @@ func (s *Server) setLLM(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, "provider init failed: "+err.Error())
 		return
 	}
-	log.Printf("[engine] LLM configured via UI: %s / %s", cfg.Provider(), cfg.Model)
+	slog.Info(fmt.Sprintf("[engine] LLM configured via UI: %s / %s", cfg.Provider(), cfg.Model))
 	s.getLLM(w, r)
 }
 
@@ -1796,7 +1805,7 @@ func (s *Server) createTask(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 500, err.Error())
 		return
 	}
-	log.Printf("[task] created task #%s description=%q goal=%q", t.ID, req.Description, req.Goal)
+	slog.Info(fmt.Sprintf("[task] created task #%s description=%q goal=%q", t.ID, req.Description, req.Goal))
 	// Task credentials (#3): rows land after the task row commits; a bad entry
 	// fails the whole request so the UI never shows a half-configured task.
 	if len(req.Credentials) > 0 {
@@ -1983,12 +1992,12 @@ func (s *Server) llmHost() string {
 func (s *Server) seed(t *Task, text string) {
 	scheme, host, port, ok := parseTarget(text)
 	if !ok {
-		log.Printf("[seed] task %s: could not parse a target host/IP from %q; no site created (configure scope manually)", t.ID, text)
+		slog.Info(fmt.Sprintf("[seed] task %s: could not parse a target host/IP from %q; no site created (configure scope manually)", t.ID, text))
 		return
 	}
 	// P0-1 guard: never treat the configured LLM gateway as a target.
 	if gw := s.llmHost(); gw != "" && host == gw {
-		log.Printf("[seed] task %s: target %q is the LLM gateway; refusing it as a penetration-testing target", t.ID, host)
+		slog.Info(fmt.Sprintf("[seed] task %s: target %q is the LLM gateway; refusing it as a penetration-testing target", t.ID, host))
 		return
 	}
 
@@ -2017,7 +2026,7 @@ func (s *Server) seed(t *Task, text string) {
 			_ = t.Store.Anchor(begin, rootID)
 		}
 	}
-	log.Printf("[seed] task %s: target site %s", t.ID, u)
+	slog.Info(fmt.Sprintf("[seed] task %s: target site %s", t.ID, u))
 	// No Notify here: whether the first round fires is decided solely by engine.Run's HasActiveIntent (seed-intent tasks
 	// skip the first round). seed runs before Run; a Notify here would buffer into the channel and be consumed when plannerLoop
 	// starts, bypassing Run's gate → seed tasks would wrongly fire a first round.
@@ -2032,13 +2041,13 @@ func (s *Server) seedFirstIntent(t *Task) {
 	summary := fmt.Sprintf("Complete the task goal: %s (task: %s)", t.Goal, t.Description)
 	id, err := t.Store.AddIntent(map[string]any{"summary": summary}, 8, nil, "seed")
 	if err != nil {
-		log.Printf("[seed] task %s: failed to issue seed intent: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[seed] task %s: failed to issue seed intent: %v", t.ID, err))
 		return
 	}
 	if origin, _ := t.Store.OriginFactID(); origin > 0 {
 		_ = t.Store.Link(origin, db.RelDerivedFrom, id)
 	}
-	log.Printf("[seed] task %s: seed intent #%d issued", t.ID, id)
+	slog.Info(fmt.Sprintf("[seed] task %s: seed intent #%d issued", t.ID, id))
 }
 
 func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
@@ -2050,7 +2059,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	dto := taskDTO(t, s.resolvedTaskStatus(t))
 	metrics, err := s.m.PG().TaskListMetrics(t.ExpID)
 	if err != nil {
-		log.Printf("[tasks] detail metrics query failed for %s — metrics zeroed: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[tasks] detail metrics query failed for %s — metrics zeroed: %v", t.ID, err))
 	}
 	s.applyTaskMetrics(&dto, t, metrics)
 	// Best effort: only this task's blocker, not the whole relation table.
@@ -2060,7 +2069,7 @@ func (s *Server) getTask(w http.ResponseWriter, r *http.Request) {
 	// Best effort: a failed read leaves planning out, as when no row exists.
 	if t.Store != nil {
 		if progress, err := t.Store.PlanningProgress(r.Context()); err != nil {
-			log.Printf("[tasks] detail planning state query failed for %s: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[tasks] detail planning state query failed for %s: %v", t.ID, err))
 		} else {
 			dto.Planning = planningDTO(progress)
 		}
@@ -2088,13 +2097,13 @@ func (s *Server) taskCoverage(w http.ResponseWriter, r *http.Request) {
 	taskID, _ := strconv.ParseInt(t.ID, 10, 64)
 	cov, err := as.TaskCoverageWithSources(taskID)
 	if err != nil {
-		log.Printf("[coverage] coverage query failed for task %d: %v", taskID, err)
+		slog.Info(fmt.Sprintf("[coverage] coverage query failed for task %d: %v", taskID, err))
 		writeErr(w, 500, "coverage query failed")
 		return
 	}
 	cov.Enabled = true
 	if cov.CoverageLedger, err = as.CoverageLedger(taskID); err != nil {
-		log.Printf("[coverage] ledger query failed for task %d: %v", taskID, err)
+		slog.Info(fmt.Sprintf("[coverage] ledger query failed for task %d: %v", taskID, err))
 		writeErr(w, 500, "coverage ledger query failed")
 		return
 	}
@@ -2294,7 +2303,7 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 	tid, _ := strconv.ParseInt(t.ID, 10, 64)
 	meta, err := s.m.pg.FindingMetaByNodeID(tid)
 	if err != nil {
-		log.Printf("[findings] task=%s meta: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[findings] task=%s meta: %v", t.ID, err))
 	}
 	var aidSet []int64
 	for _, m := range meta {
@@ -2322,7 +2331,7 @@ func (s *Server) findings(w http.ResponseWriter, r *http.Request) {
 		}
 		sourceMeta, metaErr := s.m.pg.FindingMetaByNodeID(source.Task.TaskID)
 		if metaErr != nil {
-			log.Printf("[findings] source_task=%d meta: %v", source.Task.TaskID, metaErr)
+			slog.Info(fmt.Sprintf("[findings] source_task=%d meta: %v", source.Task.TaskID, metaErr))
 		}
 		var sourceAssetIDs []int64
 		for _, item := range sourceMeta {
@@ -2374,7 +2383,7 @@ func (s *Server) resolveAssetIDs(ids []int64) map[int64]*db.Asset {
 	}
 	list, err := s.m.pg.Assets().GetByIDs(uniq)
 	if err != nil {
-		log.Printf("[findings] resolve assets: %v", err)
+		slog.Info(fmt.Sprintf("[findings] resolve assets: %v", err))
 	}
 	for _, a := range list {
 		assets[a.ID] = a
@@ -2651,7 +2660,7 @@ func (s *Server) patchFinding(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if !notified && from != *body.Status {
-			log.Printf("[notify] status-change event not registered finding=%d %s→%s (status was updated)", id, from, *body.Status)
+			slog.Info(fmt.Sprintf("[notify] status-change event not registered finding=%d %s→%s (status was updated)", id, from, *body.Status))
 		}
 	}
 	if body.ReportState != nil {
@@ -2899,7 +2908,7 @@ func (s *Server) intents(w http.ResponseWriter, r *http.Request) {
 	if q.Get("before") == "" && q.Get("page") == "" {
 		in, err := t.Store.ListByKind(db.KindIntent, limit)
 		if err != nil {
-			log.Printf("[intents] task=%s limit=%d: %v", t.ID, limit, err)
+			slog.Info(fmt.Sprintf("[intents] task=%s limit=%d: %v", t.ID, limit, err))
 			writeErr(w, 500, err.Error())
 			return
 		}
@@ -2913,7 +2922,7 @@ func (s *Server) intents(w http.ResponseWriter, r *http.Request) {
 	before := int64(atoiDefault(q.Get("before"), 0))
 	in, hasMore, err := taskIntentHistoryPage(t.Store, before, limit, false, 0)
 	if err != nil {
-		log.Printf("[intents] task=%s before=%d limit=%d: %v", t.ID, before, limit, err)
+		slog.Info(fmt.Sprintf("[intents] task=%s before=%d limit=%d: %v", t.ID, before, limit, err))
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -3131,7 +3140,7 @@ func (s *Server) nodeAnchoredAssets(t *Task, nodeIDs []int64) map[string][]Findi
 	out := map[string][]FindingAssetDTO{}
 	anchors, err := t.Store.NodeAssets(nodeIDs)
 	if err != nil {
-		log.Printf("[broadcast] node assets: %v", err)
+		slog.Info(fmt.Sprintf("[broadcast] node assets: %v", err))
 		return out
 	}
 	var flat []int64
@@ -3184,7 +3193,7 @@ func (s *Server) activity(w http.ResponseWriter, r *http.Request) {
 		items, cursor, err = t.Store.ActivityList(nil, since, limit)
 	}
 	if err != nil {
-		log.Printf("[activity] task=%s since=%d limit=%d intent=%v: %v", t.ID, since, limit, intentPtr, err)
+		slog.Info(fmt.Sprintf("[activity] task=%s since=%d limit=%d intent=%v: %v", t.ID, since, limit, intentPtr, err))
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -3290,7 +3299,7 @@ func (s *Server) activityHistory(w http.ResponseWriter, r *http.Request) {
 	// local even when the opened worker transcript comes from a related task.
 	snapshot, err := t.Store.ActivityMaxID()
 	if err != nil {
-		log.Printf("[activity/history] task=%s session=%s snapshot: %v", t.ID, sess, err)
+		slog.Info(fmt.Sprintf("[activity/history] task=%s session=%s snapshot: %v", t.ID, sess, err))
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -3304,7 +3313,7 @@ func (s *Server) activityHistory(w http.ResponseWriter, r *http.Request) {
 		items, hasMore, err = store.ActivityPage(filter, before, limit)
 	}
 	if err != nil {
-		log.Printf("[activity/history] task=%s session=%s before=%d limit=%d: %v", t.ID, sess, before, limit, err)
+		slog.Info(fmt.Sprintf("[activity/history] task=%s session=%s before=%d limit=%d: %v", t.ID, sess, before, limit, err))
 		writeErr(w, 500, err.Error())
 		return
 	}
@@ -3569,7 +3578,7 @@ func (s *Server) streamActivity(w http.ResponseWriter, r *http.Request) {
 	for {
 		items, cursor, err := t.Store.ActivityList(intentPtr, since, replayBatch)
 		if err != nil {
-			log.Printf("[activity/stream] task=%s replay since=%d: %v", t.ID, since, err)
+			slog.Info(fmt.Sprintf("[activity/stream] task=%s replay since=%d: %v", t.ID, since, err))
 			return
 		}
 		for _, a := range items {
@@ -3789,7 +3798,7 @@ func (s *Server) getTrafficExchange(w http.ResponseWriter, r *http.Request) {
 	// (GET /api/traffic/stream); stream_kind is "" for an ordinary exchange.
 	count, kind, err := tr.StreamInfo(id)
 	if err != nil {
-		log.Printf("[traffic] stream info for %s: %v", id, err)
+		slog.Info(fmt.Sprintf("[traffic] stream info for %s: %v", id, err))
 	}
 	// The bodies alone do not say which exchange they belong to or when it was
 	// captured; the benchmark's R2 check needs both to credit a finding that
@@ -3798,7 +3807,7 @@ func (s *Server) getTrafficExchange(w http.ResponseWriter, r *http.Request) {
 	if meta, merr := tr.Meta(id); merr == nil {
 		out["id"], out["ts"] = meta.ID, meta.TS
 	} else {
-		log.Printf("[traffic] metadata for %s: %v", id, merr)
+		slog.Info(fmt.Sprintf("[traffic] metadata for %s: %v", id, merr))
 	}
 	writeJSON(w, 200, out)
 }
@@ -3932,7 +3941,7 @@ func (s *Server) getTrafficBlob(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", hash+".bin"))
 	if _, err := io.Copy(w, f); err != nil {
-		log.Printf("[traffic] blob %s download interrupted: %v", hash, err)
+		slog.Info(fmt.Sprintf("[traffic] blob %s download interrupted: %v", hash, err))
 	}
 }
 
@@ -4722,7 +4731,7 @@ func (s *Server) getReport(w http.ResponseWriter, r *http.Request) {
 	if s.m.pg != nil {
 		var err error
 		if quality, err = s.m.pg.FindingQualityByNodeID(taskID); err != nil {
-			log.Printf("[report] task=%s finding quality: %v", t.ID, err)
+			slog.Info(fmt.Sprintf("[report] task=%s finding quality: %v", t.ID, err))
 			writeErr(w, 500, "report unavailable: the finding quality lookup failed, retry")
 			return
 		}

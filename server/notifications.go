@@ -1,8 +1,10 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"encoding/json"
-	"log"
 	"net/http"
 	"strconv"
 )
@@ -30,7 +32,7 @@ func (s *Server) listNotifications(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := s.m.pg.ListPendingOperatorInputs()
 	if err != nil {
-		log.Printf("[notifications] list pending operator input: %v", err)
+		slog.Info(fmt.Sprintf("[notifications] list pending operator input: %v", err))
 		writeErr(w, http.StatusInternalServerError, "failed to list notifications")
 		return
 	}
@@ -77,7 +79,7 @@ func (s *Server) markNotificationsRead(w http.ResponseWriter, r *http.Request) {
 		marked, err = s.m.pg.MarkOperatorNotificationsRead(req.IDs)
 	}
 	if err != nil {
-		log.Printf("[notifications] mark read: %v", err)
+		slog.Info(fmt.Sprintf("[notifications] mark read: %v", err))
 		writeErr(w, http.StatusInternalServerError, "failed to mark notifications read")
 		return
 	}

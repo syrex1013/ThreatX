@@ -2,19 +2,19 @@ package server
 
 import (
 	"context"
-	"net"
-	"sort"
-	"strconv"
-	"syscall"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -85,15 +85,15 @@ type mullvadRelayList struct {
 }
 
 type mullvadProbeResult struct {
-	OK            bool   `json:"ok"`
-	CheckedAt     string `json:"checked_at,omitempty"`
-	ExitIP        string `json:"exit_ip,omitempty"`
-	Country       string `json:"country,omitempty"`
-	City          string `json:"city,omitempty"`
-	MullvadExit   bool   `json:"mullvad_exit,omitempty"`
-	ExitHostname  string `json:"exit_hostname,omitempty"`
-	LatencyMS     int64  `json:"latency_ms,omitempty"`
-	Error         string `json:"error,omitempty"`
+	OK           bool   `json:"ok"`
+	CheckedAt    string `json:"checked_at,omitempty"`
+	ExitIP       string `json:"exit_ip,omitempty"`
+	Country      string `json:"country,omitempty"`
+	City         string `json:"city,omitempty"`
+	MullvadExit  bool   `json:"mullvad_exit,omitempty"`
+	ExitHostname string `json:"exit_hostname,omitempty"`
+	LatencyMS    int64  `json:"latency_ms,omitempty"`
+	Error        string `json:"error,omitempty"`
 }
 
 type mullvadStatus struct {
@@ -133,9 +133,9 @@ var (
 )
 
 type latencySample struct {
-	ms   int64
-	at   time.Time
-	ok   bool
+	ms int64
+	at time.Time
+	ok bool
 }
 
 const (
@@ -532,11 +532,11 @@ func probeMullvad(ctx context.Context, proxyURL string) mullvadProbeResult {
 			res.Error = fmt.Sprintf("probe status %d", resp.StatusCode)
 		} else {
 			var p struct {
-				IP                       string `json:"ip"`
-				Country                  string `json:"country"`
-				City                     string `json:"city"`
-				MullvadExitIP            bool   `json:"mullvad_exit_ip"`
-				MullvadExitIPHostname    string `json:"mullvad_exit_ip_hostname"`
+				IP                    string `json:"ip"`
+				Country               string `json:"country"`
+				City                  string `json:"city"`
+				MullvadExitIP         bool   `json:"mullvad_exit_ip"`
+				MullvadExitIPHostname string `json:"mullvad_exit_ip_hostname"`
 			}
 			if jerr := json.Unmarshal(body, &p); jerr != nil {
 				res.Error = "probe parse: " + jerr.Error()

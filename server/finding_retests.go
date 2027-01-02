@@ -1,12 +1,13 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/http"
 	"net/url"
 	"os"
@@ -61,7 +62,7 @@ func (s *Server) a2aVerifyRecordedFinding(findingID int64, severity string) {
 	}
 	f, err := pg.GetFinding(findingID)
 	if err != nil || f == nil {
-		log.Printf("[a2a-verify] finding %d read failed: %v", findingID, err)
+		slog.Info(fmt.Sprintf("[a2a-verify] finding %d read failed: %v", findingID, err))
 		return
 	}
 	msg := fmt.Sprintf("Verify vulnerability finding #%d [%s/%s] %s.\nSummary: %s\nEvidence: %s\nReply with exactly one verdict line first: CONFIRMED, REFUTED or INCONCLUSIVE, followed by one sentence of reasoning. Do not add new findings.",
@@ -70,7 +71,7 @@ func (s *Server) a2aVerifyRecordedFinding(findingID int64, severity string) {
 	defer cancel()
 	res, err := s.a2aSendHook(ctx, agent.A2ASendInput{URL: verifierURL, Message: msg, Wait: true})
 	if err != nil {
-		log.Printf("[a2a-verify] verifier call failed for finding %d: %v", findingID, err)
+		slog.Info(fmt.Sprintf("[a2a-verify] verifier call failed for finding %d: %v", findingID, err))
 		return
 	}
 	upper := strings.ToUpper(res.Summary)
@@ -97,7 +98,7 @@ func (s *Server) a2aVerifyRecordedFinding(findingID int64, severity string) {
 	}
 	if verdict == "REFUTED" && f.VerificationStatus != db.VerificationVerified {
 		if err := pg.SetFindingVerification(findingID, db.VerificationFalsePositive, f.PoELevel, note); err != nil {
-			log.Printf("[a2a-verify] downgrade failed for finding %d: %v", findingID, err)
+			slog.Info(fmt.Sprintf("[a2a-verify] downgrade failed for finding %d: %v", findingID, err))
 		}
 	}
 }
@@ -258,18 +259,18 @@ func (s *Server) queueFindingRetest(findingID int64, notes string) bool {
 	}
 	a, err := pg.GetAgentByKey(db.FindingRetestAgentKey)
 	if err != nil || a == nil || !a.Enabled {
-		log.Printf("[retest] retest skipped for finding %d: retest agent unavailable (%v)", findingID, err)
+		slog.Info(fmt.Sprintf("[retest] retest skipped for finding %d: retest agent unavailable (%v)", findingID, err))
 		return false
 	}
 	for _, key := range []string{"get_finding_retest_context", "record_finding_retest_result"} {
 		t, err := pg.GetTool(key)
 		if err != nil || t == nil || !t.Enabled || !slices.Contains(t.Agents, a.Key) {
-			log.Printf("[retest] retest skipped for finding %d: tool %s not bound (%v)", findingID, key, err)
+			slog.Info(fmt.Sprintf("[retest] retest skipped for finding %d: tool %s not bound (%v)", findingID, key, err))
 			return false
 		}
 	}
 	if s.resolveChatAgent(&db.Conversation{AgentKey: a.Key}) == nil {
-		log.Printf("[retest] retest skipped for finding %d: chat agent unavailable", findingID)
+		slog.Info(fmt.Sprintf("[retest] retest skipped for finding %d: chat agent unavailable", findingID))
 		return false
 	}
 	if s.ctx.Err() != nil {
@@ -277,7 +278,7 @@ func (s *Server) queueFindingRetest(findingID int64, notes string) bool {
 	}
 	retest, conv, created, err := pg.CreateFindingRetest(s.ctx, findingID, notes)
 	if err != nil {
-		log.Printf("[retest] retest queue failed for finding %d: %v", findingID, err)
+		slog.Info(fmt.Sprintf("[retest] retest queue failed for finding %d: %v", findingID, err))
 		return false
 	}
 	if created && conv != nil {
@@ -323,12 +324,12 @@ func (s *Server) sweepDueRetests() {
 	}
 	ids, err := s.m.pg.FindingRetestsDue(interval, 3)
 	if err != nil {
-		log.Printf("[retest] scheduled sweep query failed: %v", err)
+		slog.Info(fmt.Sprintf("[retest] scheduled sweep query failed: %v", err))
 		return
 	}
 	for _, id := range ids {
 		if s.queueFindingRetest(id, "scheduled retest: last check older than "+interval.String()) {
-			log.Printf("[retest] scheduled retest queued for finding %d", id)
+			slog.Info(fmt.Sprintf("[retest] scheduled retest queued for finding %d", id))
 		}
 	}
 }
@@ -445,7 +446,7 @@ func (s *Server) finishRetest(id int64, status, reason string) {
 	}
 	if err := s.m.pg.FinishFindingRetestGated(id, status, reason, allowUpgrade); err != nil {
 		// Surface failure to the conversation runner rather than inventing a result.
-		log.Printf("[retest %d] finish: %v", id, err)
+		slog.Info(fmt.Sprintf("[retest %d] finish: %v", id, err))
 		return
 	}
 	// A completed reproduced retest is an independent verification that upgrades
@@ -457,7 +458,7 @@ func (s *Server) finishRetest(id int64, status, reason string) {
 	if findingID == 0 || err != nil {
 		findingID, err = s.m.pg.FindingIDForRetest(id)
 		if err != nil {
-			log.Printf("[retest %d] resolve finding: %v", id, err)
+			slog.Info(fmt.Sprintf("[retest %d] resolve finding: %v", id, err))
 			return
 		}
 	}
@@ -471,7 +472,7 @@ func (s *Server) finishRetest(id int64, status, reason string) {
 func (s *Server) retestPredicateAllowsUpgrade(findingID int64) bool {
 	tr, err := s.m.pg.GetFindingTraffic(context.Background(), findingID)
 	if err != nil {
-		log.Printf("[retest] predicate lookup failed for finding %d: %v", findingID, err)
+		slog.Info(fmt.Sprintf("[retest] predicate lookup failed for finding %d: %v", findingID, err))
 		return false
 	}
 	var proofs, baselines []db.FindingTrafficBinding

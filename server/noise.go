@@ -1,7 +1,9 @@
 package server
 
 import (
-	"log"
+	"fmt"
+	"log/slog"
+
 	"net/http"
 
 	"github.com/syrex1013/ThreatX/db"
@@ -13,13 +15,13 @@ import (
 func startupNoiseProfile(pg *db.DB) egress.Profile {
 	v, ok, err := pg.GetSetting(settingNoiseProfile)
 	if err != nil {
-		log.Printf("[egress] read %s setting: %v; using THREATX_NOISE_PROFILE", settingNoiseProfile, err)
+		slog.Info(fmt.Sprintf("[egress] read %s setting: %v; using THREATX_NOISE_PROFILE", settingNoiseProfile, err))
 	}
 	if ok {
 		if p, valid := egress.ProfileByName(v); valid {
 			return p
 		}
-		log.Printf("[egress] stored %s=%q is not off, quiet, balanced or aggressive; using THREATX_NOISE_PROFILE", settingNoiseProfile, v)
+		slog.Info(fmt.Sprintf("[egress] stored %s=%q is not off, quiet, balanced or aggressive; using THREATX_NOISE_PROFILE", settingNoiseProfile, v))
 	}
 	return egress.ProfileFromEnv()
 }

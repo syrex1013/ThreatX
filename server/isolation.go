@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"fmt"
 	"log"
 	"os"
@@ -76,9 +78,9 @@ type IsolationTargets struct {
 // is explicitly set.
 func EnforceIsolation(goos string, p ExecPrivilege, selfTest error, allowUnisolated bool) (IsolationStatus, error) {
 	if selfTest == nil {
-		log.Printf("[isolation] self-test passed: agent processes and file tools run as the executor and cannot reach the server's secrets")
+		slog.Info(fmt.Sprintf("[isolation] self-test passed: agent processes and file tools run as the executor and cannot reach the server's secrets"))
 		if allowUnisolated {
-			log.Printf("[isolation] %s=1 / -%s is set and not needed: the self-test passed", AllowUnisolatedEnv, DevNoIsolationFlag)
+			slog.Info(fmt.Sprintf("[isolation] %s=1 / -%s is set and not needed: the self-test passed", AllowUnisolatedEnv, DevNoIsolationFlag))
 		}
 		return IsolationStatus{Mode: IsolationIsolated}, nil
 	}

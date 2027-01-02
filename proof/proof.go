@@ -45,6 +45,22 @@ type Snapshot struct {
 	Body     string
 }
 
+// OracleData carries class-specific confirmation signals that cannot be
+// derived from the proof/baseline bodies alone.
+type OracleData struct {
+	// OOBToken is the canary token embedded in the blind payload; OOBHits lists
+	// callbacks observed at the out-of-band listener.
+	OOBToken string   `json:"oob_token,omitempty"`
+	OOBHits  []string `json:"oob_hits,omitempty"`
+	// TimeDelayMS / BaselineDelayMS are response durations for time-blind SQLi.
+	TimeDelayMS     int64 `json:"time_delay_ms,omitempty"`
+	BaselineDelayMS int64 `json:"baseline_delay_ms,omitempty"`
+	// SecondPrincipal is the authorized owner's response for an IDOR check.
+	SecondPrincipal []Snapshot `json:"second_principal,omitempty"`
+	// Marker is a unique command-output marker required for RCE/upload proofs.
+	Marker string `json:"marker,omitempty"`
+}
+
 // FindingInput carries the bound traffic and the agent's evidence claim.
 type FindingInput struct {
 	VulnClass string
@@ -52,6 +68,7 @@ type FindingInput struct {
 	Quotes    []string
 	Proofs    []Snapshot
 	Baselines []Snapshot
+	Oracle    OracleData
 	// MinPOE and MinQuoteRunes default to the package constants when zero.
 	MinPOE        int
 	MinQuoteRunes int
@@ -109,6 +126,41 @@ func classTokens(vulnClass string) []string {
 	})
 }
 
+func hasClassToken(vulnClass string, want ...string) bool {
+	for _, tok := range classTokens(vulnClass) {
+		for _, w := range want {
+			if tok == w {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func oobRequired(vulnClass string) bool {
+	return hasClassToken(vulnClass, "blind", "oob", "xxe", "blind_ssrf", "blindssrf", "blind_sqli", "blindsqli")
+}
+
+func timeBlindOracle(in FindingInput) bool {
+	if !hasClassToken(in.VulnClass, "sqli", "sql", "sqlblind", "time", "timeblind") {
+		return false
+	}
+	const minDelay, minDelta = 2000, 1500
+	return in.Oracle.TimeDelayMS >= minDelay && in.Oracle.TimeDelayMS-in.Oracle.BaselineDelayMS >= minDelta
+}
+
+func oobConfirmed(in FindingInput) bool {
+	if strings.TrimSpace(in.Oracle.OOBToken) == "" {
+		return false
+	}
+	for _, hit := range in.Oracle.OOBHits {
+		if strings.Contains(hit, in.Oracle.OOBToken) || strings.Contains(in.Oracle.OOBToken, hit) && hit != "" {
+			return true
+		}
+	}
+	return false
+}
+
 // VerifyFinding applies the shared verification predicate: bound proof traffic,
 // POE at or above the minimum, quotable evidence present in the proof body and
 // absent from the benign baseline control, plus class-specific oracles.
@@ -129,6 +181,35 @@ func VerifyFinding(in FindingInput) Decision {
 	}
 	if in.POE < minPOE {
 		return Decision{Code: CodePOE, Reason: fmt.Sprintf("POE L%d below L3", in.POE)}
+	}
+	// Class-specific oracles that can confirm without a quoted body diff.
+	if hasClassToken(in.VulnClass, "rce", "upload", "command", "command_injection") && strings.TrimSpace(in.Oracle.Marker) != "" {
+		marker := normalizeOracleMarker(in.Oracle.Marker)
+		found := false
+		for _, p := range in.Proofs {
+			if strings.Contains(NormalizeText(p.Body), marker) {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return Decision{Code: CodeClassOracle, Reason: "rce/upload oracle: unique command marker not observed in proof body"}
+		}
+		return Decision{Verified: true}
+	}
+	if strings.TrimSpace(in.Oracle.OOBToken) != "" {
+		if oobConfirmed(in) {
+			return Decision{Verified: true}
+		}
+		if oobRequired(in.VulnClass) {
+			return Decision{Code: CodeClassOracle, Reason: "OOB canary token was not triggered at the out-of-band listener"}
+		}
+	}
+	if oobRequired(in.VulnClass) && strings.TrimSpace(in.Oracle.OOBToken) == "" {
+		return Decision{Code: CodeClassOracle, Reason: "blind/OOB class requires an out-of-band canary confirmation"}
+	}
+	if timeBlindOracle(in) {
+		return Decision{Verified: true}
 	}
 	if len(in.Quotes) == 0 {
 		return Decision{Code: CodeNoQuotes, Reason: "no evidence quotes provided"}
@@ -175,8 +256,34 @@ func VerifyFinding(in FindingInput) Decision {
 	if err := classOracle(in.VulnClass, in.Proofs, in.Baselines, checked[0]); err != nil {
 		return Decision{Code: CodeClassOracle, Reason: err.Error()}
 	}
+	if err := idorOracle(in); err != nil {
+		return Decision{Code: CodeClassOracle, Reason: err.Error()}
+	}
 	return Decision{Verified: true}
 }
+
+// idorOracle requires proof that an authorized second principal (the object's
+// owner) observes the same body as the unauthorized proof request.
+func idorOracle(in FindingInput) error {
+	if !hasClassToken(in.VulnClass, "idor", "bola", "object", "broken") {
+		return nil
+	}
+	if len(in.Oracle.SecondPrincipal) == 0 {
+		return errors.New("idor oracle: bind the authorized owner's response as second_principal evidence")
+	}
+	proofSet := map[string]bool{}
+	for _, p := range in.Proofs {
+		proofSet[proofBody(in.VulnClass, p.Body)] = true
+	}
+	for _, sp := range in.Oracle.SecondPrincipal {
+		if proofSet[proofBody(in.VulnClass, sp.Body)] {
+			return nil
+		}
+	}
+	return errors.New("idor oracle: proof response does not match the authorized owner's response")
+}
+
+func normalizeOracleMarker(m string) string { return NormalizeText(strings.TrimSpace(m)) }
 
 func quoteInBodies(nq string, bodies []string) bool {
 	for _, b := range bodies {

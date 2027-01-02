@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -117,7 +119,7 @@ func loadOrCreateJWTKey(keyDir, dataDir string) ([]byte, error) {
 	if err := writeNewJWTKey(path, buf); err != nil {
 		return nil, fmt.Errorf("write jwt key: %w", err)
 	}
-	log.Printf("[auth] new JWT key written to %s", path)
+	slog.Info(fmt.Sprintf("[auth] new JWT key written to %s", path))
 	return buf, nil
 }
 
@@ -136,16 +138,16 @@ func migrateJWTKey(dst, dataDir string) error {
 			continue
 		}
 		if err != nil {
-			log.Printf("[auth] cannot read legacy JWT key %s: %v", src, err)
+			slog.Info(fmt.Sprintf("[auth] cannot read legacy JWT key %s: %v", src, err))
 			continue
 		}
 		if err := writeNewJWTKey(dst, data); err != nil {
 			return fmt.Errorf("migrate jwt key from %s: %w", src, err)
 		}
 		if err := os.Remove(src); err != nil {
-			log.Printf("[auth] JWT key copied to %s but the old file %s could not be removed: %v", dst, src, err)
+			slog.Info(fmt.Sprintf("[auth] JWT key copied to %s but the old file %s could not be removed: %v", dst, src, err))
 		}
-		log.Printf("[auth] JWT key migrated from %s to %s", src, dst)
+		slog.Info(fmt.Sprintf("[auth] JWT key migrated from %s to %s", src, dst))
 		return nil
 	}
 	return nil
@@ -249,6 +251,34 @@ type Identity struct {
 	UserID   int64
 	Kind     string // session | user | token
 	TokenID  int64
+	// Restricted limits engagement-scoped access to EngagementIDs.
+	Restricted    bool
+	EngagementIDs []int64
+}
+
+// allowsEngagement reports whether this caller may access an engagement. A
+// task with no engagement is visible to unrestricted callers only when it is
+// not engagement-restricted.
+func (id Identity) allowsEngagement(engID int64) bool {
+	if id.Role == db.RoleAdmin || !id.Restricted {
+		return true
+	}
+	for _, allowed := range id.EngagementIDs {
+		if allowed == engID {
+			return true
+		}
+	}
+	return false
+}
+
+func (id Identity) allowsTaskEngagement(engID *int64) bool {
+	if id.Role == db.RoleAdmin || !id.Restricted {
+		return true
+	}
+	if engID == nil {
+		return false
+	}
+	return id.allowsEngagement(*engID)
 }
 
 type identityKey struct{}
@@ -276,7 +306,13 @@ func (s *Server) authenticate(r *http.Request) (Identity, bool) {
 		if err != nil || t == nil || u == nil {
 			return Identity{}, false
 		}
-		return Identity{Username: u.Username, Role: t.Role, UserID: u.ID, Kind: "token", TokenID: t.ID}, true
+		id := Identity{Username: u.Username, Role: t.Role, UserID: u.ID, Kind: "token", TokenID: t.ID}
+		if t.Role != db.RoleAdmin {
+			if restricted, ids, err := s.m.pg.UserEngagementScope(u.ID); err == nil && restricted {
+				id.Restricted, id.EngagementIDs = true, ids
+			}
+		}
+		return id, true
 	}
 	claims, err := parseSessionClaims(tok, s.jwtKey)
 	if err != nil {
@@ -291,7 +327,13 @@ func (s *Server) authenticate(r *http.Request) (Identity, bool) {
 			u.Role != claims.Role || u.TokenVersion != claims.Pwd {
 			return Identity{}, false
 		}
-		return Identity{Username: u.Username, Role: u.Role, UserID: u.ID, Kind: "user"}, true
+		id := Identity{Username: u.Username, Role: u.Role, UserID: u.ID, Kind: "user"}
+		if u.Role != db.RoleAdmin {
+			if restricted, ids, err := s.m.pg.UserEngagementScope(u.ID); err == nil && restricted {
+				id.Restricted, id.EngagementIDs = true, ids
+			}
+		}
+		return id, true
 	}
 	// Built-in administrator session: password-version epoch semantics.
 	if s.pwdState.Load() == pwdUnreadable {
@@ -330,6 +372,10 @@ func roleAllows(role, method, path string) bool {
 	case path == "/api/settings" && method != http.MethodGet:
 		return false
 	case strings.HasPrefix(path, "/api/c2"):
+		return false
+	case strings.HasPrefix(path, "/api/admin"):
+		return false
+	case path == "/api/integrations" || strings.HasPrefix(path, "/api/integrations/"):
 		return false
 	}
 	return true
@@ -505,6 +551,10 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeErr(w, 403, "forbidden for role "+id.Role)
 			return
 		}
+		if msg := s.engagementScopeDenied(r, id); msg != "" {
+			writeErr(w, 403, msg)
+			return
+		}
 		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	})
 }
@@ -523,7 +573,12 @@ func (s *Server) authStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 503, errDataSourceUnavailable)
 		return
 	}
-	writeJSON(w, 200, map[string]any{"initialized": hash != ""})
+	cfg, oidcOn := s.oidcConfig()
+	out := map[string]any{"initialized": hash != "", "oidc_enabled": oidcOn}
+	if oidcOn {
+		out["oidc_name"] = cfg.Name
+	}
+	writeJSON(w, 200, out)
 }
 
 // setupTokenOut is where the setup token is printed: the stderr of the process.
@@ -550,13 +605,13 @@ func (s *Server) initSetupToken() {
 			}
 			break
 		}
-		log.Printf("[auth] password lookup attempt %d/3: %v", attempt, err)
+		slog.Info(fmt.Sprintf("[auth] password lookup attempt %d/3: %v", attempt, err))
 		if attempt < 3 {
 			time.Sleep(time.Duration(attempt) * 100 * time.Millisecond)
 		}
 	}
 	if err != nil {
-		log.Printf("[auth] password lookup failed; not issuing a setup token: %v", err)
+		slog.Info(fmt.Sprintf("[auth] password lookup failed; not issuing a setup token: %v", err))
 		return
 	}
 	buf := make([]byte, 16)
@@ -587,13 +642,13 @@ func (s *Server) loadPasswordVersion() {
 		if err == nil {
 			break
 		}
-		log.Printf("[auth] password version attempt %d/3: %v", attempt, err)
+		slog.Info(fmt.Sprintf("[auth] password version attempt %d/3: %v", attempt, err))
 		if attempt < 3 {
 			time.Sleep(time.Duration(attempt) * 100 * time.Millisecond)
 		}
 	}
 	if err != nil {
-		log.Printf("[auth] password version unreadable; rejecting sessions until login can read it: %v", err)
+		slog.Info(fmt.Sprintf("[auth] password version unreadable; rejecting sessions until login can read it: %v", err))
 		s.pwdState.Store(pwdUnreadable)
 		return
 	}
@@ -604,7 +659,7 @@ func (s *Server) loadPasswordVersion() {
 	}
 	n, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || n < 0 {
-		log.Printf("[auth] password version %q is not a counter; rejecting sessions until login can read it", raw)
+		slog.Info(fmt.Sprintf("[auth] password version %q is not a counter; rejecting sessions until login can read it", raw))
 		s.pwdState.Store(pwdUnreadable)
 		return
 	}

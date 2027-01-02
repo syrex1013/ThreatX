@@ -134,6 +134,20 @@ func Load() (*Pack, error) {
 }
 
 // SourceNames returns the embedded source names in stable order.
+// Entries returns a copy of all taxonomy entries in one source (e.g. wstg).
+func (p *Pack) Entries(source string) []Entry {
+	if p == nil {
+		return nil
+	}
+	s, ok := p.sources[strings.ToLower(strings.TrimSpace(source))]
+	if !ok {
+		return nil
+	}
+	out := make([]Entry, len(s.entries))
+	copy(out, s.entries)
+	return out
+}
+
 func (p *Pack) SourceNames() []string {
 	if p == nil {
 		return nil
@@ -353,28 +367,28 @@ func (p *Pack) RankTechniques(query string, extra []string, limit int) []Entry {
 // techniqueSynonymGroups expands common vulnerability shorthand into the words
 // the knowledge pack uses, so "sqli" still matches "SQL Injection".
 var techniqueSynonymGroups = map[string][]string{
-	"sqli":      {"sql", "injection"},
-	"nosqli":    {"nosql", "injection"},
-	"xss":       {"cross", "site", "scripting"},
-	"ssrf":      {"server", "side", "request", "forgery"},
-	"ssti":      {"template", "injection"},
-	"rce":       {"code", "command", "execution"},
-	"lfi":       {"file", "include", "traversal"},
-	"csrf":      {"cross", "site", "request", "forgery"},
-	"cors":      {"cross", "origin", "resource", "sharing"},
-	"xxe":       {"xml", "external", "entity"},
-	"idor":      {"insecure", "direct", "object", "reference", "authorization"},
-	"bola":      {"object", "level", "authorization"},
-	"bfla":      {"function", "level", "authorization"},
-	"jwt":       {"json", "web", "token"},
-	"oauth":     {"oauth", "authorization", "openid"},
-	"saml":      {"saml", "assertion"},
-	"race":      {"race", "condition", "timing"},
-	"dos":       {"denial", "resource"},
-	"redos":     {"regular", "expression", "denial"},
-	"ato":       {"account", "takeover", "authentication"},
-	"mfa":       {"multi", "factor", "authentication"},
-	"2fa":       {"multi", "factor", "authentication"},
+	"sqli":   {"sql", "injection"},
+	"nosqli": {"nosql", "injection"},
+	"xss":    {"cross", "site", "scripting"},
+	"ssrf":   {"server", "side", "request", "forgery"},
+	"ssti":   {"template", "injection"},
+	"rce":    {"code", "command", "execution"},
+	"lfi":    {"file", "include", "traversal"},
+	"csrf":   {"cross", "site", "request", "forgery"},
+	"cors":   {"cross", "origin", "resource", "sharing"},
+	"xxe":    {"xml", "external", "entity"},
+	"idor":   {"insecure", "direct", "object", "reference", "authorization"},
+	"bola":   {"object", "level", "authorization"},
+	"bfla":   {"function", "level", "authorization"},
+	"jwt":    {"json", "web", "token"},
+	"oauth":  {"oauth", "authorization", "openid"},
+	"saml":   {"saml", "assertion"},
+	"race":   {"race", "condition", "timing"},
+	"dos":    {"denial", "resource"},
+	"redos":  {"regular", "expression", "denial"},
+	"ato":    {"account", "takeover", "authentication"},
+	"mfa":    {"multi", "factor", "authentication"},
+	"2fa":    {"multi", "factor", "authentication"},
 
 	"deserial":  {"deserialization"},
 	"mass":      {"mass", "assignment"},

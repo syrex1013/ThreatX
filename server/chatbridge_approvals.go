@@ -1,6 +1,8 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
@@ -8,7 +10,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"log"
 	"strings"
 	"time"
 
@@ -78,19 +79,19 @@ func (s *Server) pushChatBridgeApprovals(ctx context.Context, kind string, tr ch
 	// (or a chat of unknown type) only when at least one user is allowed.
 	pushes, err := s.m.PG().ChatBridgeApprovalsToPush(ctx, kind, b.AllowedChats, len(b.AllowedUsers) > 0, chatBridgeApprovalBatch)
 	if err != nil {
-		log.Printf("%s list approval requests to push: %v", tag, err)
+		slog.Info(fmt.Sprintf("%s list approval requests to push: %v", tag, err))
 		return
 	}
 	for _, p := range pushes {
 		nonce, err := newApprovalNonce()
 		if err != nil {
-			log.Printf("%s approval nonce: %v", tag, err)
+			slog.Info(fmt.Sprintf("%s approval nonce: %v", tag, err))
 			return
 		}
 		text := s.approvalMessage(p, b.ShareText)
 		id, created, err := s.m.PG().CreateChatBridgeApproval(ctx, kind, p.ChatID, p.PendingID, approvalNonceHash(nonce), text, time.Now().Add(chatBridgeApprovalTTL))
 		if err != nil {
-			log.Printf("%s record approval push of request %d: %v", tag, p.PendingID, err)
+			slog.Info(fmt.Sprintf("%s record approval push of request %d: %v", tag, p.PendingID, err))
 			continue
 		}
 		if !created {
@@ -103,15 +104,15 @@ func (s *Server) pushChatBridgeApprovals(ctx context.Context, kind string, tr ch
 		}})
 		cancel()
 		if err != nil {
-			log.Printf("%s approval request %d to chat %s not sent: %v", tag, p.PendingID, p.ChatID, err)
+			slog.Info(fmt.Sprintf("%s approval request %d to chat %s not sent: %v", tag, p.PendingID, p.ChatID, err))
 			_, _ = s.m.PG().CloseChatBridgeApproval(ctx, id, "send-failed")
 			continue
 		}
 		if err := s.m.PG().SetChatBridgeApprovalMessage(ctx, id, msgID); err != nil {
-			log.Printf("%s store message of approval request %d: %v", tag, p.PendingID, err)
+			slog.Info(fmt.Sprintf("%s store message of approval request %d: %v", tag, p.PendingID, err))
 			continue
 		}
-		log.Printf("%s approval request %d of task %s sent to chat %s", tag, p.PendingID, p.TaskID, p.ChatID)
+		slog.Info(fmt.Sprintf("%s approval request %d of task %s sent to chat %s", tag, p.PendingID, p.TaskID, p.ChatID))
 	}
 }
 
@@ -119,7 +120,7 @@ func (s *Server) closeChatBridgeApprovals(ctx context.Context, kind string, tr c
 	tag := chatBridgeLogTag(kind)
 	rows, err := s.m.PG().ChatBridgeApprovalsToClose(ctx, kind, chatBridgeApprovalBatch)
 	if err != nil {
-		log.Printf("%s list approval messages to close: %v", tag, err)
+		slog.Info(fmt.Sprintf("%s list approval messages to close: %v", tag, err))
 		return
 	}
 	for _, a := range rows {
@@ -136,7 +137,7 @@ func (s *Server) closeChatBridgeApprovals(ctx context.Context, kind string, tr c
 		}
 		sendCtx, cancel := context.WithTimeout(ctx, chatBridgeSendWait)
 		if err := tr.EditText(sendCtx, cfg, a.ChatID, a.MessageID, a.MessageText+"\n\n"+outcome); err != nil {
-			log.Printf("%s close approval message %s in chat %s: %v", tag, a.MessageID, a.ChatID, err)
+			slog.Info(fmt.Sprintf("%s close approval message %s in chat %s: %v", tag, a.MessageID, a.ChatID, err))
 		}
 		cancel()
 	}
@@ -156,13 +157,13 @@ func (s *Server) bridgeApprovalPress(ctx context.Context, req chatbridge.Request
 	// save between this read and the press is refused instead of raced.
 	b, err := s.m.PG().ChatBridgeByKind(ctx, req.Kind)
 	if err != nil || !b.Enabled || !stillAllowed(b, req) {
-		log.Printf("%s refused approval press in chat %s from user %s: bridge access changed", tag, req.ChatID, req.UserID)
+		slog.Info(fmt.Sprintf("%s refused approval press in chat %s from user %s: bridge access changed", tag, req.ChatID, req.UserID))
 		return chatbridge.CallbackReply{Toast: "This button no longer works. Decide in THREATX."}
 	}
 	by := bridgeApprover(req)
 	a, err := s.m.PG().UseChatBridgeApproval(ctx, req.Kind, req.ChatID, req.MessageID, approvalNonceHash(nonce), by, b.ConfigVersion)
 	if err != nil {
-		log.Printf("%s check approval button in chat %s: %v", tag, req.ChatID, err)
+		slog.Info(fmt.Sprintf("%s check approval button in chat %s: %v", tag, req.ChatID, err))
 		return chatbridge.CallbackReply{Toast: "Could not check the button. Try again."}
 	}
 	if a == nil {
@@ -175,13 +176,13 @@ func (s *Server) bridgeApprovalPress(ctx context.Context, req chatbridge.Request
 	switch {
 	case err == nil:
 		outcome = verb + " by " + bridgeUserLabel(req) + "."
-		log.Printf("%s user %s in chat %s %s approval request %d", tag, req.UserID, req.ChatID, strings.ToLower(verb), a.PendingID)
+		slog.Info(fmt.Sprintf("%s user %s in chat %s %s approval request %d", tag, req.UserID, req.ChatID, strings.ToLower(verb), a.PendingID))
 	case errors.Is(err, intercept.ErrAlreadyDecided):
 		outcome = "Already decided in THREATX."
 	case errors.Is(err, db.ErrTargetPinEmpty):
 		outcome = "Could not allow: the request lists no resolved address. Decide in THREATX."
 	default:
-		log.Printf("%s decide approval request %d from chat %s: %v", tag, a.PendingID, req.ChatID, err)
+		slog.Info(fmt.Sprintf("%s decide approval request %d from chat %s: %v", tag, a.PendingID, req.ChatID, err))
 		outcome = "Could not record the decision. Decide in THREATX."
 	}
 	return chatbridge.CallbackReply{Toast: outcome, Edit: a.MessageText + "\n\n" + outcome}

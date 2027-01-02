@@ -1,7 +1,9 @@
 package server
 
 import (
-	"log"
+	"fmt"
+	"log/slog"
+
 	"sync"
 )
 
@@ -38,7 +40,7 @@ func (l *speculativeVerifyLane) worker() {
 		func() {
 			defer func() {
 				if r := recover(); r != nil {
-					log.Printf("[verify-lane] finding %d panic: %v", job.findingID, r)
+					slog.Info(fmt.Sprintf("[verify-lane] finding %d panic: %v", job.findingID, r))
 				}
 				l.active.Delete(job.findingID)
 			}()
@@ -60,7 +62,7 @@ func (l *speculativeVerifyLane) Submit(findingID int64, fn func()) bool {
 		return true
 	default:
 		l.active.Delete(findingID)
-		log.Printf("[verify-lane] queue full, dropping verification for finding %d", findingID)
+		slog.Info(fmt.Sprintf("[verify-lane] queue full, dropping verification for finding %d", findingID))
 		return false
 	}
 }

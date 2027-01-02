@@ -24,6 +24,8 @@ export default function LoginPage() {
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [checking, setChecking] = useState(true);
+  const [oidcEnabled, setOidcEnabled] = useState(false);
+  const [oidcName, setOidcName] = useState("SSO");
   const [agreed, setAgreed] = useState(false);
   const [termsOpen, setTermsOpen] = useState(false);
   const [readToEnd, setReadToEnd] = useState(false);
@@ -56,8 +58,10 @@ export default function LoginPage() {
     }
     api
       .authStatus()
-      .then(({ initialized }) => {
+      .then(({ initialized, oidc_enabled, oidc_name }) => {
         if (!initialized) router.replace("/setup");
+        setOidcEnabled(!!oidc_enabled);
+        if (oidc_name) setOidcName(oidc_name);
       })
       .catch(() => setError(t("Unable to connect to the backend service")))
       .finally(() => setChecking(false));
@@ -111,12 +115,7 @@ export default function LoginPage() {
           <form id="auth-content" tabIndex={-1} onSubmit={handleSubmit} className="flex flex-col gap-4">
             <div className="space-y-1.5">
               <Label htmlFor="username">{t("Username")}</Label>
-              <Input
-                id="username"
-                value="administrator"
-                readOnly
-                className="min-h-11 bg-muted text-muted-foreground"
-              />
+              <Input id="username" value="administrator" readOnly className="min-h-11 bg-muted text-muted-foreground" />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="password">{t("Password")}</Label>
@@ -163,6 +162,15 @@ export default function LoginPage() {
               {loading ? t("Signing in...") : t("Sign in")}
             </Button>
           </form>
+          {oidcEnabled && (
+            <div className="mt-4 text-center">
+              <Button asChild variant="outline">
+                <a href="/api/auth/oidc/login">
+                  {t("Sign in with")} {oidcName}
+                </a>
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 

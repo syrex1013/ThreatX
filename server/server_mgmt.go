@@ -9,7 +9,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log"
 	"log/slog"
 	"mime"
 	"net"
@@ -276,7 +275,7 @@ func (s *Server) pgDeleteTask(w http.ResponseWriter, r *http.Request) {
 		_, derr := s.sandboxClient.Delete(dctx, id)
 		cancel()
 		if derr != nil && !errors.Is(derr, sandbox.ErrNotFound) {
-			log.Printf("[sandbox] delete task %s container resources: %v", id, derr)
+			slog.Info(fmt.Sprintf("[sandbox] delete task %s container resources: %v", id, derr))
 		}
 	}
 	result, err := s.m.DeleteTask(id, opts)

@@ -21,6 +21,7 @@ func (s *Server) registerDirectoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/engagements", s.listEngagements)
 	mux.HandleFunc("POST /api/engagements", s.createEngagement)
 	mux.HandleFunc("GET /api/engagements/{id}", s.getEngagement)
+	mux.HandleFunc("GET /api/engagements/{id}/surface-diff", s.engagementSurfaceDiff)
 	mux.HandleFunc("PATCH /api/engagements/{id}", s.updateEngagement)
 	mux.HandleFunc("DELETE /api/engagements/{id}", s.deleteEngagement)
 	mux.HandleFunc("PUT /api/engagements/{id}/companies", s.setEngagementCompanies)
@@ -34,4 +35,6 @@ func (s *Server) registerDirectoryRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("PATCH /api/reports/{id}", s.updateReport)
 	mux.HandleFunc("DELETE /api/reports/{id}", s.deleteReport)
 	mux.HandleFunc("GET /api/reports/{id}/markdown", s.reportMarkdown)
+	mux.HandleFunc("GET /api/reports/sarif", s.sarifExport)
+	mux.HandleFunc("POST /api/evidence/verify-bundle", s.verifyEvidenceBundle)
 }

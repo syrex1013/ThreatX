@@ -1,8 +1,10 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"encoding/json"
-	"log"
 
 	"github.com/syrex1013/ThreatX/agent"
 )
@@ -40,7 +42,7 @@ func (s *Server) refreshRecordFactContract() {
 	}
 	row, err := s.m.pg.GetTool("record_fact")
 	if err != nil {
-		log.Printf("[facts] read record_fact for the contract refresh: %v", err)
+		slog.Info(fmt.Sprintf("[facts] read record_fact for the contract refresh: %v", err))
 		return
 	}
 	if row == nil || seed == nil {
@@ -57,11 +59,11 @@ func (s *Server) refreshRecordFactContract() {
 	case sliceHas(legacyTool, desc):
 		desc = seed.Desc
 	default:
-		log.Printf("[facts] record_fact description does not match a known default (operator edit or an older release); the facts-only schema is published anyway, review the text in the tool catalog")
+		slog.Info(fmt.Sprintf("[facts] record_fact description does not match a known default (operator edit or an older release); the facts-only schema is published anyway, review the text in the tool catalog"))
 	}
 	var schema map[string]any
 	if err := json.Unmarshal(row.Schema, &schema); err != nil {
-		log.Printf("[facts] decode record_fact schema: %v", err)
+		slog.Info(fmt.Sprintf("[facts] decode record_fact schema: %v", err))
 		return
 	}
 	repaired := agent.RepairRecordFactSchema(schema)
@@ -86,11 +88,11 @@ func (s *Server) refreshRecordFactContract() {
 	if _, err := s.m.pg.Exec(`UPDATE tools SET description=$1, schema=$2::jsonb, updated_at=now()
 WHERE key='record_fact' AND system AND kind='builtin'
   AND (description IS DISTINCT FROM $1 OR schema IS DISTINCT FROM $2::jsonb)`, desc, string(raw)); err != nil {
-		log.Printf("[facts] refresh record_fact contract: %v", err)
+		slog.Info(fmt.Sprintf("[facts] refresh record_fact contract: %v", err))
 		return
 	}
 	done()
-	log.Printf("[facts] record_fact now publishes the facts-only contract (one-time)")
+	slog.Info(fmt.Sprintf("[facts] record_fact now publishes the facts-only contract (one-time)"))
 }
 
 func sliceHas(list []string, s string) bool {
@@ -105,7 +107,7 @@ func sliceHas(list []string, s string) bool {
 func (s *Server) seedFactInputSchema() {
 	row, err := s.m.pg.GetTool("record_fact")
 	if err != nil {
-		log.Printf("[facts] read record_fact schema: %v", err)
+		slog.Info(fmt.Sprintf("[facts] read record_fact schema: %v", err))
 		return
 	}
 	if row == nil || !row.System || row.Kind != "builtin" {
@@ -113,12 +115,12 @@ func (s *Server) seedFactInputSchema() {
 	}
 	var schema map[string]any
 	if err := json.Unmarshal(row.Schema, &schema); err != nil {
-		log.Printf("[facts] decode record_fact schema: %v", err)
+		slog.Info(fmt.Sprintf("[facts] decode record_fact schema: %v", err))
 		return
 	}
 	raw, err := json.Marshal(agent.RepairRecordFactSchema(schema))
 	if err != nil {
-		log.Printf("[facts] encode record_fact schema: %v", err)
+		slog.Info(fmt.Sprintf("[facts] encode record_fact schema: %v", err))
 		return
 	}
 	// Compare-and-swap preserves concurrent operator edits; JSONB equality
@@ -126,6 +128,6 @@ func (s *Server) seedFactInputSchema() {
 	if _, err := s.m.pg.Exec(`UPDATE tools SET schema=$2::jsonb, updated_at=now()
 WHERE key='record_fact' AND system AND kind='builtin'
   AND schema=$1::jsonb AND schema IS DISTINCT FROM $2::jsonb`, string(row.Schema), string(raw)); err != nil {
-		log.Printf("[facts] repair record_fact schema: %v", err)
+		slog.Info(fmt.Sprintf("[facts] repair record_fact schema: %v", err))
 	}
 }

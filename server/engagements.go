@@ -30,6 +30,10 @@ func writeEngagementStoreErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusNotFound, "engagement not found")
 		return
 	}
+	if errors.Is(err, db.ErrEngagementHasTasks) {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
 	if errors.Is(err, db.ErrEngagementInvalid) {
 		msg := err.Error()
 		if strings.Contains(msg, "engagement name cannot be empty") {
@@ -56,6 +60,15 @@ func (s *Server) listEngagements(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, 500, err.Error())
 		return
+	}
+	if id, ok := identityFrom(r.Context()); ok && id.Restricted && id.Role != db.RoleAdmin {
+		filtered := list[:0]
+		for _, e := range list {
+			if id.allowsEngagement(e.ID) {
+				filtered = append(filtered, e)
+			}
+		}
+		list = filtered
 	}
 	writeJSON(w, 200, list)
 }
@@ -328,6 +341,8 @@ func (s *Server) unassignEngagementTask(w http.ResponseWriter, r *http.Request) 
 		writeEngagementStoreErr(w, err)
 		return
 	}
-	s.m.refreshTaskEngagement([]int64{taskID}, nil)
+	if engID, derr := es.EngagementIDForTask(taskID); derr == nil {
+		s.m.refreshTaskEngagement([]int64{taskID}, engID)
+	}
 	writeJSON(w, 200, map[string]any{"ok": true})
 }

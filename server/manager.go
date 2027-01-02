@@ -1,12 +1,14 @@
 package server
 
 import (
+	"log"
+	"log/slog"
+
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -459,7 +461,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if err != nil {
 		return nil, err
 	}
-	log.Printf("[pg] database config source: %s", source)
+	slog.Info(fmt.Sprintf("[pg] database config source: %s", source))
 	pg, err := pgdb.Open(dsn)
 	if err != nil {
 		return nil, err
@@ -474,7 +476,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 			return nil, fmt.Errorf("check task_user_agents task ID %s: %w", taskID, err)
 		}
 		if task == nil {
-			log.Printf("[config] task_user_agents task ID %s is unavailable, ignoring its entry", taskID)
+			slog.Info(fmt.Sprintf("[config] task_user_agents task ID %s is unavailable, ignoring its entry", taskID))
 			delete(cfg.TaskUserAgents, taskID)
 		}
 	}
@@ -493,10 +495,10 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	}
 	egress.SetProfile(startupNoiseProfile(pg))
 	if err := pg.EnsureLLMRecordsTable(); err != nil {
-		log.Printf("[llmrec] create table: %v", err)
+		slog.Info(fmt.Sprintf("[llmrec] create table: %v", err))
 	}
 	if err := pg.EnsureLLMUsageTable(); err != nil {
-		log.Printf("[llmusage] create table: %v", err)
+		slog.Info(fmt.Sprintf("[llmusage] create table: %v", err))
 	}
 	m := &Manager{
 		dir: dir, pg: pg, assets: pg.Assets(), tasks: map[string]*Task{}, interceptor: intercept.New(pg),
@@ -513,7 +515,7 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 	if proxyAddr != "" {
 		tr, err := traffic.Open(filepath.Join(dir, "traffic"), proxyAddr)
 		if err != nil {
-			log.Printf("[traffic] disabled: %v", err)
+			slog.Info(fmt.Sprintf("[traffic] disabled: %v", err))
 		} else {
 			err = tr.RecoverHostDeleteStages(func(_ int64, taskID int64) (bool, error) {
 				if taskID <= 0 {
@@ -542,25 +544,25 @@ func NewManager(dir, proxyAddr string) (*Manager, error) {
 				scfg.DialContext = m.interceptor.DialSOCKS5
 				scfg.ResolveUDP4 = m.interceptor.ResolveUDP4
 				if bound, serr := tr.StartSOCKS5(scfg); serr != nil {
-					log.Printf("[traffic/socks5] disabled: %v", serr)
+					slog.Info(fmt.Sprintf("[traffic/socks5] disabled: %v", serr))
 				} else if scfg.EnableUDP {
-					log.Printf("[traffic/socks5] opt-in SOCKS5 CONNECT + UDP ASSOCIATE listener on %s", bound)
+					slog.Info(fmt.Sprintf("[traffic/socks5] opt-in SOCKS5 CONNECT + UDP ASSOCIATE listener on %s", bound))
 				} else {
-					log.Printf("[traffic/socks5] opt-in SOCKS5 CONNECT listener on %s", bound)
+					slog.Info(fmt.Sprintf("[traffic/socks5] opt-in SOCKS5 CONNECT listener on %s", bound))
 				}
 			}
 			if tcfg, ok := traffic.TransparentTCPConfigFromEnv(); ok {
 				tcfg.DialContext = m.interceptor.DialSOCKS5
 				if bound, terr := tr.StartTransparentTCP(tcfg); terr != nil {
-					log.Printf("[traffic/transparent] disabled: %v", terr)
+					slog.Info(fmt.Sprintf("[traffic/transparent] disabled: %v", terr))
 				} else {
-					log.Printf("[traffic/transparent] opt-in transparent TCP listener on %s (Linux IPv4 SO_ORIGINAL_DST)", bound)
+					slog.Info(fmt.Sprintf("[traffic/transparent] opt-in transparent TCP listener on %s (Linux IPv4 SO_ORIGINAL_DST)", bound))
 				}
 			}
 			go func() {
-				log.Printf("[traffic] recording proxy on %s (set HTTP_PROXY=%s + trust _ca CA)", proxyAddr, tr.ProxyAddr())
+				slog.Info(fmt.Sprintf("[traffic] recording proxy on %s (set HTTP_PROXY=%s + trust _ca CA)", proxyAddr, tr.ProxyAddr()))
 				if err := tr.Start(); err != nil {
-					log.Printf("[traffic] proxy stopped: %v", err)
+					slog.Info(fmt.Sprintf("[traffic] proxy stopped: %v", err))
 				}
 			}()
 		}
@@ -814,7 +816,7 @@ const browserMCPName = "browser"
 func (m *Manager) syncBrowserMCPProxy() {
 	servers, err := m.pg.ListMCP()
 	if err != nil {
-		log.Printf("[mcp] browser proxy sync: failed to read MCP list: %v", err)
+		slog.Info(fmt.Sprintf("[mcp] browser proxy sync: failed to read MCP list: %v", err))
 		return
 	}
 	var srv *pgdb.MCPServer
@@ -846,13 +848,13 @@ func (m *Manager) syncBrowserMCPProxy() {
 	srv.Args = encodeJSON(args)
 	srv.Env = encodeJSON(env)
 	if _, err := m.pg.SaveMCP(srv); err != nil {
-		log.Printf("[mcp] browser proxy sync failed: %v", err)
+		slog.Info(fmt.Sprintf("[mcp] browser proxy sync failed: %v", err))
 		return
 	}
 	if proxy != "" {
-		log.Printf("[mcp] browser MCP now has the capture proxy %s attached (CA %s)", proxy, cert)
+		slog.Info(fmt.Sprintf("[mcp] browser MCP now has the capture proxy %s attached (CA %s)", proxy, cert))
 	} else {
-		log.Printf("[mcp] browser MCP capture proxy configuration removed")
+		slog.Info(fmt.Sprintf("[mcp] browser MCP capture proxy configuration removed"))
 	}
 }
 
@@ -1415,7 +1417,7 @@ func (m *Manager) ReplaceTaskLLMProfiles(id string, profileIDs []int64, activePr
 func (m *Manager) LoadExisting() []*Task {
 	pts, err := m.pg.ListTasks()
 	if err != nil {
-		log.Printf("[manager] reload: %v", err)
+		slog.Info(fmt.Sprintf("[manager] reload: %v", err))
 		return nil
 	}
 	m.mu.Lock()
@@ -1442,7 +1444,7 @@ func (m *Manager) LoadExisting() []*Task {
 		}
 	}
 	if len(loaded) > 0 {
-		log.Printf("[manager] reloaded %d task(s) from PG", len(loaded))
+		slog.Info(fmt.Sprintf("[manager] reloaded %d task(s) from PG", len(loaded)))
 	}
 	return loaded
 }
@@ -1787,15 +1789,15 @@ func (m *Manager) SetTaskStatus(id, status string) error {
 // manual backfill cannot inflate support.
 func (m *Manager) extractLessons(taskID int64) {
 	if _, err := m.pg.ExtractLessonsForTask(context.Background(), taskID); err != nil {
-		log.Printf("[rsi] lesson extraction failed for task %d: %v", taskID, err)
+		slog.Info(fmt.Sprintf("[rsi] lesson extraction failed for task %d: %v", taskID, err))
 	}
 	// Cross-task memory: promote the task's durable knowledge (semantic
 	// memories + verified findings) into the company-scoped memory pool so
 	// later tasks on the same estate start from it. Best-effort.
 	if n, err := memory.DistillTask(context.Background(), m.pg, taskID); err != nil {
-		log.Printf("[memory] cross-task distill failed for task %d: %v", taskID, err)
+		slog.Info(fmt.Sprintf("[memory] cross-task distill failed for task %d: %v", taskID, err))
 	} else if n > 0 {
-		log.Printf("[memory] distilled %d company-scoped memories from task %d", n, taskID)
+		slog.Info(fmt.Sprintf("[memory] distilled %d company-scoped memories from task %d", n, taskID))
 	}
 }
 

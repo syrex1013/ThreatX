@@ -1,10 +1,12 @@
 package server
 
 import (
+	"fmt"
+	"log/slog"
+
 	"context"
 	"database/sql"
 	"errors"
-	"log"
 	"net/http"
 	"os"
 	"strconv"
@@ -49,7 +51,7 @@ func (s *Server) wireTaskLessons(t *Task, wk *agent.Worker, pl *agent.Planner) {
 	}
 	lessons, err := s.m.PG().TaskLessons(context.Background(), taskID, 8)
 	if err != nil {
-		log.Printf("[rsi] lesson selection failed for task %s: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[rsi] lesson selection failed for task %s: %v", t.ID, err))
 		return
 	}
 	block, ids := db.RenderLessons(lessons, 1800)
@@ -61,7 +63,7 @@ func (s *Server) wireTaskLessons(t *Task, wk *agent.Worker, pl *agent.Planner) {
 		pl.SetLessonsBlock(block)
 	}
 	if err := s.m.PG().LogLessonUsage(context.Background(), taskID, ids, mode); err != nil {
-		log.Printf("[rsi] lesson usage log failed for task %s: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[rsi] lesson usage log failed for task %s: %v", t.ID, err))
 	}
 }
 
@@ -79,7 +81,7 @@ func (s *Server) taskLessons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Printf("[rsi] lesson list failed for task %d: %v", id, err)
+		slog.Info(fmt.Sprintf("[rsi] lesson list failed for task %d: %v", id, err))
 		writeErr(w, 500, "lesson query failed")
 		return
 	}
@@ -107,7 +109,7 @@ func (s *Server) extractTaskLessons(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		log.Printf("[rsi] lesson extraction failed for task %d: %v", id, err)
+		slog.Info(fmt.Sprintf("[rsi] lesson extraction failed for task %d: %v", id, err))
 		writeErr(w, 500, "lesson extraction failed")
 		return
 	}

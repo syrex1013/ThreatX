@@ -1,12 +1,13 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"iter"
-	"log"
 	"os"
 	"path/filepath"
 	"sort"
@@ -548,7 +549,7 @@ func (r *taskLLMRuntime) streamHooks() taskLLMStreamHooks {
 				// Same suppression rationale as MCP failures: a billing-dead
 				// profile retrips on every call and would fill server_logs.
 				if !breakerTripSuppressed(profileID, msg) {
-					log.Printf("[task-llm] profile #%d breaker tripped: %s", profileID, msg)
+					slog.Info(fmt.Sprintf("[task-llm] profile #%d breaker tripped: %s", profileID, msg))
 				}
 				recordProviderDegradeEvent(profileID, "breaker")
 			}
@@ -672,8 +673,8 @@ func completeTaskLLM(ctx context.Context, taskID string, req llm.CompletionReque
 			if callErr != nil && ctx.Err() == nil &&
 				attempt < retries && isRetryableStreamError(callErr) {
 				backoff := backoffOf(attempt)
-				log.Printf("[task-llm] task %s non-streaming call failed, retrying on the same provider after %v (%d/%d): %v",
-					taskID, backoff, attempt+1, retries, callErr)
+				slog.Info(fmt.Sprintf("[task-llm] task %s non-streaming call failed, retrying on the same provider after %v (%d/%d): %v",
+					taskID, backoff, attempt+1, retries, callErr))
 				if sleepCtx(ctx, backoff) {
 					return llm.Message{}, "", total, ctx.Err() // cancelled during backoff → stop
 				}
@@ -892,8 +893,8 @@ func streamTaskLLM(ctx context.Context, taskID string, req llm.CompletionRequest
 				if streamErr != nil && !committed && ctx.Err() == nil &&
 					attempt < retries && isRetryableStreamError(streamErr) {
 					backoff := backoffOf(attempt)
-					log.Printf("[task-llm] task %s pre-commit stream failure, retrying on the same provider after %v (%d/%d): %v",
-						taskID, backoff, attempt+1, retries, streamErr)
+					slog.Info(fmt.Sprintf("[task-llm] task %s pre-commit stream failure, retrying on the same provider after %v (%d/%d): %v",
+						taskID, backoff, attempt+1, retries, streamErr))
 					if sleepCtx(ctx, backoff) {
 						yield(llm.StreamEvent{}, ctx.Err()) // cancelled during backoff → stop
 						return
@@ -1470,7 +1471,7 @@ func (s *Server) emitTaskLLMTransition(t *Task, transition db.TaskLLMTransition,
 		Mode: mode, Reason: cause.Error(), Previous: previous, Next: next,
 	}, LLMError: s.llmErrorInfoFor(cause, previous, next)})
 	s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: kind, IsError: transition.ChainExhausted, Summary: summary, Detail: cause.Error(), Metadata: metadata})
-	log.Printf("[llm-failover] task %s: %s", t.ID, summary)
+	slog.Info(fmt.Sprintf("[llm-failover] task %s: %s", t.ID, summary))
 }
 
 // llmErrorInfoFor builds the structured llm_error payload for a failover
@@ -1712,7 +1713,7 @@ func (s *Server) escalateStalledTask(t *Task, reason string, failures int) error
 		s.syncTaskLLMState(refreshed)
 	}
 	if err := s.m.pg.RecordTaskStallEscalation(taskNum, nextID, reason); err != nil {
-		log.Printf("[stall-escalation] task %s failed to persist escalation bookkeeping: %v", t.ID, err)
+		slog.Info(fmt.Sprintf("[stall-escalation] task %s failed to persist escalation bookkeeping: %v", t.ID, err))
 	}
 	var previousIDPtr *int64
 	if currentID > 0 {
@@ -1728,6 +1729,6 @@ func (s *Server) escalateStalledTask(t *Task, reason string, failures int) error
 	}})
 	summary := fmt.Sprintf("planner stalled (%d round(s)); task LLM escalated from %s to %s", failures, llmAuditProfileLabel(previous), llmAuditProfileLabel(next))
 	s.engine.emitActivity(t, db.Activity{Worker: "system", Kind: "llm_switch", Summary: summary, Detail: reason, Metadata: metadata})
-	log.Printf("[stall-escalation] task %s: %s", t.ID, summary)
+	slog.Info(fmt.Sprintf("[stall-escalation] task %s: %s", t.ID, summary))
 	return nil
 }

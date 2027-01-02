@@ -1,13 +1,14 @@
 package server
 
 import (
+	"log/slog"
+
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"log"
 	"slices"
 	"sync"
 	"time"
@@ -236,7 +237,7 @@ func (r *chatBridgeRunner) step(ctx context.Context, kind string) time.Duration 
 		st.sig, st.router = sig, router
 		st.status.Bot = &me
 		r.mu.Unlock()
-		log.Printf("%s online as @%s, %d allowed chat(s), %d allowed group user(s)", tag, me.UserName, len(b.AllowedChats), len(b.AllowedUsers))
+		slog.Info(fmt.Sprintf("%s online as @%s, %d allowed chat(s), %d allowed group user(s)", tag, me.UserName, len(b.AllowedChats), len(b.AllowedUsers)))
 	}
 
 	pollCtx, cancel := context.WithCancel(ctx)
@@ -292,7 +293,7 @@ func (r *chatBridgeRunner) step(ctx context.Context, kind string) time.Duration 
 		// The configuration was saved while this poll ran (a new token, a
 		// new allowlist, or the bridge was disabled). The batch belongs to
 		// the old configuration: drop it and start over from the saved row.
-		log.Printf("%s configuration changed during a poll, %d update(s) dropped", tag, len(updates))
+		slog.Info(fmt.Sprintf("%s configuration changed during a poll, %d update(s) dropped", tag, len(updates)))
 		return 0
 	}
 	r.mu.Lock()
@@ -308,20 +309,20 @@ func (r *chatBridgeRunner) step(ctx context.Context, kind string) time.Duration 
 		decision, reply := router.Route(ctx, kind, acc, u)
 		switch decision {
 		case chatbridge.DecisionRefused:
-			log.Printf("%s refused chat %s (%q, user %s @%q): not allowed", tag, u.ChatID, u.ChatType, u.UserID, u.UserName)
+			slog.Info(fmt.Sprintf("%s refused chat %s (%q, user %s @%q): not allowed", tag, u.ChatID, u.ChatType, u.UserID, u.UserName))
 		case chatbridge.DecisionStale:
-			log.Printf("%s dropped a message from chat %s sent %s ago (older than %s)", tag, u.ChatID, now.Sub(u.Date).Round(time.Second), chatbridge.MaxUpdateAge)
+			slog.Info(fmt.Sprintf("%s dropped a message from chat %s sent %s ago (older than %s)", tag, u.ChatID, now.Sub(u.Date).Round(time.Second), chatbridge.MaxUpdateAge))
 		case chatbridge.DecisionHandled:
 			// The message text is not logged: it can carry anything the
 			// operator typed, including target details.
-			log.Printf("%s handled a message in chat %s from user %s", tag, u.ChatID, u.UserID)
+			slog.Info(fmt.Sprintf("%s handled a message in chat %s from user %s", tag, u.ChatID, u.UserID))
 		}
 		if reply == "" {
 			continue
 		}
 		sendCtx, cancelSend := context.WithTimeout(ctx, chatBridgeSendWait)
 		if err := tr.Send(sendCtx, cfg, u.ChatID, reply); err != nil {
-			log.Printf("%s reply to chat %s failed: %v", tag, u.ChatID, err)
+			slog.Info(fmt.Sprintf("%s reply to chat %s failed: %v", tag, u.ChatID, err))
 		}
 		cancelSend()
 	}
@@ -396,16 +397,16 @@ func (r *chatBridgeRunner) handleCallback(ctx context.Context, tr chatbridge.Tra
 	tag := chatBridgeLogTag(kind)
 	decision, reply := router.RouteCallback(ctx, kind, acc, u)
 	if decision == chatbridge.DecisionRefused {
-		log.Printf("%s refused a button press in chat %s (%q, user %s @%q): not allowed", tag, u.ChatID, u.ChatType, u.UserID, u.UserName)
+		slog.Info(fmt.Sprintf("%s refused a button press in chat %s (%q, user %s @%q): not allowed", tag, u.ChatID, u.ChatType, u.UserID, u.UserName))
 	}
 	sendCtx, cancel := context.WithTimeout(ctx, chatBridgeSendWait)
 	defer cancel()
 	if err := tr.AnswerCallback(sendCtx, cfg, u.CallbackID, reply.Toast); err != nil {
-		log.Printf("%s answer to a button press in chat %s failed: %v", tag, u.ChatID, err)
+		slog.Info(fmt.Sprintf("%s answer to a button press in chat %s failed: %v", tag, u.ChatID, err))
 	}
 	if reply.Edit != "" && u.MessageID != "" {
 		if err := tr.EditText(sendCtx, cfg, u.ChatID, u.MessageID, reply.Edit); err != nil {
-			log.Printf("%s edit of message %s in chat %s failed: %v", tag, u.MessageID, u.ChatID, err)
+			slog.Info(fmt.Sprintf("%s edit of message %s in chat %s failed: %v", tag, u.MessageID, u.ChatID, err))
 		}
 	}
 }
@@ -448,7 +449,7 @@ func (r *chatBridgeRunner) fail(kind string, err error) time.Duration {
 	r.mu.Unlock()
 	if first {
 		// Log a changed error once rather than on every retry.
-		log.Printf("%s %v (retrying in %s)", chatBridgeLogTag(kind), err, wait)
+		slog.Info(fmt.Sprintf("%s %v (retrying in %s)", chatBridgeLogTag(kind), err, wait))
 	}
 	return wait
 }
