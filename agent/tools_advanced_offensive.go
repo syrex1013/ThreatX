@@ -689,6 +689,7 @@ func (t *ToolSet) adaptiveFetchTool() actool.CoreTool {
 			if t.as != nil && t.taskID > 0 && (res.Status == 429 || res.Status == 403) {
 				_, _ = t.as.DB().NoteHostSignal(t.taskID, hostFromURL(a.URL), res.Status, 0, res.Status == 403)
 			}
+			res.Body = probe.StripBoilerplate("", res.Body)
 			out := map[string]any{"result": res}
 			if t.as != nil && t.taskID > 0 {
 				if pol, err := t.as.DB().GetHostRatePolicy(t.taskID, hostFromURL(a.URL)); err == nil && pol.BrowserRequired {

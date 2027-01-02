@@ -215,6 +215,11 @@ func (t *ToolSet) wafDifferential() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
+			if len(d.Blocked) > 0 {
+				if u, uerr := url.Parse(a.URL); uerr == nil && u.Hostname() != "" {
+					t.recordHostNegative(u.Hostname(), "WAF payload differential on "+u.Path, "blocked mutations: "+strings.Join(d.Blocked, ", "))
+				}
+			}
 			b, _ := json.MarshalIndent(d, "", "  ")
 			return actool.Text(string(b)), nil
 		})
@@ -244,7 +249,17 @@ func (t *ToolSet) wafProbe() actool.CoreTool {
 			defer resp.Body.Close()
 			bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 32<<10))
 			obs := probe.Observation{StatusCode: resp.StatusCode, Header: resp.Header, Body: string(bodyBytes)}
-			out := map[string]any{"status": resp.StatusCode, "matches": probe.Analyze(obs)}
+			matches := probe.Analyze(obs)
+			if len(matches) > 0 {
+				if u, uerr := url.Parse(a.URL); uerr == nil && u.Hostname() != "" {
+					vendors := make([]string, 0, len(matches))
+					for _, m := range matches {
+						vendors = append(vendors, m.Kind+":"+m.Vendor)
+					}
+					t.recordHostNegative(u.Hostname(), "WAF/deception signature on "+u.Path, "detected "+strings.Join(vendors, ", ")+"; pivot to evasion/alternate origins")
+				}
+			}
+			out := map[string]any{"status": resp.StatusCode, "matches": matches}
 			b, _ := json.MarshalIndent(out, "", "  ")
 			return actool.Text(string(b)), nil
 		})

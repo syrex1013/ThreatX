@@ -691,6 +691,9 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	if dead := failedAnglesContext(taskID, as); dead != "" {
 		situational += env.wrap("dead_end_angles", dead)
 	}
+	if deltas := recentDeltasContext(ts); deltas != "" {
+		situational += env.wrap("recent_deltas", deltas)
+	}
 	if hosts := deadHostsContext(taskID, as); hosts != "" {
 		situational += env.wrap("dead_hosts", hosts)
 	}

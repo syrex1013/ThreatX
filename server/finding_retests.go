@@ -22,15 +22,22 @@ import (
 	"github.com/syrex1013/ThreatX/intercept"
 )
 
-// onFindingRecorded is the wired FindingRecordedHook: auto-retest queueing
-// plus the optional A2A verifier pass.
+// onFindingRecorded is the wired FindingRecordedHook: it submits the
+// retest/verifier automation to the bounded speculative background lane so the
+// worker's report_finding call returns immediately instead of stalling on
+// retests or a slow external verifier.
 func (s *Server) onFindingRecorded(findingID int64, severity string) {
-	s.autoRetestRecordedFinding(findingID, severity)
-	s.a2aVerifyRecordedFinding(findingID, severity)
-	s.autoVerifyRecordedFinding(findingID, severity)
-	if s.m != nil && s.m.pg != nil {
-		_, _ = s.m.pg.RecordFindingIndicators(findingID)
-	}
+	s.verifyLaneOnce.Do(func() {
+		s.verifyLane = newSpeculativeVerifyLane(4, 256)
+	})
+	s.verifyLane.Submit(findingID, func() {
+		s.autoRetestRecordedFinding(findingID, severity)
+		s.a2aVerifyRecordedFinding(findingID, severity)
+		s.autoVerifyRecordedFinding(findingID, severity)
+		if s.m != nil && s.m.pg != nil {
+			_, _ = s.m.pg.RecordFindingIndicators(findingID)
+		}
+	})
 }
 
 // a2aVerifyRecordedFinding asks the configured external verifier agent

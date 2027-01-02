@@ -1615,6 +1615,17 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if priority == 0 {
 		priority = 5
 	}
+	var priorIntents, recentFacts []*db.Node
+	if t.ts != nil {
+		priorIntents, _ = t.validationIntents()
+		recentFacts, _ = t.validationFacts()
+	}
+	var deadAngles []db.FailedAngle
+	if t.as != nil && t.taskID > 0 {
+		deadAngles, _ = t.as.ListFailedAngles(t.taskID, 60)
+	}
+	scoreFactors, scoredPriority := applyIntentScore(&it, priorIntents, deadAngles, recentFacts)
+	priority = scoredPriority
 	anchors := pidList(it.AssetIDs)
 	// Asset interception: if the assets bound to an intent hit the system's asset
 	// interception rules, the intent is forbidden from being dispatched.
@@ -1632,7 +1643,15 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 			return 0, fmt.Errorf("%s", b.String())
 		}
 	}
-	payload := map[string]any{"summary": it.Summary}
+	payload := map[string]any{
+		"summary":        it.Summary,
+		"ev_score":       scoreFactors.EV,
+		"ev_priority":    scoreFactors.EVPriority,
+		"ev_factors":     scoreFactors,
+	}
+	if scoreFactors.Decay > 0 {
+		payload["priority_decay"] = scoreFactors.Decay
+	}
 	if it.NotBefore != "" {
 		payload["not_before"] = it.NotBefore
 	}
@@ -3153,7 +3172,7 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.securityHeadersTool(), t.jwtInspectTool(), t.corsProbeTool(), t.redirectProbeTool(), t.takeoverCheckTool(),
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
 		t.retestRecordTool(), t.egressPlanTool(), t.browserCaptureTool(),
-		t.chainPlanTool(), t.nucleiScanTool(), t.diffFindingTool(), t.graphqlScanTool(), t.wsProbeTool(), t.http2ProbeTool(), t.grpcWebProbeTool(), t.aiRedTeamTool(), t.cloudPivotTool(), t.identityAuditTool(), t.web3InvariantTool(), t.adaptiveFetchTool(), t.swarmControlTool(), t.mobileDeepTool(), t.reportAssistantTool(), t.surfaceSchemaTool(),
+		t.chainPlanTool(), t.nucleiScanTool(), t.diffFindingTool(), t.graphqlScanTool(), t.wsProbeTool(), t.http2ProbeTool(), t.grpcWebProbeTool(), t.aiRedTeamTool(), t.cloudPivotTool(), t.identityAuditTool(), t.web3InvariantTool(), t.adaptiveFetchTool(), t.swarmControlTool(), t.mobileDeepTool(), t.reportAssistantTool(), t.surfaceSchemaTool(), t.batchProbeTool(), t.secondOrderTool(),
 	}
 }
 

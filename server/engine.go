@@ -1002,6 +1002,14 @@ func (e *Engine) Run(ctx context.Context, t *Task) {
 		e.started.Delete(t.ID)
 		return
 	}
+	// Zero-LLM deterministic bootstrap: populate the asset graph and route
+	// catalog before the planner's first round (bounded so an unreachable target
+	// cannot stall startup). Idempotent per task via the bootstrap fact.
+	if t.Store != nil {
+		bctx, bcancel := context.WithTimeout(ctx, 8*time.Second)
+		e.bootstrapTask(bctx, t)
+		bcancel()
+	}
 	e.touch(t.ID)
 	autoCtx, autoCancel := context.WithTimeout(ctx, 45*time.Second)
 	// Async: the catalog crawl can hold the calling goroutine for the full 45s

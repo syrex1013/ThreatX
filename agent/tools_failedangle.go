@@ -55,6 +55,21 @@ func (t *ToolSet) failedAngleTool() actool.CoreTool {
 		})
 }
 
+// recordHostNegative immediately propagates a host-scoped negative constraint
+// learned by one worker/tool (WAF block, repeated 403/404, constant gate) into
+// the task-shared dead-end memory that every later worker and planner round
+// reads. Best-effort and deduplicated by the caller's angle text.
+func (t *ToolSet) recordHostNegative(host, angle, reason string) {
+	if t == nil || t.as == nil || t.taskID <= 0 {
+		return
+	}
+	host = strings.ToLower(strings.TrimSpace(host))
+	if host == "" || strings.TrimSpace(angle) == "" {
+		return
+	}
+	_, _ = t.as.AddFailedAngle(t.taskID, t.worker, host, angle, reason)
+}
+
 // failedAnglesContext renders a compact dead-end block for planner/worker
 // prompts. Empty when nothing was recorded.
 func failedAnglesContext(taskID int64, as *db.AssetStore) string {
@@ -83,7 +98,7 @@ func failedAnglesContextForHosts(taskID int64, as *db.AssetStore, hosts []string
 		ordered = ordered[:show]
 	}
 	var b strings.Builder
-	b.WriteString("### dead-end angles (already tried; do not repeat blindly)\n")
+	b.WriteString("### dead-end angles & host-scoped negative constraints (shared task-wide; do not repeat blindly)\n")
 	for _, f := range ordered {
 		b.WriteString("- ")
 		if f.Host != "" {

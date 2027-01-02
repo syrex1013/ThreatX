@@ -64,6 +64,9 @@ type Server struct {
 
 	chatBridges *chatBridgeRunner // inbound chat bridges (issue #5); nil without PostgreSQL
 
+	verifyLaneOnce sync.Once
+	verifyLane     *speculativeVerifyLane
+
 	// browser is the shared Chromium the operator can watch and take over
 	// (sharedbrowser.go); nil when turned off (-shared-browser=false).
 	browser                  *sharedBrowser
@@ -224,6 +227,7 @@ func New(ctx context.Context, m *Manager, skillDir string, dataDir string, keyDi
 		o(s)
 	}
 	s.wireAuthSessions() // auto-refreshing auth sessions: traffic proxy + agent probe clients + refresh runner
+	s.wirePassiveProxy() // deterministic proxy auto-triggers + second-order canary scanner
 	s.engine.SetKillSwitchConfig(dataDir, s.execPriv)
 	s.engine.SetSandbox(s.sandboxClient, s.sandboxMode, dataDir)
 	if s.sandboxMode != "" {

@@ -64,6 +64,20 @@ func (t *ToolSet) runMechanicalDispatch(emit func(db.Activity)) int {
 			emit(db.Activity{Kind: "text", Worker: "planner", Summary: fmt.Sprintf("hypothesis emitter: dispatched %d intent(s) from open hypotheses", n)})
 		}
 	}
+	if n := t.emitInvariantIntents(emitterCap(free, 2)); n > 0 {
+		total += n
+		free -= n
+		if emit != nil {
+			emit(db.Activity{Kind: "text", Worker: "planner", Summary: fmt.Sprintf("invariant emitter: dispatched %d invariant/violation intent(s)", n)})
+		}
+	}
+	if n := t.emitChainSynthesisIntents(emitterCap(free, 2)); n > 0 {
+		total += n
+		free -= n
+		if emit != nil {
+			emit(db.Activity{Kind: "text", Worker: "planner", Summary: fmt.Sprintf("chain synthesizer: dispatched %d chain-synthesis intent(s)", n)})
+		}
+	}
 	if n := t.emitCoverageGapIntents(emitterCap(free, 6)); n > 0 {
 		total += n
 		free -= n

@@ -19,8 +19,8 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 	return writeTool("http_impersonate",
 		"Send one HTTP request with a real browser TLS/HTTP2 fingerprint using curl_cffi (chrome131 default; chrome99-154, firefox133-160, safari15_5-270, edge99/101, tor145). Use when a WAF or bot challenge blocks normal requests on TLS/HTTP2 fingerprint (Cloudflare, Akamai, DataDome). Accepts cookies as a Cookie header string or JSON object and an optional user_agent override (e.g. the one returned by challenge_solve), and reports whether the response is still a bot challenge (cf-mitigated/challenge markers). Routes through the task target gate and any configured egress plan; returns status, headers, bounded body and timing.",
 		obj(map[string]any{
-			"url":         str("http:// or https:// URL in task scope"),
-			"method":      str("HTTP method (default GET)"),
+			"url":    str("http:// or https:// URL in task scope"),
+			"method": str("HTTP method (default GET)"),
 			"headers": map[string]any{
 				"description": "HTTP headers as a JSON object or a JSON-encoded object string",
 				"oneOf":       []any{map[string]any{"type": "object"}, map[string]any{"type": "string"}},
@@ -103,7 +103,7 @@ func (t *ToolSet) httpImpersonateTool() actool.CoreTool {
 			if err != nil {
 				return actool.Errorf(err.Error()), nil
 			}
-			bodyText := string(res.Body)
+			bodyText := probe.StripBoilerplate("", string(res.Body))
 			if len(bodyText) > 64<<10 {
 				bodyText = bodyText[:64<<10]
 				res.Truncated = true

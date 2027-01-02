@@ -792,6 +792,9 @@ func (w *Worker) execute(ctx context.Context, name string, taskID int64, as *db.
 	if dead := failedAnglesContextForHosts(taskID, as, intentHosts); dead != "" {
 		overview += workerEnv.wrap("dead_end_angles", dead)
 	}
+	if deltas := recentDeltasContext(ts); deltas != "" {
+		overview += workerEnv.wrap("recent_deltas", deltas)
+	}
 	if hosts := deadHostsContextForHosts(taskID, as, intentHosts); hosts != "" {
 		overview += workerEnv.wrap("dead_hosts", hosts)
 	}

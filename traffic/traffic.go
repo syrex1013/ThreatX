@@ -304,6 +304,12 @@ type Traffic struct {
 	// via StartTransparentTCP (P4.1b).
 	transparentMu sync.Mutex
 	transparent   *transparentServer
+	// passiveMu guards the optional deterministic proxy analyzers (passive.go).
+	passiveMu       sync.RWMutex
+	passiveObserver func(PassiveTrigger)
+	canaryScanner   func(string) []string
+	passiveOnce     sync.Once
+	passiveCh       chan PassiveExchange
 }
 
 // Open initializes the traffic tree, blob store and SQLite index under dir.
@@ -875,6 +881,11 @@ VALUES(?,?,?,?,?,?,?)`,
 		fail("committing", err)
 		return nil
 	}
+	t.notifyPassive(PassiveExchange{
+		Method: rq.method, URL: url, Host: host,
+		RequestHeaders: rq.header, RequestBody: capPassiveBody(rq.body),
+		ResponseStatus: rs.status, ResponseHeaders: rs.header, ResponseBody: capPassiveBody(rs.body),
+	})
 	return job
 }
 
