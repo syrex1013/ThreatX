@@ -80,6 +80,35 @@ var flowViolationTypes = []struct {
 	{"cross-tenant", "swap an identifier/token from user A or org A into user B or org B and check whether the boundary holds"},
 }
 
+// containsKeyword matches a flow keyword on word boundaries so "plan" does not
+// match "planning", "order" does not match "border", and similar substrings
+// cannot manufacture a business-flow invariant model.
+func containsKeyword(low, kw string) bool {
+	kw = strings.ToLower(strings.TrimSpace(kw))
+	if kw == "" {
+		return false
+	}
+	for start := 0; start < len(low); {
+		i := strings.Index(low[start:], kw)
+		if i < 0 {
+			return false
+		}
+		i += start
+		end := i + len(kw)
+		beforeOK := i == 0 || !isLowerAlnum(low[i-1])
+		afterOK := end == len(low) || !isLowerAlnum(low[end])
+		if beforeOK && afterOK {
+			return true
+		}
+		start = i + 1
+	}
+	return false
+}
+
+func isLowerAlnum(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= '0' && b <= '9')
+}
+
 // detectFlowInvariants scans surface texts for multi-step business flows and
 // returns one invariant model per detected flow (pure, deterministic).
 func detectFlowInvariants(texts []string) []flowSpec {
@@ -96,7 +125,7 @@ func detectFlowInvariants(texts []string) []flowSpec {
 			}
 			matched := false
 			for _, kw := range def.keywords {
-				if strings.Contains(low, kw) {
+				if containsKeyword(low, kw) {
 					matched = true
 					break
 				}

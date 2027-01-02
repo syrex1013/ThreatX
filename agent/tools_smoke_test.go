@@ -84,7 +84,7 @@ func TestEveryToolCatalogWiring(t *testing.T) {
 		"oob_probe", "fingerprint_response", "attack_state", "failed_angles",
 		"coverage_domains", "credential_matrix", "dead_host", "route_catalog", "auth_matrix", "c2_lab", "postex_toolchain",
 		"fofa_query", "apk_analyze", "wechat_pipeline", "vulndb_lookup",
-		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "challenge_solve", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema",
+		"protocol_probe", "surface_toolchain", "sast_audit", "retest_record", "egress_plan", "browser_capture", "http_impersonate", "challenge_solve", "chain_plan", "nuclei_scan", "diff_finding", "graphql_scan", "ws_probe", "http2_probe", "grpc_web_probe", "ai_redteam", "cloud_pivot", "identity_audit", "web3_invariant", "adaptive_fetch", "swarm_control", "mobile_deep_audit", "report_assistant", "surface_schema", "exploitdb_search", "exploitdb_inspect", "exploitdb_download", "exploitdb_sync", "exploitdb_use", "exploitdb_modify",
 	}
 	for _, key := range newTools {
 		for _, agentKey := range []string{"worker", "planner", "mainagent"} {
@@ -145,6 +145,8 @@ func TestSafeToolHandlers(t *testing.T) {
 		{"surface_schema", `{"action":"infer","records":[]}`},
 		{"egress_plan", `{"clash":"proxies:\n  - name: p1\n    type: http\n    server: 127.0.0.1\n    port: 8080\n    username: u\n    password: s3cret"}`},
 		{"retest_record", `{"finding_id":1,"retest_id":2,"commands":[{"argv":["echo","proof-token"]}]}`},
+		{"exploitdb_search", `{"query":"apache"}`},
+		{"exploitdb_inspect", `{"id":"1"}`},
 	}
 	// Index tools across all sets.
 	tools := map[string]actool.CoreTool{}

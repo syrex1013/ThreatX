@@ -714,6 +714,13 @@ ORDER BY b.position, b.id`, findingID)
 		matched = append(matched, tid)
 	}
 	if len(matched) > 0 {
+		if vstatus != VerificationVerified {
+			return &FindingProofCheck{
+				Proven:    false,
+				FindingID: findingID,
+				Reason:    "finding is not verification-verified (verification_status=" + vstatus + "); its bound traffic must pass the shared proof predicate with a benign baseline before it can close a goal",
+			}, nil
+		}
 		return &FindingProofCheck{
 			Proven:            true,
 			FindingID:         findingID,

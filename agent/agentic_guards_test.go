@@ -160,6 +160,9 @@ func seedProvenFinding(t *testing.T, d *db.DB, task *db.Task, trafficID, rawURL 
 	if err != nil {
 		t.Fatalf("seed proven finding: %v", err)
 	}
+	if err := d.SetFindingVerification(rec.FindingID, db.VerificationVerified, 3, "test fixture"); err != nil {
+		t.Fatalf("mark proven finding verified: %v", err)
+	}
 	t.Cleanup(func() {
 		_, _ = d.Exec(`DELETE FROM finding_traffic_bindings WHERE finding_id=$1`, rec.FindingID)
 		_, _ = d.Exec(`DELETE FROM traffic_evidence_snapshots WHERE id=$1`, snap.ID)

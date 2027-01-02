@@ -14,6 +14,7 @@ import (
 	"github.com/syrex1013/ThreatX/agent"
 	"github.com/syrex1013/ThreatX/db"
 	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/metrics"
 )
 
 // scannerVulnClasses are the vulnclass values (lowercased) whose findings are
@@ -195,6 +196,7 @@ func (s *Server) findingVerifyTools() []actool.CoreTool {
 				case "blocked":
 					status, note = db.VerificationBlocked, trunc(a.Summary, 200)
 				}
+				metrics.ObserveVerification(status)
 				if err := s.m.pg.SetFindingVerification(f.ID, status, poe, note); err != nil {
 					return actool.Errorf(err.Error()), nil
 				}

@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/syrex1013/ThreatX/knowledge"
+	"github.com/syrex1013/ThreatX/proof"
 )
 
 // Finding is the minimal finding view needed to synthesize a chain.
@@ -703,8 +705,16 @@ func verifyProbe(ctx context.Context, client *http.Client, p *Probe) (bool, stri
 		control.URL = p.Baseline.URL
 		control.Baseline = nil
 		control.Payloads = nil
-		if bok, _ := runProbe(ctx, client, &control); bok {
-			return false, "fp-guard: control request matched the same oracle; signal is not class-specific (" + evidence + ")"
+		bok, _ := runProbe(ctx, client, &control)
+		if err := proof.Differential(ok, bok); err != nil {
+			if errors.Is(err, proof.ErrControlMatch) {
+				return false, err.Error() + " (" + evidence + ")"
+			}
+			return false, err.Error()
+		}
+	} else if ok {
+		if err := proof.Differential(ok, false); err != nil {
+			return false, err.Error()
 		}
 	}
 	if ok && len(p.FpGuards) > 0 {

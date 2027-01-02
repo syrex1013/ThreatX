@@ -17,6 +17,7 @@ import (
 	"github.com/syrex1013/ThreatX/agent"
 	"github.com/syrex1013/ThreatX/db"
 	"github.com/syrex1013/ThreatX/evidence"
+	"github.com/syrex1013/ThreatX/proof"
 )
 
 // S1 receipt check. A finding is verified only when a proof/verification
@@ -42,7 +43,7 @@ type boundBody struct {
 // normalizeEvidenceText trims and collapses every run of whitespace to one space.
 // Case is kept.
 func normalizeEvidenceText(s string) string {
-	return strings.Join(strings.Fields(s), " ")
+	return proof.NormalizeText(s)
 }
 
 // decodeEvidenceBody undoes the HTTP Content-Encoding declared in respHead on a
@@ -150,74 +151,64 @@ func (s *Server) assessFindingVerification(ctx context.Context, findingID int64,
 	if err != nil {
 		return db.VerificationNotAssessed, "binding read error: " + err.Error()
 	}
-	var proofs []db.FindingTrafficBinding
-	hasBaseline := false
+	var proofs, baselines []db.FindingTrafficBinding
 	for _, b := range tr.Bindings {
-		if b.Role == "baseline" {
-			hasBaseline = true
-		}
-		if b.Role == "proof" || b.Role == "verification" {
+		switch b.Role {
+		case "baseline":
+			baselines = append(baselines, b)
+		case "proof", "verification":
 			proofs = append(proofs, b)
 		}
 	}
 	if len(proofs) == 0 {
 		return db.VerificationUnverified, "no proof traffic bound"
 	}
-	if db.IsCORSFinding(finding.VulnClass) {
-		for _, proof := range proofs {
-			if err := db.ValidateCORSProofHeads(proof.Snapshot.ReqHead, proof.Snapshot.RespHead); err != nil {
-				return db.VerificationUnverified, "CORS proof validation failed: " + err.Error()
-			}
-		}
-	}
-	if poe < verificationMinPOE {
-		return db.VerificationUnverified, fmt.Sprintf("POE L%d below L3", poe)
-	}
-	if len(quotes) == 0 {
-		return db.VerificationUnverified, "no evidence quotes provided"
-	}
-	var checked []string
-	for _, q := range quotes {
-		if utf8.RuneCountInString(normalizeEvidenceText(q)) >= verificationMinQuoteRunes {
-			checked = append(checked, q)
-		}
-	}
-	if len(checked) == 0 {
-		return db.VerificationUnverified, "evidence quote too short"
-	}
 	store := s.evidenceStore()
-	bodies := make([]boundBody, 0, len(proofs))
-	for _, b := range proofs {
-		bb, err := readBoundResponse(store, b.Snapshot)
-		if err != nil {
-			// Fail closed: an unreadable body is never an "unverified" verdict.
-			return db.VerificationNotAssessed, "evidence body unreadable: " + err.Error()
+	readAll := func(bs []db.FindingTrafficBinding) ([]proof.Snapshot, []boundBody, string) {
+		snaps := make([]proof.Snapshot, 0, len(bs))
+		bodies := make([]boundBody, 0, len(bs))
+		for _, b := range bs {
+			bb, err := readBoundResponse(store, b.Snapshot)
+			if err != nil {
+				// Fail closed: an unreadable body is never an "unverified" verdict.
+				return nil, nil, "evidence body unreadable: " + err.Error()
+			}
+			bodies = append(bodies, bb)
+			snaps = append(snaps, proof.Snapshot{ReqHead: b.Snapshot.ReqHead, RespHead: b.Snapshot.RespHead, Body: bb.text})
 		}
-		bodies = append(bodies, bb)
+		return snaps, bodies, ""
 	}
-	for _, q := range checked {
-		nq := normalizeEvidenceText(q)
-		if nq != "" && quoteInBodies(nq, bodies) {
-			continue
-		}
-		for _, bb := range bodies {
+	proofSnaps, proofBodies, readErr := readAll(proofs)
+	if readErr != "" {
+		return db.VerificationNotAssessed, readErr
+	}
+	baseSnaps, _, readErr := readAll(baselines)
+	if readErr != "" {
+		return db.VerificationNotAssessed, readErr
+	}
+	dec := proof.VerifyFinding(proof.FindingInput{
+		VulnClass: finding.VulnClass,
+		POE:       poe,
+		Quotes:    quotes,
+		Proofs:    proofSnaps,
+		Baselines: baseSnaps,
+	})
+	if dec.Verified {
+		return db.VerificationVerified, ""
+	}
+	if dec.Code == proof.CodeQuoteMissing {
+		for _, bb := range proofBodies {
 			if bb.nonText {
 				return db.VerificationNotAssessed, "non-text evidence"
 			}
 		}
-		for _, bb := range bodies {
+		for _, bb := range proofBodies {
 			if bb.truncated {
 				return db.VerificationNotAssessed, "quote not found within read cap of bound evidence"
 			}
 		}
-		return db.VerificationUnverified, "quote not found in bound evidence: " + shortQuote(q)
 	}
-	// Baseline-required: a proof without a bound baseline showing normal
-	// behaviour cannot distinguish the vulnerability from ordinary responses.
-	if !hasBaseline {
-		return db.VerificationUnverified, "no baseline traffic bound"
-	}
-	return db.VerificationVerified, ""
+	return db.VerificationUnverified, dec.Reason
 }
 
 // assessScannerFindingVerification is the S1 receipt for non-HTTP findings

@@ -16,6 +16,7 @@ import (
 	"github.com/syrex1013/ThreatX/agent"
 	"github.com/syrex1013/ThreatX/db"
 	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/metrics"
 )
 
 // jsonResult marshals v to a JSON tool result.
@@ -542,6 +543,7 @@ func (s *Server) toolUpdateFindingReport() actool.CoreTool {
 			// The report is saved above; verification only decides the status. A
 			// downgrade is recorded and reported, never used to drop the report.
 			status, note := s.assessFindingVerification(ctx, findingID, poe, a.EvidenceQuotes)
+			metrics.ObserveVerification(status)
 			if err := s.m.pg.SetFindingVerification(findingID, status, poe, note); err != nil {
 				return actool.Errorf("report saved, but verification not recorded: " + err.Error()), nil
 			}

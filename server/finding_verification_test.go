@@ -119,7 +119,7 @@ func TestVerificationProofPOE3MissingQuoteUnverified(t *testing.T) {
 func TestVerificationProofPOE3ExactQuoteVerified(t *testing.T) {
 	s, f, req := verificationFixture(t, "verification")
 	// Baseline-required (finding_verification.go): bind a baseline exchange too.
-	seedServerEvidenceFlow(t, s, "b", []byte(verificationBody))
+	seedServerEvidenceFlow(t, s, "b", []byte("HTTP/1.1 200 OK\nlogin form, no dump"))
 	w := req("POST", fmt.Sprintf("/api/exploration/findings/%d/traffic", f.FindingID), `{"traffic_refs":[{"traffic_id":"b","role":"baseline"}]}`)
 	if w.Code != 200 {
 		t.Fatalf("bind baseline: %d %s", w.Code, w.Body)

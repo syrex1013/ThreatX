@@ -224,6 +224,16 @@ func (d *DB) RecordFindingRetestResult(ctx context.Context, conversationID int64
 // over a staged verdict so an interrupted test cannot appear successfully fixed.
 // Only a newly completed fixed verdict updates triage, in the same transaction.
 func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
+	return d.finishFindingRetest(id, status, reason, true)
+}
+
+// FinishFindingRetestGated is FinishFindingRetest with the reproduced-verdict
+// verification upgrade gated by the caller's shared proof predicate.
+func (d *DB) FinishFindingRetestGated(id int64, status, reason string, allowReproducedUpgrade bool) error {
+	return d.finishFindingRetest(id, status, reason, allowReproducedUpgrade)
+}
+
+func (d *DB) finishFindingRetest(id int64, status, reason string, allowReproducedUpgrade bool) error {
 	if status != "completed" && status != "failed" && status != "stopped" {
 		return errors.New("invalid terminal retest status")
 	}
@@ -257,7 +267,7 @@ func (d *DB) FinishFindingRetest(id int64, status, reason string) error {
 	// A verified finding keeps its POE level and note. An inconclusive, failed or
 	// stopped retest never downgrades anything; its verdict stays in finding_retests.
 	// The human disposition (status) is not touched here.
-	if finalStatus == "completed" && (verdict == "reproduced" || verdict == "fixed") {
+	if finalStatus == "completed" && (verdict == "fixed" || (verdict == "reproduced" && allowReproducedUpgrade)) {
 		note := fmt.Sprintf("retest #%d: %s — %s", id, verdict, truncateRunes(summary, retestNoteSummaryRunes))
 		if _, err := tx.Exec(`UPDATE findings SET verification_status='verified', verification_note=$2
 			WHERE id=$1 AND verification_status IN ('unverified','not_assessed','blocked')`, findingID, note); err != nil {
@@ -303,6 +313,14 @@ func (d *DB) FindingIDForRetest(retestID int64) (int64, error) {
 	var findingID int64
 	err := d.QueryRow(`SELECT finding_id FROM finding_retests WHERE id=$1`, retestID).Scan(&findingID)
 	return findingID, err
+}
+
+// FindingRetestStaged returns the finding id and staged verdict of a retest.
+func (d *DB) FindingRetestStaged(retestID int64) (int64, string, error) {
+	var findingID int64
+	var verdict string
+	err := d.QueryRow(`SELECT finding_id, COALESCE(verdict,'') FROM finding_retests WHERE id=$1`, retestID).Scan(&findingID, &verdict)
+	return findingID, verdict, err
 }
 
 // FindingHasReproducedRetest reports whether an independent retest already

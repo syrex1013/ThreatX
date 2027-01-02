@@ -1644,10 +1644,10 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		}
 	}
 	payload := map[string]any{
-		"summary":        it.Summary,
-		"ev_score":       scoreFactors.EV,
-		"ev_priority":    scoreFactors.EVPriority,
-		"ev_factors":     scoreFactors,
+		"summary":     it.Summary,
+		"ev_score":    scoreFactors.EV,
+		"ev_priority": scoreFactors.EVPriority,
+		"ev_factors":  scoreFactors,
 	}
 	if scoreFactors.Decay > 0 {
 		payload["priority_decay"] = scoreFactors.Decay
@@ -3173,6 +3173,7 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
 		t.retestRecordTool(), t.egressPlanTool(), t.browserCaptureTool(),
 		t.chainPlanTool(), t.nucleiScanTool(), t.diffFindingTool(), t.graphqlScanTool(), t.wsProbeTool(), t.http2ProbeTool(), t.grpcWebProbeTool(), t.aiRedTeamTool(), t.cloudPivotTool(), t.identityAuditTool(), t.web3InvariantTool(), t.adaptiveFetchTool(), t.swarmControlTool(), t.mobileDeepTool(), t.reportAssistantTool(), t.surfaceSchemaTool(), t.batchProbeTool(), t.secondOrderTool(),
+		t.exploitdbSearchTool(), t.exploitdbInspectTool(), t.exploitdbDownloadTool(), t.exploitdbSyncTool(), t.exploitdbUseTool(), t.exploitdbModifyTool(),
 	}
 }
 

@@ -15,6 +15,7 @@ import (
 	"github.com/Autumn-27/norma/llm"
 	"github.com/Autumn-27/norma/transcript"
 	"github.com/syrex1013/ThreatX/db"
+	"github.com/syrex1013/ThreatX/metrics"
 )
 
 // errStreamAbandoned marks a stream whose consumer stopped reading before
@@ -343,6 +344,7 @@ func (r *Recorder) recordUsage(ctx context.Context, taskID string, expID int64, 
 		usage.CacheReadTokens == 0 && usage.CacheWriteTokens == 0 {
 		return
 	}
+	metrics.ObserveLLM(r.model, status, usage.InputTokens, usage.OutputTokens, usage.CacheReadTokens, usage.CacheWriteTokens)
 	if sink, _ := ctx.Value(usageSinkContextKey{}).(func(llm.Usage)); sink != nil {
 		sink(usage)
 	}

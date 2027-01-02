@@ -34,4 +34,5 @@ func (s *Server) registerOpsRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/tasks/{id}/chat/status", s.taskChatStatus)
 	mux.HandleFunc("POST /api/tasks/{id}/chat/stop", s.stopChat)
 	mux.HandleFunc("GET /api/metrics/yield", s.yieldMetrics) // verified-finding yield per profile/role/vulnclass
+	mux.HandleFunc("GET /api/metrics", s.metricsHandler)     // Prometheus text exposition
 }

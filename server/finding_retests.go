@@ -20,6 +20,7 @@ import (
 	"github.com/syrex1013/ThreatX/agent"
 	"github.com/syrex1013/ThreatX/db"
 	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/proof"
 )
 
 // onFindingRecorded is the wired FindingRecordedHook: it submits the
@@ -434,7 +435,15 @@ func (s *Server) seedFindingRetester() error {
 }
 
 func (s *Server) finishRetest(id int64, status, reason string) {
-	if err := s.m.pg.FinishFindingRetest(id, status, reason); err != nil {
+	allowUpgrade := true
+	findingID, verdict, err := s.m.pg.FindingRetestStaged(id)
+	if err == nil && status == "completed" && verdict == "reproduced" {
+		// Wired through the shared proof predicate: a reproduced retest may only
+		// upgrade verification when the bound evidence shows a controlled
+		// difference from its benign baseline (or has no HTTP evidence at all).
+		allowUpgrade = s.retestPredicateAllowsUpgrade(findingID)
+	}
+	if err := s.m.pg.FinishFindingRetestGated(id, status, reason, allowUpgrade); err != nil {
 		// Surface failure to the conversation runner rather than inventing a result.
 		log.Printf("[retest %d] finish: %v", id, err)
 		return
@@ -445,11 +454,57 @@ func (s *Server) finishRetest(id int64, status, reason string) {
 	if status != "completed" {
 		return
 	}
-	findingID, err := s.m.pg.FindingIDForRetest(id)
-	if err != nil {
-		log.Printf("[retest %d] resolve finding: %v", id, err)
-		return
+	if findingID == 0 || err != nil {
+		findingID, err = s.m.pg.FindingIDForRetest(id)
+		if err != nil {
+			log.Printf("[retest %d] resolve finding: %v", id, err)
+			return
+		}
 	}
 	s.continueAttackChain(findingID)
 	go s.recordCompletedRetest(findingID, id)
+}
+
+// retestPredicateAllowsUpgrade applies the shared proof differential to the
+// finding's bound HTTP evidence. Findings with no HTTP traffic bindings
+// (command/scanner findings) are not blocked by this HTTP-only check.
+func (s *Server) retestPredicateAllowsUpgrade(findingID int64) bool {
+	tr, err := s.m.pg.GetFindingTraffic(context.Background(), findingID)
+	if err != nil {
+		log.Printf("[retest] predicate lookup failed for finding %d: %v", findingID, err)
+		return false
+	}
+	var proofs, baselines []db.FindingTrafficBinding
+	for _, b := range tr.Bindings {
+		switch b.Role {
+		case "baseline":
+			baselines = append(baselines, b)
+		case "proof", "verification":
+			proofs = append(proofs, b)
+		}
+	}
+	if len(proofs) == 0 {
+		return true
+	}
+	store := s.evidenceStore()
+	read := func(bs []db.FindingTrafficBinding) ([]proof.Snapshot, bool) {
+		out := make([]proof.Snapshot, 0, len(bs))
+		for _, b := range bs {
+			bb, err := readBoundResponse(store, b.Snapshot)
+			if err != nil {
+				return nil, false
+			}
+			out = append(out, proof.Snapshot{ReqHead: b.Snapshot.ReqHead, RespHead: b.Snapshot.RespHead, Body: bb.text})
+		}
+		return out, true
+	}
+	ps, ok := read(proofs)
+	if !ok {
+		return false
+	}
+	bs, ok := read(baselines)
+	if !ok {
+		return false
+	}
+	return proof.BodiesDifferential(ps, bs) == nil
 }

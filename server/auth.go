@@ -1,7 +1,9 @@
 package server
 
 import (
+	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"fmt"
@@ -22,6 +24,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 
 	"github.com/syrex1013/ThreatX/config"
+	"github.com/syrex1013/ThreatX/db"
 )
 
 const (
@@ -180,9 +183,15 @@ func samePath(a, b string) bool {
 // Two changes in the same second get different versions, so a cutoff based on
 // the issued-at second cannot leave the older token valid.
 type sessionClaims struct {
-	Pwd int64 `json:"pwd"`
+	Pwd    int64  `json:"pwd"`
+	Role   string `json:"role,omitempty"`
+	Kind   string `json:"kind,omitempty"` // "" = built-in administrator session, "user" = users row
+	UserID int64  `json:"uid,omitempty"`
 	jwt.RegisteredClaims
 }
+
+// apiTokenPrefix marks revocable API bearer tokens ("tx_...").
+const apiTokenPrefix = "tx_"
 
 // signJWT issues a 7-day HS256 token for the fixed console user at password version 0.
 func signJWT(key []byte) (string, error) {
@@ -199,6 +208,131 @@ func signJWTVersion(key []byte, version int64) (string, error) {
 			IssuedAt:  jwt.NewNumericDate(time.Now()),
 		},
 	}).SignedString(key)
+}
+
+// signUserJWT issues a 7-day HS256 token for a users-table account bound to its
+// current role and token_version.
+func signUserJWT(key []byte, u db.User) (string, error) {
+	return jwt.NewWithClaims(jwt.SigningMethodHS256, sessionClaims{
+		Pwd:    u.TokenVersion,
+		Role:   u.Role,
+		Kind:   "user",
+		UserID: u.ID,
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   u.Username,
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(jwtTTL)),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+		},
+	}).SignedString(key)
+}
+
+// parseSessionClaims verifies the signature and expiry of a session JWT and
+// returns its claims.
+func parseSessionClaims(tokenStr string, key []byte) (*sessionClaims, error) {
+	claims := &sessionClaims{}
+	t, err := jwt.ParseWithClaims(tokenStr, claims, func(t *jwt.Token) (any, error) {
+		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
+			return nil, fmt.Errorf("unexpected signing method")
+		}
+		return key, nil
+	})
+	if err != nil || !t.Valid {
+		return nil, fmt.Errorf("invalid token")
+	}
+	return claims, nil
+}
+
+// Identity is the authenticated caller resolved by requireAuth.
+type Identity struct {
+	Username string
+	Role     string
+	UserID   int64
+	Kind     string // session | user | token
+	TokenID  int64
+}
+
+type identityKey struct{}
+
+func identityFrom(ctx context.Context) (Identity, bool) {
+	if ctx == nil {
+		return Identity{}, false
+	}
+	id, ok := ctx.Value(identityKey{}).(Identity)
+	return id, ok
+}
+
+// authenticate resolves the bearer token (API token or JWT) to an identity.
+func (s *Server) authenticate(r *http.Request) (Identity, bool) {
+	tok := extractToken(r)
+	if tok == "" {
+		return Identity{}, false
+	}
+	if strings.HasPrefix(tok, apiTokenPrefix) {
+		if s.m == nil || s.m.pg == nil {
+			return Identity{}, false
+		}
+		sum := sha256.Sum256([]byte(tok))
+		t, u, err := s.m.pg.LookupAPIToken(hex.EncodeToString(sum[:]))
+		if err != nil || t == nil || u == nil {
+			return Identity{}, false
+		}
+		return Identity{Username: u.Username, Role: t.Role, UserID: u.ID, Kind: "token", TokenID: t.ID}, true
+	}
+	claims, err := parseSessionClaims(tok, s.jwtKey)
+	if err != nil {
+		return Identity{}, false
+	}
+	if claims.Kind == "user" {
+		if s.m == nil || s.m.pg == nil {
+			return Identity{}, false
+		}
+		u, err := s.m.pg.UserByID(claims.UserID)
+		if err != nil || u == nil || u.Disabled || u.Username != claims.Subject ||
+			u.Role != claims.Role || u.TokenVersion != claims.Pwd {
+			return Identity{}, false
+		}
+		return Identity{Username: u.Username, Role: u.Role, UserID: u.ID, Kind: "user"}, true
+	}
+	// Built-in administrator session: password-version epoch semantics.
+	if s.pwdState.Load() == pwdUnreadable {
+		return Identity{}, false
+	}
+	if v := s.pwdVersion.Load(); v > 0 && claims.Pwd != v {
+		return Identity{}, false
+	}
+	return Identity{Username: authUsername, Role: db.RoleAdmin, Kind: "session"}, true
+}
+
+// roleAllows enforces the RBAC matrix: admins do everything, operators run the
+// platform except account/token/audit/config management, read-only callers may
+// only read.
+func roleAllows(role, method, path string) bool {
+	if role == db.RoleAdmin || role == "" {
+		return true
+	}
+	if role == db.RoleReadonly {
+		switch method {
+		case http.MethodGet, http.MethodHead, http.MethodOptions:
+			return true
+		}
+		return false
+	}
+	// operator
+	switch {
+	case path == "/api/users" || strings.HasPrefix(path, "/api/users/"):
+		return false
+	case path == "/api/tokens" || strings.HasPrefix(path, "/api/tokens/"):
+		return false
+	case path == "/api/audit/events":
+		return false
+	case path == "/api/gc":
+		return false
+	case path == "/api/settings" && method != http.MethodGet:
+		return false
+	case strings.HasPrefix(path, "/api/c2"):
+		return false
+	}
+	return true
 }
 
 // verifyJWT returns true when tokenStr is a valid, non-expired HS256 token.
@@ -270,6 +404,9 @@ func jwtSubject(tokenStr string, key []byte) string {
 // approver is who a human decision is recorded for: the subject of the
 // request's session token.
 func (s *Server) approver(r *http.Request) string {
+	if id, ok := identityFrom(r.Context()); ok && id.Username != "" {
+		return id.Username
+	}
 	tok := extractToken(r)
 	if !s.sessionOK(tok) {
 		return ""
@@ -359,11 +496,16 @@ func (s *Server) requireAuth(h http.Handler) http.Handler {
 			writeErr(w, 401, "Unauthorized")
 			return
 		}
-		if !s.sessionOK(tok) {
+		id, ok := s.authenticate(r)
+		if !ok {
 			writeErr(w, 401, "token is invalid or expired")
 			return
 		}
-		h.ServeHTTP(w, r)
+		if !roleAllows(id.Role, r.Method, p) {
+			writeErr(w, 403, "forbidden for role "+id.Role)
+			return
+		}
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	})
 }
 
@@ -547,7 +689,8 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	if pg == nil {
 		return
 	}
-	if !s.sessionOK(extractToken(r)) {
+	id, authOK := s.authenticate(r)
+	if !authOK {
 		writeErr(w, 401, "Unauthorized")
 		return
 	}
@@ -571,6 +714,38 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	if msg := validatePassword(req.NewPassword); msg != "" {
 		writeErr(w, 400, msg)
+		return
+	}
+	if id.Kind == "token" {
+		writeErr(w, 403, "API tokens cannot change passwords; sign in as the account instead")
+		return
+	}
+	if id.Kind == "user" {
+		u, err := pg.UserByID(id.UserID)
+		if err != nil {
+			writeErr(w, 503, errDataSourceUnavailable)
+			return
+		}
+		if u == nil || u.Disabled {
+			writeErr(w, 401, "Unauthorized")
+			return
+		}
+		if bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.OldPassword)) != nil {
+			writeErr(w, 401, "Current password is wrong")
+			return
+		}
+		newHash, err := bcrypt.GenerateFromPassword([]byte(req.NewPassword), bcrypt.DefaultCost)
+		if err != nil {
+			writeErr(w, 500, "Password encryption failed")
+			return
+		}
+		if err := pg.SetUserPassword(u.ID, string(newHash)); err != nil {
+			writeErr(w, 500, "Save failed: "+err.Error())
+			return
+		}
+		s.passwordChangeReset(r)
+		s.auditEvent(u.Username, u.Role, "auth.change_password", u.Username, map[string]any{"ok": true})
+		writeJSON(w, 200, map[string]any{"ok": true})
 		return
 	}
 	hash, ok, err := pg.GetSetting(s.passwordHashKey())
@@ -600,6 +775,7 @@ func (s *Server) authChangePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s.passwordChangeReset(r)
 	s.applyPasswordVersion(version)
+	s.auditEvent(authUsername, db.RoleAdmin, "auth.change_password", authUsername, map[string]any{"ok": true})
 	writeJSON(w, 200, map[string]any{"ok": true})
 }
 
@@ -653,6 +829,21 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		return
 	}
 	if req.Username != authUsername {
+		if s.m != nil && s.m.pg != nil {
+			if u, uerr := s.m.pg.UserByUsername(req.Username); uerr == nil && u != nil && !u.Disabled &&
+				bcrypt.CompareHashAndPassword([]byte(u.PasswordHash), []byte(req.Password)) == nil {
+				s.loginLimit.reset(ip)
+				tok, terr := signUserJWT(s.jwtKey, *u)
+				if terr != nil {
+					writeErr(w, 500, "token generation failed")
+					return
+				}
+				s.auditEvent(req.Username, u.Role, "auth.login", req.Username, map[string]any{"ok": true})
+				writeJSON(w, 200, map[string]any{"token": tok, "username": u.Username, "role": u.Role})
+				return
+			}
+		}
+		s.auditEvent(req.Username, "", "auth.login", req.Username, map[string]any{"ok": false})
 		writeErr(w, 401, "Incorrect username or password")
 		return
 	}
@@ -666,6 +857,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		return
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(hash), []byte(req.Password)); err != nil {
+		s.auditEvent(req.Username, "", "auth.login", req.Username, map[string]any{"ok": false})
 		writeErr(w, 401, "Incorrect username or password")
 		return
 	}
@@ -682,5 +874,6 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request, getSetting func(s
 		writeErr(w, 500, "token generation failed")
 		return
 	}
+	s.auditEvent(authUsername, db.RoleAdmin, "auth.login", authUsername, map[string]any{"ok": true})
 	writeJSON(w, 200, map[string]any{"token": tok})
 }

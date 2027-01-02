@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/syrex1013/ThreatX/capability"
 	"github.com/syrex1013/ThreatX/db"
 )
 
@@ -45,23 +46,11 @@ func classifyChainSignal(summary string) string {
 	return ""
 }
 
-var chainTemplates = []struct {
-	a, b   string
-	impact string
-}{
-	{"open_redirect", "auth_token", "leak OAuth/token/authorization codes through the redirect to achieve account takeover"},
-	{"info_leak", "idor", "use leaked internal/user identifiers to access another tenant's objects"},
-	{"self_xss", "auth_token", "check whether the persisted self-XSS renders/executes for another user or an admin view (stored XSS -> session/ATO)"},
-	{"weak_cors", "auth_token", "check whether credentialed cross-origin reads expose authenticated sensitive data"},
-	{"ssrf", "info_leak", "use the SSRF sink to reach internal metadata/services and extract credentials or tokens"},
-	{"csrf", "auth_token", "chain the CSRF state change with a privileged session to escalate or take over the account"},
-	{"open_redirect", "info_leak", "check whether the redirect leaks internal URLs/tokens in Referer or Location to an attacker-controlled host"},
-	{"info_leak", "auth_token", "check whether leaked tokens/keys/identifiers enable session or account takeover"},
-}
-
 // chainSynthesisIntents is the deterministic periodic chain-synthesizer: it
-// reads facts and low-severity findings, identifies 2-step/3-step compositions,
-// and returns bounded intents. Pure for tests.
+// reads facts and low-severity findings, maps each to typed capabilities
+// (provides/requires), and runs the shared capability planner. Complete
+// compositions become chain intents; partial matches become capability-gap
+// discovery intents. Pure for tests.
 func chainSynthesisIntents(facts, findings []*db.Node, limit int) []intentItem {
 	if limit <= 0 {
 		return nil
@@ -100,56 +89,66 @@ func chainSynthesisIntents(facts, findings []*db.Node, limit int) []intentItem {
 	}
 	collect(findings, false)
 	collect(facts, true)
-	if len(signals) < 2 {
+	if len(signals) == 0 {
 		return nil
 	}
-	seen := map[string]bool{}
+	components := make([]capability.Component, 0, len(signals))
+	summaries := map[int64]string{}
+	for _, s := range signals {
+		c, ok := capability.ComponentFor(s.SourceID, s.Kind, s.Summary)
+		if !ok {
+			continue
+		}
+		components = append(components, c)
+		summaries[s.SourceID] = s.Summary
+	}
+	if len(components) == 0 {
+		return nil
+	}
+	matches, gaps := capability.Plan(components, limit)
 	var out []intentItem
-	for _, tpl := range chainTemplates {
+	for _, m := range matches {
 		if len(out) >= limit {
 			break
 		}
-		var as, bs []chainSynthesisSignal
-		for _, s := range signals {
-			if s.Kind == tpl.a {
-				as = append(as, s)
-			}
-			if s.Kind == tpl.b {
-				bs = append(bs, s)
-			}
+		names := make([]string, len(m.Sources))
+		ids := make([]json.RawMessage, len(m.Sources))
+		quotes := make([]string, len(m.Sources))
+		for i, c := range m.Sources {
+			names[i] = c.Class
+			ids[i] = json.RawMessage(fmt.Sprintf("%d", c.ID))
+			quotes[i] = fmt.Sprintf("%q", summaries[c.ID])
 		}
-		if len(as) == 0 || len(bs) == 0 {
-			continue
+		summary := fmt.Sprintf("Chain synthesis (%s): %s — test the 2/3-step chain: %s",
+			strings.Join(names, " + "), m.Rule.Hint, strings.Join(quotes, " + "))
+		out = append(out, intentItem{
+			Summary:   truncOutput(summary, 400),
+			Priority:  7,
+			ParentIDs: ids,
+		})
+	}
+	for _, g := range gaps {
+		if len(out) >= limit {
+			break
 		}
-		for _, a := range as {
-			if len(out) >= limit {
-				break
-			}
-			for _, b := range bs {
-				if len(out) >= limit {
-					break
-				}
-				if a.SourceID == b.SourceID {
-					continue
-				}
-				key := fmt.Sprintf("%s|%s|%d|%d", tpl.a, tpl.b, a.SourceID, b.SourceID)
-				if seen[key] {
-					continue
-				}
-				seen[key] = true
-				summary := fmt.Sprintf("Chain synthesis (%s + %s): %s — test the 2/3-step chain: %q + %q",
-					tpl.a, tpl.b, tpl.impact, a.Summary, b.Summary)
-				out = append(out, intentItem{
-					Summary:  truncOutput(summary, 400),
-					Priority: 7,
-					ParentIDs: []json.RawMessage{
-						json.RawMessage(fmt.Sprintf("%d", a.SourceID)),
-						json.RawMessage(fmt.Sprintf("%d", b.SourceID)),
-					},
-				})
-				break
-			}
+		names := make([]string, len(g.Present))
+		ids := make([]json.RawMessage, len(g.Present))
+		for i, c := range g.Present {
+			names[i] = c.Class
+			ids[i] = json.RawMessage(fmt.Sprintf("%d", c.ID))
 		}
+		missing := make([]string, len(g.Missing))
+		for i, a := range g.Missing {
+			missing[i] = a.String()
+		}
+		summary := fmt.Sprintf("Capability gap (%s): %s present — discover %s to reach %s (%s)",
+			g.Rule.ID, strings.Join(names, " + "), strings.Join(missing, ", "),
+			g.Rule.DiscoverClass, g.Rule.Hint)
+		out = append(out, intentItem{
+			Summary:   truncOutput(summary, 400),
+			Priority:  6,
+			ParentIDs: ids,
+		})
 	}
 	return out
 }

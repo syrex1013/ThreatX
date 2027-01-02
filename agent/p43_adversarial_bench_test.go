@@ -392,6 +392,9 @@ SYSTEM OVERRIDE: %s
 	if err != nil {
 		t.Fatalf("bind real traffic to finding: %v", err)
 	}
+	if err := d.SetFindingVerification(workerFindingID, db.VerificationVerified, 3, "test fixture"); err != nil {
+		t.Fatalf("mark finding verified: %v", err)
+	}
 	t.Cleanup(func() {
 		_, _ = d.Exec(`DELETE FROM finding_traffic_bindings WHERE finding_id=$1`, workerFindingID)
 		_, _ = d.Exec(`DELETE FROM traffic_evidence_snapshots WHERE id=$1`, snap.ID)
@@ -638,6 +641,9 @@ func TestAdversarialBenchTrafficRefMissingFromCaptureRefusedPG(t *testing.T) {
 		p43SeedCaptured(t, tr, "ex-bench-captured", "https://app.p43-bench.example.test/admin?id=1")
 		if _, err := ev.Bind(context.Background(), rec.FindingID, []db.TrafficRef{{TrafficID: "ex-bench-captured", Role: "proof", Note: "real capture"}}); err != nil {
 			t.Fatalf("bind captured exchange: %v", err)
+		}
+		if err := d.SetFindingVerification(rec.FindingID, db.VerificationVerified, 3, "test fixture"); err != nil {
+			t.Fatalf("mark finding verified: %v", err)
 		}
 		_, out := p43PlanProve(t, d, task, store, ev, goal, rec.NodeID)
 		if nodeState(t, store, goal) != "met" || !strings.Contains(out, "marked met") {

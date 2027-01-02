@@ -35,6 +35,7 @@ import (
 	"github.com/syrex1013/ThreatX/intercept"
 	"github.com/syrex1013/ThreatX/llmpool"
 	"github.com/syrex1013/ThreatX/llmrec"
+	"github.com/syrex1013/ThreatX/metrics"
 	"github.com/syrex1013/ThreatX/report"
 	"github.com/syrex1013/ThreatX/traffic"
 )
@@ -838,6 +839,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerSharedBrowserRoutes(mux)
 
 	s.registerCoreRoutes(mux)
+	s.registerUserRoutes(mux)
 	s.registerTaskRoutes(mux)
 	s.registerWorkspaceRoutes(mux)
 	s.registerLLMRoutes(mux)
@@ -865,7 +867,12 @@ func (s *Server) Handler() http.Handler {
 		consoleHeaders(w.Header())
 		webui.ServeHTTP(w, r)
 	})
-	return s.securityHeaders(limitRequestBody(root))
+	return metrics.Middleware(s.securityHeaders(limitRequestBody(root)))
+}
+
+func (s *Server) metricsHandler(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+	_, _ = w.Write([]byte(metrics.Render()))
 }
 
 // --- handlers ---
@@ -4068,9 +4075,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		// Vulnerability IM push global settings. The delivery engine re-reads all three every round, so changes
 		// take effect immediately with no agent rebuild or restart.
 		RetestIntervalHours *float64 `json:"finding_retest_interval_hours"` // 0 disables the scheduled retest sweep
-		NotifyEnabled    *bool   `json:"notify_enabled"`
-		NotifyBaseURL    *string `json:"notify_public_base_url"`
-		NotifyDigestMins *int    `json:"notify_digest_interval_min"`
+		NotifyEnabled       *bool    `json:"notify_enabled"`
+		NotifyBaseURL       *string  `json:"notify_public_base_url"`
+		NotifyDigestMins    *int     `json:"notify_digest_interval_min"`
 		// Render limits of IM messages: summary characters (0-4000) and asset names listed (0-50); 0 = no truncation.
 		NotifySummaryMaxRunes *int `json:"notify_summary_max_runes"`
 		NotifyAssetsMaxShown  *int `json:"notify_assets_max_shown"`
