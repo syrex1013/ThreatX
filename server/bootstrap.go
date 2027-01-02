@@ -96,6 +96,20 @@ func (e *Engine) bootstrapTask(ctx context.Context, t *Task) {
 			}
 			_, _ = as.UpsertEndpoint(db.UpsertEndpointReq{URL: r.URL, Method: r.Method, TaskID: tid})
 		}
+	}
+	// Depth-first trigger: immediately enqueue one targeted verification intent
+	// for a high-signal anchored route instead of waiting for breadth-first
+	// enumeration to finish.
+	base := res.FinalURL
+	if base == "" {
+		base = rawURL
+	}
+	for _, r := range res.Routes {
+		if depthFirstForRoute(t.Store, tid, base, r.URL, r.Method) > 0 {
+			break
+		}
+	}
+	if as != nil {
 		if len(fp.WAF) > 0 || len(fp.Honeypot) > 0 {
 			host := strings.ToLower(u.Hostname())
 			reason := strings.Join(fp.Labels, ", ")

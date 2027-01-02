@@ -554,6 +554,9 @@ func (s *ExplorationStore) SetIntentState(id int64, state string) error {
 	_, err := s.db.Exec(`UPDATE exploration_nodes
 SET state=$1, blocked_reason=CASE WHEN $1='blocked' THEN COALESCE(NULLIF(blocked_reason,''),'worker_error') ELSE NULL END, content_version=content_version+1, completed_at = CASE WHEN $4 THEN now() ELSE NULL END, revive_attempts = CASE WHEN $1='done' THEN 0 ELSE revive_attempts END
 WHERE id=$2 AND exploration_id=$3 AND kind='intent'`, state, id, s.expID, terminal)
+	if err == nil && (state == "done" || state == "exhausted") {
+		_ = s.RecordIntentCompleted(id)
+	}
 	return err
 }
 
@@ -569,6 +572,9 @@ WHERE id=$2 AND exploration_id=$3 AND kind='intent' AND state=$4`, state, id, s.
 		return false, err
 	}
 	n, err := res.RowsAffected()
+	if err == nil && n == 1 && (state == "done" || state == "exhausted") {
+		_ = s.RecordIntentCompleted(id)
+	}
 	return n == 1, err
 }
 
@@ -1587,6 +1593,7 @@ func (s *ExplorationStore) settleIntentClaimResult(id int64, token string, res s
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 1 {
+		_ = s.recordCompletedIfTerminal(id)
 		return nil
 	}
 	var current sql.NullString
@@ -2567,4 +2574,18 @@ func (s *ExplorationStore) AddStandaloneFinding(taskID, nodeID int64, vulnclass,
 func (s *ExplorationStore) UpdateNodePayload(id int64, raw json.RawMessage) error {
 	_, err := s.db.Exec(`UPDATE exploration_nodes SET payload=$1, content_version=content_version+1 WHERE id=$2 AND exploration_id=$3`, string(raw), id, s.expID)
 	return err
+}
+
+// recordCompletedIfTerminal persists the canonical completed-action ledger row
+// after a fenced settlement succeeded. Best-effort: a ledger write never turns
+// a successful settlement into an error.
+func (s *ExplorationStore) recordCompletedIfTerminal(id int64) error {
+	var state string
+	if err := s.db.QueryRow(`SELECT state FROM exploration_nodes WHERE id=$1 AND exploration_id=$2 AND kind='intent'`, id, s.expID).Scan(&state); err != nil {
+		return err
+	}
+	if state == "done" || state == "exhausted" {
+		return s.RecordIntentCompleted(id)
+	}
+	return nil
 }

@@ -22,6 +22,10 @@ type IntentScoreFactors struct {
 	EV                float64 `json:"ev"`
 	EVPriority        int     `json:"ev_priority"`
 	Decay             int     `json:"decay"`
+	EVBoost           float64 `json:"ev_boost,omitempty"`
+	GapChainBoost     float64 `json:"gap_chain_boost,omitempty"`
+	PrecisionBias     float64 `json:"precision_bias,omitempty"`
+	GapChainID        string  `json:"gap_chain_id,omitempty"`
 }
 
 // intentSeverityKeywords maps risk vocabulary to a 1..4 potential severity.
@@ -298,12 +302,35 @@ func mapKeys(m map[string]bool) []string {
 // applyIntentScore computes the EV factors, blends priority and applies
 // dead-end decay to one intent about to be created. It returns the factors and
 // the adjusted priority.
-func applyIntentScore(it *intentItem, prior []*db.Node, dead []db.FailedAngle, recentFacts []*db.Node) (IntentScoreFactors, int) {
+func applyIntentScore(it *intentItem, prior []*db.Node, dead []db.FailedAngle, recentFacts []*db.Node, boosts ...float64) (IntentScoreFactors, int) {
 	sev := intentPotentialSeverity(it.Summary)
 	novelty := intentSurfaceNovelty(it.Summary, prior)
 	anomaly := intentAnomalySignal(it.Summary, recentFacts)
 	cost := intentEstimatedTokenCost(it.Summary)
 	ev := scoreIntentEV(it.Summary, novelty, anomaly, cost)
+	gapBoost, precisionBias := 1.0, 1.0
+	if len(boosts) > 0 && boosts[0] > 0 {
+		gapBoost = boosts[0]
+	}
+	if len(boosts) > 1 && boosts[1] > 0 {
+		precisionBias = boosts[1]
+		if precisionBias < 0.7 {
+			precisionBias = 0.7
+		}
+		if precisionBias > 1.3 {
+			precisionBias = 1.3
+		}
+	}
+	boost := gapBoost * precisionBias
+	if boost < 0.5 {
+		boost = 0.5
+	}
+	if boost > 2.0 {
+		boost = 2.0
+	}
+	if boost != 1.0 {
+		ev = applyEVMultiplier(ev, boost)
+	}
 	evPri := intentEVPriority(ev)
 	plannerPri := it.Priority
 	if plannerPri == 0 {
@@ -320,6 +347,7 @@ func applyIntentScore(it *intentItem, prior []*db.Node, dead []db.FailedAngle, r
 	}
 	return IntentScoreFactors{
 		PotentialSeverity: sev, SurfaceNovelty: novelty, AnomalySignal: anomaly,
-		EstimatedTokens: cost, EV: ev, EVPriority: evPri, Decay: decay,
+		EstimatedTokens: cost, EV: ev, EVPriority: evPri, Decay: decay, EVBoost: boost,
+		GapChainBoost: gapBoost, PrecisionBias: precisionBias,
 	}, pri
 }

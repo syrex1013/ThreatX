@@ -20,6 +20,7 @@ import (
 	"github.com/Autumn-27/norma/transcript"
 	"github.com/syrex1013/ThreatX/db"
 	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 // Planner is the event-driven LLM planner (docs §4.3): each time the asset or
@@ -55,6 +56,8 @@ type Planner struct {
 	// with a per-run data envelope (field=lessons) and appends it after the
 	// rendered system prompt. The server renders the text from outcome records.
 	lessonsBlock        string
+	sessionVault        *traffic.SessionVault
+	trafficStore        *traffic.Traffic
 	browserCaptureStart func(int64) (string, error)
 	browserCaptureStop  func(int64) error
 	solveChallenge      func(context.Context, ChallengeSolveRequest) (*ChallengeSolveResult, error)
@@ -168,6 +171,12 @@ func (p *Planner) SetSteerWork(fn func(intentID int64, msg string) error) { p.st
 func (p *Planner) SetWakeWorkers(fn func()) { p.wakeWorkers = fn }
 
 func (p *Planner) SetTaskWorkers(fn func() int) { p.taskWorkersFn = fn }
+
+// SetSessionVault wires the RAM-only role session vault into planner tools.
+func (p *Planner) SetSessionVault(v *traffic.SessionVault) { p.sessionVault = v }
+
+// SetTraffic wires the traffic replay store into planner tools.
+func (p *Planner) SetTraffic(tr *traffic.Traffic) { p.trafficStore = tr }
 
 // renderPlannerTodos formats the persistent planning todo for injection into the
 // wake-up prompt (empty when there are no todos yet — first wake-up). Todo text
@@ -634,6 +643,8 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// runs in a detached goroutine so it never adds latency to this round.
 	// Compactor advances once in Plan, not on an internal retry.
 	tsx := NewToolSet(ts, "planner")
+	tsx.SetSessionVault(p.sessionVault)
+	tsx.SetTraffic(p.trafficStore)
 	defer tsx.CloseEgressProxies()
 	tsx.SetFindingRecorder(p.findingRecorder)
 	tsx.SetFindingRecordedHook(p.findingRecordedHook)
@@ -679,7 +690,13 @@ func (p *Planner) planOnce(ctx context.Context, taskID int64, as *db.AssetStore,
 	// One envelope (one fresh nonce) per user message (#124, F3).
 	env := newDataEnvelope()
 	overview := tsx.graphOverviewDataFor(ctx, true)
-	situational := plannerSituational(triggers, storeTriggerLookup(ts), overview, env)
+	situational := ProgressionHeader(ctx, ts, taskID) + PhaseHeader(ts, taskID) + plannerSituational(triggers, storeTriggerLookup(ts), overview, env)
+	if ledger := CompletedActionsLedger(ts, taskID, 25); ledger != "" {
+		situational += env.wrap("completed_actions_ledger", ledger)
+	}
+	if twin := stateTwinContext(p.trafficStore, taskID); twin != "" {
+		situational += env.wrap("untested_workflow_transitions", twin)
+	}
 	if block := PlannerPriorAttemptCheckpointBlock(ctx, explorationID(ts), ts.DB()); block != "" {
 		situational += block
 	}

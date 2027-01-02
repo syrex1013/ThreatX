@@ -19,6 +19,30 @@ BIN=./threatx
 
 MAX_DELAY=60
 
+# Persist the capture-proxy MITM CA into the container trust store and every
+# installed Python certifi bundle (camoufox-playwright-mcp venvs) so browser MCP
+# TLS verification never fails behind the recording proxy (:8788). Idempotent.
+install_mitm_ca() {
+	CA=/app/data/traffic/_ca/mitmproxy-ca-cert.pem
+	[ -f "$CA" ] || return 0
+	if [ -d /usr/local/share/ca-certificates ] && command -v update-ca-certificates >/dev/null 2>&1; then
+		DST=/usr/local/share/ca-certificates/threatx-mitmproxy.crt
+		if [ ! -f "$DST" ] || ! cmp -s "$CA" "$DST"; then
+			cp "$CA" "$DST" 2>/dev/null && update-ca-certificates >/dev/null 2>&1 || true
+		fi
+	fi
+	for bundle in $(find / -path '*/certifi/cacert.pem' -type f 2>/dev/null); do
+		if ! grep -q 'THREATX capture-proxy MITM CA' "$bundle" 2>/dev/null; then
+			{
+				printf '\n# THREATX capture-proxy MITM CA\n'
+				cat "$CA"
+			} >>"$bundle" 2>/dev/null || true
+		fi
+	done
+	return 0
+}
+install_mitm_ca
+
 child=0
 stopping=0
 

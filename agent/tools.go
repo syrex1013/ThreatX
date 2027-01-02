@@ -16,6 +16,7 @@ import (
 	"github.com/syrex1013/ThreatX/db"
 	"github.com/syrex1013/ThreatX/egress"
 	"github.com/syrex1013/ThreatX/intercept"
+	"github.com/syrex1013/ThreatX/traffic"
 )
 
 // compactIntents distills intents to {id, summary, state, asset_ids, parents,
@@ -242,6 +243,9 @@ type ToolSet struct {
 	valIntentsOK bool
 	valFacts     []*db.Node
 	valFactsOK   bool
+	// RAM-only role session vault + live traffic replay store (optional).
+	sessionVault *traffic.SessionVault
+	traffic      *traffic.Traffic
 }
 
 // SetNotifyGoal wires the goal-add trigger callback (see ToolSet.notifyGoal). Set only
@@ -267,6 +271,12 @@ func (t *ToolSet) SetNotifyFinding(fn func(int64, string)) { t.notifyFinding = f
 // SetWakeWorkers wires the worker-wake callback: called after add_intent
 // creates at least one intent so idle worker loops can claim immediately.
 func (t *ToolSet) SetWakeWorkers(fn func()) { t.wakeWorkers = fn }
+
+// SetSessionVault wires the RAM-only multi-role session vault into probe/auth tools.
+func (t *ToolSet) SetSessionVault(v *traffic.SessionVault) { t.sessionVault = v }
+
+// SetTraffic wires the recording/replay store into role replay tools.
+func (t *ToolSet) SetTraffic(tr *traffic.Traffic) { t.traffic = tr }
 
 func (t *ToolSet) beginIntentValidationBatch() {
 	t.valMu.Lock()
@@ -939,6 +949,13 @@ func (t *ToolSet) graphOverviewDataFor(ctx context.Context, planning bool) map[s
 		out["task_credentials"] = creds
 		out["task_credentials_note"] = "test accounts for this task; use the matching entry for authenticated testing instead of registering a new account; entries with an empty password mean you must register that account first (strong unique password) and record it via save_task_credential; ALWAYS record accounts you register via save_task_credential"
 	}
+	if gcs := gapChainsFor(t); len(gcs) > 0 {
+		const gapCap = 10
+		if len(gcs) > gapCap {
+			gcs = gcs[:gapCap]
+		}
+		out["gap_chains"] = gcs
+	}
 	if planning {
 		t.attachCoveragePlannerBlocks(out)
 		out["frontier_target"] = t.frontierTarget()
@@ -1516,17 +1533,19 @@ func (t *ToolSet) nodeDetail() actool.CoreTool {
 
 // intentItem is one exploration direction of an add_intent batch/single call.
 type intentItem struct {
-	NotBefore    string            `json:"not_before"`
-	Summary      string            `json:"summary"`
-	AssetIDs     []json.RawMessage `json:"asset_ids"`
-	ParentIDs    []json.RawMessage `json:"parent_ids"`
-	Priority     int               `json:"priority"`
-	HypothesisID json.RawMessage   `json:"hypothesis_id"`
-	NewEvidence  string            `json:"new_evidence"`
-	ReopenReason string            `json:"reopen_reason"`
-	Gains        []json.RawMessage `json:"gains"`
-	Consumes     []json.RawMessage `json:"consumes"`
-	WaitForLease bool              `json:"wait_for_lease,omitempty"`
+	NotBefore               string            `json:"not_before"`
+	Summary                 string            `json:"summary"`
+	AssetIDs                []json.RawMessage `json:"asset_ids"`
+	ParentIDs               []json.RawMessage `json:"parent_ids"`
+	Priority                int               `json:"priority"`
+	HypothesisID            json.RawMessage   `json:"hypothesis_id"`
+	NewEvidence             string            `json:"new_evidence"`
+	ReopenReason            string            `json:"reopen_reason"`
+	Gains                   []json.RawMessage `json:"gains"`
+	Consumes                []json.RawMessage `json:"consumes"`
+	WaitForLease            bool              `json:"wait_for_lease,omitempty"`
+	ActionCategory          string            `json:"action_category,omitempty"`
+	DiscoveryOverrideReason string            `json:"discovery_override_reason,omitempty"`
 	// resumeOf is engine-only (json:"-"): set by the mechanical resume emitter so
 	// the created intent carries payload.resume_of and can never be resumed again.
 	resumeOf int64 `json:"-"`
@@ -1583,7 +1602,18 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if strings.TrimSpace(it.Summary) == "" {
 		return 0, fmt.Errorf("summary must not be empty")
 	}
+	actionCategory := intentActionCategory(it.Summary, it.ActionCategory)
+	it.ActionCategory = actionCategory
+	anchors := pidList(it.AssetIDs)
+	assetKey := db.NormalizeCompletedAssetKey(anchors, it.Summary)
+	dedupKey := db.CompletedActionDedupKey(assetKey, actionCategory)
+	if err := t.checkPhaseGate(it, actionCategory); err != nil {
+		return 0, err
+	}
 	if err := t.checkIntentChurn(it); err != nil {
+		return 0, err
+	}
+	if err := t.checkCompletedActionLedger(it, actionCategory, assetKey, dedupKey); err != nil {
 		return 0, err
 	}
 	if err := t.checkClosedHypothesis(it); err != nil {
@@ -1624,9 +1654,13 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 	if t.as != nil && t.taskID > 0 {
 		deadAngles, _ = t.as.ListFailedAngles(t.taskID, 60)
 	}
-	scoreFactors, scoredPriority := applyIntentScore(&it, priorIntents, deadAngles, recentFacts)
+	evBoost, gapChainID := gapChainBoostForIntent(t, it)
+	precBias := techniquePrecisionBias(t, it.Summary)
+	scoreFactors, scoredPriority := applyIntentScore(&it, priorIntents, deadAngles, recentFacts, evBoost, precBias)
+	if gapChainID != "" {
+		scoreFactors.GapChainID = gapChainID
+	}
 	priority = scoredPriority
-	anchors := pidList(it.AssetIDs)
 	// Asset interception: if the assets bound to an intent hit the system's asset
 	// interception rules, the intent is forbidden from being dispatched.
 	if t.as != nil && len(anchors) > 0 {
@@ -1644,13 +1678,31 @@ func (t *ToolSet) addOneIntent(it intentItem) (int64, error) {
 		}
 	}
 	payload := map[string]any{
-		"summary":     it.Summary,
-		"ev_score":    scoreFactors.EV,
-		"ev_priority": scoreFactors.EVPriority,
-		"ev_factors":  scoreFactors,
+		"summary":         it.Summary,
+		"action_category": actionCategory,
+		"asset_key":       assetKey,
+		"dedup_key":       dedupKey,
+		"ev_score":        scoreFactors.EV,
+		"ev_priority":     scoreFactors.EVPriority,
+		"ev_factors":      scoreFactors,
+	}
+	if strings.TrimSpace(it.DiscoveryOverrideReason) != "" {
+		payload["discovery_override_reason"] = it.DiscoveryOverrideReason
 	}
 	if scoreFactors.Decay > 0 {
 		payload["priority_decay"] = scoreFactors.Decay
+	}
+	if scoreFactors.GapChainBoost > 1.0 {
+		payload["gap_chain_boost"] = scoreFactors.GapChainBoost
+	}
+	if scoreFactors.PrecisionBias > 0 && scoreFactors.PrecisionBias != 1.0 {
+		payload["precision_bias"] = scoreFactors.PrecisionBias
+	}
+	if scoreFactors.EVBoost != 1.0 && scoreFactors.EVBoost > 0 {
+		payload["ev_boost"] = scoreFactors.EVBoost
+	}
+	if scoreFactors.GapChainID != "" {
+		payload["gap_chain_id"] = scoreFactors.GapChainID
 	}
 	if it.NotBefore != "" {
 		payload["not_before"] = it.NotBefore
@@ -1704,18 +1756,20 @@ func (t *ToolSet) addIntent() actool.CoreTool {
 		"★Batch preferred: put multiple new directions filtered in one round into the intents array in a single submission (saves round trips vs. one call per item). Returns an ids array, same length and order as intents (failed items get id=0, details in errors). For a single intent, omit intents and pass the top-level summary.\n"+
 		"Stateful targets: check mutation_leases / lease_status before dispatching a competing mutating intent on an already-leased host (prefer read-only work, wait, or kill_work if stale).",
 		obj(map[string]any{
-			"intents":        map[string]any{"type": "array", "description": "[Prefer this] array of exploration directions to add, processed in order. Each element has the same fields as the top-level ones below (summary/asset_ids/parent_ids/priority). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
-			"summary":        str("[single] one sentence describing this exploration direction: what to do + why. Just write the direction clearly; asset ids are not required."),
-			"asset_ids":      map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "the [target asset ids] this direction tests/attacks (**pass whenever possible**, 0/1/many; these are asset ids from list_assets, not exploration node ids): which assets (sites/endpoints/parameters/hosts etc.) this direction targets. Whenever the direction revolves around concrete assets, be sure to pass them — it is the structured marker of 'which targets this exploration hits', used for coverage dedup and linking the intent into the asset lineage. Leave empty only for pure global recon with truly no concrete target assets."},
-			"not_before":     str("Optional RFC3339 time; do not execute this intent before it is due."),
-			"parent_ids":     map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "upstream anchor ids (optional, 0/1/many): which [confirmed fact/finding] nodes this direction is synthesized from. **Only existing fact/finding node ids may be passed — not intents/goals/hints** — an intent must anchor on confirmed knowledge, finding-driven rather than planned out of thin air. Pass several when multiple facts jointly produce one new intent; leave empty for a top-level brand-new recon direction (it is automatically attached to the task's origin fact)."},
-			"priority":       intp("priority 0-10, default 5"),
-			"hypothesis_id":  idp("optional: hypothesis node id this intent tests"),
-			"new_evidence":   str("required when reopening a closed hypothesis"),
-			"reopen_reason":  str("required when reopening a closed hypothesis"),
-			"gains":          map[string]any{"type": "array", "description": "capabilities this intent aims to acquire (capability ids or {verb,object} objects)", "items": map[string]any{}},
-			"consumes":       map[string]any{"type": "array", "description": "capabilities this intent depends on (capability ids or {verb,object} objects)", "items": map[string]any{}},
-			"wait_for_lease": map[string]any{"type": "boolean", "description": "set true when queuing a mutating intent intentionally onto a host with an active mutation lease so the worker calls wait_for_lease first"},
+			"intents":                   map[string]any{"type": "array", "description": "[Prefer this] array of exploration directions to add, processed in order. Each element has the same fields as the top-level ones below (summary/asset_ids/parent_ids/priority). The returned ids match this array in length and order.", "items": map[string]any{"type": "object"}},
+			"summary":                   str("[single] one sentence describing this exploration direction: what to do + why. Just write the direction clearly; asset ids are not required."),
+			"asset_ids":                 map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "the [target asset ids] this direction tests/attacks (**pass whenever possible**, 0/1/many; these are asset ids from list_assets, not exploration node ids): which assets (sites/endpoints/parameters/hosts etc.) this direction targets. Whenever the direction revolves around concrete assets, be sure to pass them — it is the structured marker of 'which targets this exploration hits', used for coverage dedup and linking the intent into the asset lineage. Leave empty only for pure global recon with truly no concrete target assets."},
+			"not_before":                str("Optional RFC3339 time; do not execute this intent before it is due."),
+			"parent_ids":                map[string]any{"type": "array", "items": map[string]any{"type": "integer"}, "description": "upstream anchor ids (optional, 0/1/many): which [confirmed fact/finding] nodes this direction is synthesized from. **Only existing fact/finding node ids may be passed — not intents/goals/hints** — an intent must anchor on confirmed knowledge, finding-driven rather than planned out of thin air. Pass several when multiple facts jointly produce one new intent; leave empty for a top-level brand-new recon direction (it is automatically attached to the task's origin fact)."},
+			"priority":                  intp("priority 0-10, default 5"),
+			"hypothesis_id":             idp("optional: hypothesis node id this intent tests"),
+			"new_evidence":              str("required when reopening a closed hypothesis"),
+			"reopen_reason":             str("required when reopening a closed hypothesis"),
+			"gains":                     map[string]any{"type": "array", "description": "capabilities this intent aims to acquire (capability ids or {verb,object} objects)", "items": map[string]any{}},
+			"consumes":                  map[string]any{"type": "array", "description": "capabilities this intent depends on (capability ids or {verb,object} objects)", "items": map[string]any{}},
+			"wait_for_lease":            map[string]any{"type": "boolean", "description": "set true when queuing a mutating intent intentionally onto a host with an active mutation lease so the worker calls wait_for_lease first"},
+			"action_category":           map[string]any{"type": "string", "description": "optional canonical action category: subdomain_enum|dir_sweep|tech_fingerprint|passive_osint|auth_check|access_control|input_validation|business_logic|config_audit|verify; inferred from summary when omitted."},
+			"discovery_override_reason": map[string]any{"type": "string", "description": "targeted second-order discovery only: reason + fresh parent_ids fact created after the phase flip when discovery budget is exhausted."},
 		}),
 		func(_ context.Context, in json.RawMessage) (actool.Result, error) {
 			var a struct {
@@ -3168,12 +3222,14 @@ func (t *ToolSet) PlannerTools() []actool.CoreTool {
 		t.attackStateTool(), t.oobProbe(), t.failedAngleTool(), t.coverageDomainsTool(),
 		t.memorySearchTool(), t.memoryRememberTool(),
 		t.credentialMatrix(), t.deadHostTool(), t.routeCatalogTool(), t.authMatrixTool(),
+		t.diffIdentityTool(), t.trafficStateTwinTool(),
 		t.c2LabTool(), t.sliverC2Tool(), t.postexTool(), t.fofaQueryTool(), t.reconLookupTool(), t.publicRpcTool(), t.apkTool(), t.wechatTool(),
 		t.securityHeadersTool(), t.jwtInspectTool(), t.corsProbeTool(), t.redirectProbeTool(), t.takeoverCheckTool(),
 		t.vulndbTool(), t.protocolProbeTool(), t.surfaceTool(), t.sastAuditTool(),
 		t.retestRecordTool(), t.egressPlanTool(), t.browserCaptureTool(),
 		t.chainPlanTool(), t.nucleiScanTool(), t.diffFindingTool(), t.graphqlScanTool(), t.wsProbeTool(), t.http2ProbeTool(), t.grpcWebProbeTool(), t.aiRedTeamTool(), t.cloudPivotTool(), t.identityAuditTool(), t.web3InvariantTool(), t.adaptiveFetchTool(), t.swarmControlTool(), t.mobileDeepTool(), t.reportAssistantTool(), t.surfaceSchemaTool(), t.batchProbeTool(), t.secondOrderTool(),
 		t.coverageAdvisorTool(), t.exploitdbSearchTool(), t.exploitdbInspectTool(), t.exploitdbDownloadTool(), t.exploitdbSyncTool(), t.exploitdbUseTool(), t.exploitdbModifyTool(), t.exploitdbPOCPrepareTool(),
+		t.codegraphQueryTool(), t.adgraphPathsTool(), t.cloudgraphPathsTool(),
 	}
 }
 

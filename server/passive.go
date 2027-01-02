@@ -52,6 +52,24 @@ func (s *Server) wirePassiveProxy() {
 	s.m.traffic.SetPassiveObserver(func(tr traffic.PassiveTrigger) {
 		s.handlePassiveTrigger(tr)
 	})
+	s.m.traffic.SetStateTwinObserver(func(ex traffic.PassiveExchange) {
+		if s.m == nil || ex.Host == "" {
+			return
+		}
+		for _, t := range s.m.List() {
+			if t == nil || t.Store == nil {
+				continue
+			}
+			if !taskMatchesHost(s.m, t, ex.Host) {
+				continue
+			}
+			tid, err := strconv.ParseInt(t.ID, 10, 64)
+			if err != nil || tid <= 0 {
+				continue
+			}
+			s.m.traffic.StateTwin().ObservePassive(tid, ex)
+		}
+	})
 	s.m.traffic.SetCanaryScanner(func(text string) []string {
 		hits := oob.DefaultCanaryRegistry().Scan(text)
 		if len(hits) == 0 {
@@ -83,16 +101,14 @@ func (s *Server) handlePassiveTrigger(tr traffic.PassiveTrigger) {
 		if !passiveState.first(tid, tr.Fingerprint) {
 			continue
 		}
-		priority := 7
+		// Passive triggers must not outrank planner intents (baseline priority 5):
+		// cap below the planner band so a noisy proxy signal cannot starve real work.
+		priority := 2
 		switch strings.ToLower(tr.Severity) {
-		case "critical":
-			priority = 10
-		case "high":
-			priority = 9
+		case "critical", "high":
+			priority = 4
 		case "medium":
-			priority = 7
-		default:
-			priority = 5
+			priority = 3
 		}
 		summary := fmt.Sprintf("Passive proxy trigger [%s/%s] on %s %s %s: param=%s evidence=%s",
 			tr.Class, tr.Severity, tr.Method, tr.Host, tr.URL, tr.Param, trunc(tr.Evidence, 200))
@@ -116,6 +132,18 @@ func (s *Server) handlePassiveTrigger(tr traffic.PassiveTrigger) {
 				Worker: "passive-proxy", Kind: "text",
 				Summary: fmt.Sprintf("passive trigger [%s] auto-spawned intent #%d on %s", tr.Class, id, tr.Host),
 			})
+		}
+		if ok, cat, reason := HighSignalRoute(tr.Method, tr.URL); ok {
+			if dfID := enqueueDepthFirstIntent(t.Store, tid, tr.URL, tr.Method, cat, reason); dfID > 0 {
+				t.Notify()
+				t.NotifyWorkers()
+				if s.engine != nil {
+					s.engine.emitActivity(t, db.Activity{
+						Worker: "passive-proxy", Kind: "text",
+						Summary: fmt.Sprintf("depth-first trigger [%s] auto-spawned verification intent #%d for %s", reason, dfID, tr.URL),
+					})
+				}
+			}
 		}
 	}
 }
